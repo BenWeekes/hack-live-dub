@@ -42,5 +42,6 @@
     "Internal repository destination required by published event rules",
     "Organizer submission endpoint and final delivery confirmation"
   ],
-  "portable_pitch": "Build with python3 scripts/build_pitch.py; output .build/submission/live-dub.html embeds the reviewed demo."
+  "portable_pitch": "Build with python3 scripts/build_pitch.py; output .build/submission/live-dub.html embeds the reviewed demo.",
+  "reuse_status": "Reuse of the existing engine and teammate implementation is accepted, as confirmed by Ben Weekes."
 }

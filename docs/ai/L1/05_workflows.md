@@ -24,6 +24,8 @@ All heavy workers, including compiler, source publisher and Chrome, must join th
 
 Use the service and nginx templates with private paths/settings. For the installed host, check `systemctl status live-dub.service` and its journal; private session diagnostics are in ignored `.run/sessions/`. Check controller availability, admission pressure and named failing components before starting another run. Keep tokens/captions out of shared output.
 
+The compact toolbar keeps language and microphone controls visible; expand Audio & Agora settings below the videos for connection/playback options and Session details for diagnostics.
+
 In the page, Stop or Reset before changing provider/language/source. The exception is the target of a Palabra session: select another language during a pause and wait for the selector to show it ready before speaking. Expiry enables Start again; Reset also clears previews and counters while retaining settings. Never use an unattended session to bypass the three-minute cap.
 
 ## Hackathon delivery

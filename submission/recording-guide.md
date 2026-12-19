@@ -24,3 +24,7 @@ Record a short, honest demonstration of the hybrid human/avatar RTE experience. 
 ## Claims supported today
 
 The app accepts a selected live Agora publisher or same-page camera, shows passive warm-up, publishes translated audio with an experimental generated mouth, and supports phrase-boundary target changes in Palabra. Thirty delivered frames per second is not a claim that every frame has a successful mouth replacement. Yi's supplied recording demonstrates target changes and visible mouth animation; sampled frames alone do not establish exact phoneme/audio alignment.
+
+## Two-person final edit
+
+Use a short official Hack Day logo opening, then Ben's introduction and live language switches, followed by Yi's complementary demonstration. Avoid repeating the same language sequence twice. End with the team and Trulience A2C credit. Preserve audible speech at cuts; trim silent waiting where it adds no value, and label a condensed edit if pauses or transitions are removed. The opening/closing designs are in title-cards.html; generated media stays outside Git.

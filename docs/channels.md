@@ -92,3 +92,7 @@ any listed target that is not switchable, keep the selector fixed until Stop or 
 Provider sending runs separately from video ingest, with a32-packet input queue and a2s
 send timeout. On backlog, the oldest unsent source packet is dropped and counted in
 `input_audio_drops`; this can interrupt translation and is not lossless source capture.
+
+## Compact studio layout
+
+The main toolbar keeps source, provider, target language, Start/Stop/Reset and microphone mute above the videos. Session status and language handoff stay visible. Expand Audio & Agora settings below the videos for playback controls and connection details; choosing an existing publisher opens those settings automatically. Session details contains counters and diagnostics. The event mark stays prominent in the header for recordings.

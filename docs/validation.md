@@ -111,3 +111,5 @@ A short real Chrome/Agora/Palabra session reached a French-to-Spanish change on 
 The corrected Yi face was also checked directly through the GPU passive compositor: eight accepted samples, successful replacement and 100% generated-mouth coverage for a controlled open pose. Before/after inspection confirms the tooth-highlight change while preserving the same skin calibration. This isolates appearance and geometry from browser/provider scheduling and does not verify live phoneme sync. Native Go checks pass in the hackathon module.
 
 The deployed pitch and reviewed recording are protected by the existing site login. Browser checks confirm the recording loads and plays from the local route. The portable HTML builder embeds the hash-checked recording for offline review.
+
+The compact studio layout passed the Chrome control-flow and desktop/mobile checks with no page errors. Selectors, microphone mute and language handoff remain above the videos; advanced connection/audio settings and diagnostics are collapsible below them.
