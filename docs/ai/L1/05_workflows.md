@@ -44,3 +44,5 @@ Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the
 - [Deployment](../../../deploy/README.md)
 - [Operations](../../operations.md)
 - [Submission and recording](../../../submission/README.md)
+
+Build the four-clip private shortlist with `python3 scripts/build_selected_review.py`; it links the original English and the selected German Gemini, Spanish Delta2 and French Gemini takes without copying media into Git. Run media trials sequentially and finish them before GPU tests/builds, so competing verification work does not distort jitter measurements.

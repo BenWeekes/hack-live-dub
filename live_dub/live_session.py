@@ -34,11 +34,10 @@ MARK_MS = 1000//MARK_FPS
 MARK_READY_MS = (math.ceil(LOOKAHEAD_MS/QUANTUM_MS)+1)*QUANTUM_MS
 # The mixer blends the mark at or before a frame's presentation time with the mark after it.
 POSE_LEAD_MS = MARK_READY_MS+MARK_MS
-# A phrase starts this far past the model read, so a late chunk still appends to it. This one
-# is measured, not derived: Palabra sends 20ms chunks in bursts that fall up to 90ms behind
-# real time and the 24kHz to 48kHz resampler releases its output in blocks. Three quanta is the
-# smallest margin that keeps that pacing contiguous with a further 25ms of arrival jitter.
+# Keep translated speech ahead of immutable model reads. Palabra has shown mid-phrase
+# stalls beyond one second; Gemini's smaller paced chunks need less reserve in these tests.
 CONTINUATION_MS = 3*QUANTUM_MS
+PALABRA_CONTINUATION_MS = 30*QUANTUM_MS
 
 
 def next_render_index(index, elapsed, fps, lead=.160):
@@ -59,9 +58,9 @@ def model_horizon(now_sample, headroom_ms):
     return int(now_sample)+(int(headroom_ms)+POSE_LEAD_MS)*RATE//1000
 
 
-def phrase_start(now_sample, headroom_ms):
+def phrase_start(now_sample, headroom_ms, continuation_ms=CONTINUATION_MS):
     """Earliest ledger sample for a new phrase: one continuation margin past the model read."""
-    return model_horizon(now_sample,headroom_ms)+CONTINUATION_MS*RATE//1000
+    return model_horizon(now_sample,headroom_ms)+int(continuation_ms)*RATE//1000
 
 
 class LiveSession:
@@ -83,6 +82,8 @@ class LiveSession:
         self.pending_marks=[];self.ledger=PcmLedger();self.captions=deque(maxlen=20)
         self.counts=Counter();self.timings=deque(maxlen=300);self.stage_timings=deque(maxlen=300);self.states=Counter();self.render_reasons=Counter();self.published_reasons=Counter();self.replacement_window=deque(maxlen=3*self.fps);self.events=deque(maxlen=128);self.last_event=None;self.first_replacement_ms=None;self.last_render_state={}
         self.translated_preroll_rms=deque(maxlen=128)
+        self.audio_delivery=deque(maxlen=2048)
+        self.audio_phrase_ended=True
         self.first_source_speech_ms=self.first_translated_audio_ms=self.first_translated_playout_ms=None
         self.source_audio_rms=0.0;self.source_run=0;self.last_source_return=None;self.last_input_video=None;self.last_poll=time.monotonic()
         self.epoch=None;self.latest_state={'state':'warming'};self.closed=False;self.started=time.monotonic()
@@ -91,6 +92,7 @@ class LiveSession:
         self.input_resampler=soxr.ResampleStream(RATE,16000,1,dtype='float32',quality='HQ')
         self.input_pending=np.zeros(0,np.float32)
         self.headroom_ms=int(getattr(args,'render_headroom_ms',160))
+        self.continuation_ms=PALABRA_CONTINUATION_MS if provider=='palabra' else CONTINUATION_MS
         # `language` is the target ready for playback; `wanted` is the one the viewer last chose.
         # `applying` is the target of an update that Palabra has not answered yet.
         self.wanted=language;self.applying=None;self.switch_error=None;self.switch_revision=0
@@ -156,7 +158,7 @@ class LiveSession:
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
                     width=self.width,height=self.height,fps=self.fps,limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,render_headroom_ms=self.headroom_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -168,21 +170,34 @@ class LiveSession:
     def new_output_resampler():return soxr.ResampleStream(24000,RATE,1,dtype='float32',quality='HQ')
 
     async def on_audio(self,samples,last=False):
+        continuation=not self.audio_phrase_ended
         if last:
             # The stream resampler withholds up to 35ms. Flush it at the provider's last chunk so
             # the phrase ends here rather than at the start of whatever is spoken next.
             samples=self.output_resampler.resample_chunk(samples,last=True)
             self.output_resampler=self.new_output_resampler()
         else:samples=self.output_resampler.resample_chunk(samples)
-        if not len(samples):return
+        if not len(samples):
+            if last:self.audio_phrase_ended=True
+            return
+        self.audio_phrase_ended=bool(last)
         # Both model and publisher read these exact final PCM16 bytes.
         pcm=np.rint(np.clip(samples,-1,1)*32767).astype('<i2').tobytes()
+        now=self.now_sample()
+        previous_tail=self.audio_tail
         if self.audio_tail is not None and self.audio_tail>=self.ledger.tail:
             start=self.ledger.tail
         else:
-            start=max(self.ledger.tail,phrase_start(self.now_sample(),self.headroom_ms))
-            if self.audio_tail is not None:self.counts['audio_underruns']+=1
+            start=max(self.ledger.tail,phrase_start(self.now_sample(),self.headroom_ms,self.continuation_ms))
+            if self.audio_tail is not None:
+                self.counts['audio_underruns']+=1
+                if continuation:self.counts['midphrase_audio_underruns']+=1
         self.ledger.append(pcm,start)
+        self.audio_delivery.append(dict(arrival_ms=round(now*1000/RATE,1),start_ms=round(start*1000/RATE,1),
+            duration_ms=round(len(pcm)*500/RATE,1),last=bool(last),
+            gap_ms=round((start-previous_tail)*1000/RATE,1) if previous_tail is not None else 0,
+            continuation=continuation,
+            rms=round(float(np.sqrt(np.mean(np.frombuffer(pcm,'<i2').astype('f4')**2))),1)))
         if self.first_source_speech_ms is None:
             self.translated_preroll_rms.append(float(np.sqrt(np.mean(np.frombuffer(pcm,'<i2').astype('f4')**2))))
         self.activity.append(pcm,start)
@@ -473,7 +488,7 @@ class LiveSession:
         return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
-            counts=dict(self.counts),render_headroom_ms=self.headroom_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
+            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
             first_replacement_ms=self.first_replacement_ms,reset_counts=self.last_render_state.get('reset_counts',{}),render_reasons=dict(self.render_reasons),published_reasons=dict(self.published_reasons),
             replacement_window_pct=100*sum(self.replacement_window)/len(self.replacement_window) if self.replacement_window else 0,
             post_activation_replacement_pct=100*self.counts['post_activation_replacements']/self.counts['post_activation_frames'] if self.counts['post_activation_frames'] else None,

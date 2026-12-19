@@ -2,7 +2,7 @@
 
 An RTE+ hackathon prototype by **Ben Weekes and Yi Zu**: translate a live Agora speaker while a generated lower face follows the translated audio.
 
-[Live demo](https://sa-dev.agora.io/live-dub/) · [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md) · [Current language comparison](https://sa-dev.agora.io/live-dub/review/ben2-20261219/)
+[Live demo](https://sa-dev.agora.io/live-dub/) · [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md) · [Selected clips + original English](https://sa-dev.agora.io/live-dub/review/ben2-selected-20261219/) · [All language comparisons](https://sa-dev.agora.io/live-dub/review/ben2-20261219/)
 
 The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi demo recording](submission/yi-demo.mp4) shows language switching before the latest face-coverage and continuity changes. Overseas participants can submit a prerecorded demo and take Q&A remotely under the [event rules](https://hackday.agoralab.co/#rules).
 
@@ -14,7 +14,7 @@ The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi d
 4. The hosted Palabra Delta2 mode offers French, Spanish and German; Gemini 4 Live Translate offers the broader language choices. With Palabra, choose another language during a pause. The switch waits for the current translated phrase to finish; Gemini keeps its starting language.
 5. Use **Clear scene** when changing speaker or camera setup. Translation continues while a new reference is collected. Motion and tracking loss do not clear calibration automatically. **Reset** stops the whole session and clears the previews.
 
-The dubbed source video has a fixed **2.5-second delay**. Translation and network latency are additional and variable. On uncertain tracking or missed rendering deadlines, output holds a closed-mouth whole frame. Only the first calibration waits blank. Sessions last at most three minutes including startup.
+The dubbed source video has a fixed **2.5-second delay**. Translation and network latency are additional and variable. Palabra uses a 1200ms speech-continuation reserve to absorb bounded delivery stalls, adding 1080ms versus the earlier selected v3/v4 recordings; Gemini retains its 120ms reserve. On uncertain tracking or missed rendering deadlines, output holds a closed-mouth whole frame. Only the first calibration waits blank. Sessions last at most three minutes including startup.
 
 The submission focuses on improving animation continuity and visual consistency toward a customer pilot: suppressing source cheek/chin articulation, keeping silent output closed, and improving mouth shading. Launch gates include moving-face robustness, changing light, occlusion, broader speaker testing and independently assessed translation and lip sync.
 

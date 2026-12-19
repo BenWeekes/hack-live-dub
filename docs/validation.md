@@ -183,3 +183,25 @@ A single bounded Delta2 session also replayed the source through French → Span
 The real-browser review check passed seven language rows, passive page load/reload, single-clip audio playback, language-chapter seeking and mobile layout without page errors. These checks do not establish speaker diversity, occlusion robustness, acoustic translation accuracy or perceptual phoneme sync. Independent source-code review findings informed the phrase-flush, command-spacing and snapshot freshness changes; broader lighting/identity work remains a pilot gate.
 
 Current source validation passes all 143 Python checks with the optional EGL GPU check enabled. Native transport checks/build passed after the encoder change.
+
+
+## Selected clips and audio continuity
+
+The [private shortlist](https://sa-dev.agora.io/live-dub/review/ben2-selected-20261219/) preserves Ben's selected `v3-gemini-de`, `v4-palabra-es` and `v3-gemini-fr` alongside the original English recording. Fresh audio-continuity retests are displayed separately; no existing take was silently edited or retimed. Build the page with `python3 scripts/build_selected_review.py`.
+
+Decoded Spanish v4 audio has a near-silent interval at 7.93–8.63 seconds. New chunk-level diagnostics caught ~550ms delivery stalls inside a provider phrase with the old 120ms reserve. Later trials exposed stalls around 700–1060ms, so a 600ms attempt was insufficient. Palabra now has a 1200ms reserve; Gemini retains 120ms. An initial verification run overlapped GPU tests and is retained as a loaded-host iteration; final media trials ran sequentially without competing verification work.
+
+| Fresh take | Speech reserve | Inserted mid-phrase gaps | First received energetic audio after source onset | Generated share after activation |
+| --- | --- | --- | --- | --- |
+| audio-v4-palabra-es | 1200ms | 0 | 3.17s | 98.5% |
+| audio-v2-gemini-de | 120ms | 0 | 2.72s | 96.5% |
+| audio-v2-gemini-fr | 120ms | 0 | 2.94s | 92.3% |
+
+These final takes recorded zero inserted mid-phrase gaps and no full-black frames after activation. These are short-run results, not a guarantee against longer upstream stalls. The earlier 600ms attempts remain in the full review history. Phrase-end handling preserves the boundary while the next phrase's initial samples remain inside the streaming resampler, so between-phrase starts are not mislabeled as underruns. Diagnostic counters from earlier experimental runs predate that classification fix.
+
+The video buffer stays 2.5 seconds. Palabra's increased reserve adds 1080ms of scheduling latency compared with the earlier selected take; its new first-audio onset therefore exceeds 2.5 seconds. Gemini has no additional reserve relative to the original selected takes; provider timing remains variable. Onsets are approximate waveform-energy measurements, not independently recognized words. Received pauses that the provider itself generates are not removed, and no speech is accelerated, invented or dropped.
+
+Regression coverage includes a 1070ms mid-phrase delivery hole with burst catch-up, longer-than-reserve failures retaining all received samples, and resampler buffering at phrase starts.
+
+All 146 Python checks pass with the optional EGL GPU check enabled for the current source.
+The selected-page browser check passes the exact four requested primary recordings, three retests, passive load/reload, single-clip audio, seeking and mobile layout with zero page errors. Unauthenticated access returns 401; authenticated media byte ranges return 206.

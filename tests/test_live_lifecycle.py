@@ -12,7 +12,7 @@ import numpy as np
 import soxr
 from live_dub.a2c52 import MelStream
 from live_dub.live_session import (CONTINUATION_MS,MARK_MS,MARK_READY_MS,MODEL_QUANTUM,POSE_LEAD_MS,RATE,
-    LiveSession,model_horizon,next_render_index,phrase_start)
+    PALABRA_CONTINUATION_MS,LiveSession,model_horizon,next_render_index,phrase_start)
 from live_dub.live_translate import LANGUAGES
 from live_dub.palabra_translate import SWITCH_TARGETS, TargetRefused
 
@@ -43,7 +43,7 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
             session=self.make_session(render_headroom_ms=240);session.epoch=time.monotonic()
             session.first_source_speech_ms=1000
             session.now_sample=lambda:int(now*RATE)
-            session.output_resampler=SimpleNamespace(resample_chunk=lambda x:x)
+            session.output_resampler=SimpleNamespace(resample_chunk=lambda x,**kw:x)
             await session.on_audio(np.full(240,.1,np.float32))
             latency=session.report()['latency']
             self.assertEqual(latency['first_provider_audio_after_source_ms'],(now-1)*1000)
@@ -98,7 +98,7 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
 
     async def test_zero_audio_is_not_removed_from_final_pcm(self):
         session=self.make_session();session.epoch=time.monotonic()
-        session.output_resampler=SimpleNamespace(resample_chunk=lambda x:x)
+        session.output_resampler=SimpleNamespace(resample_chunk=lambda x,**kw:x)
         await session.on_audio(np.zeros(240,np.float32))
         self.assertEqual(session.counts['translated_samples'],240)
         self.assertGreaterEqual(session.ledger.tail,48000*.4+240)
@@ -108,7 +108,7 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
 
     async def test_continuation_jitter_does_not_insert_midword_silence(self):
         session=self.make_session();session.epoch=time.monotonic()
-        session.output_resampler=SimpleNamespace(resample_chunk=lambda x:x)
+        session.output_resampler=SimpleNamespace(resample_chunk=lambda x,**kw:x)
         session.now_sample=lambda:0
         await session.on_audio(np.ones(240,np.float32)*.1)
         tail=session.ledger.tail
@@ -439,6 +439,7 @@ class PresentationTimingChecks(unittest.IsolatedAsyncioTestCase):
 
     def test_buffers_follow_from_the_model_constants(self):
         self.assertEqual((MARK_MS,MARK_READY_MS,POSE_LEAD_MS,CONTINUATION_MS),(40,200,240,120))
+        self.assertEqual(PALABRA_CONTINUATION_MS,1200)
         # Listener delay from a phrase's first chunk arriving to its publication.
         self.assertEqual(phrase_start(0,240)*1000//RATE,600)
         self.assertEqual(phrase_start(0,160)*1000//RATE,520)
@@ -479,6 +480,47 @@ class PresentationTimingChecks(unittest.IsolatedAsyncioTestCase):
             # Every piece starts where the previous one ended: no silence inside the phrase.
             self.assertTrue(all(a[1]==b[0] for a,b in zip(spoken,spoken[1:])))
             await session.close()
+
+    async def test_second_long_midphrase_delivery_stall_does_not_insert_silence(self):
+        session=self.make_session(160)
+        # A 1070ms hole between chunks, followed by the provider catching up in a burst.
+        arrivals=[500+20*i for i in range(150)]
+        arrivals=[max(t,500+20*30+1050) if i>=30 else t for i,t in enumerate(arrivals)]
+        await self.replay(session,arrivals)
+        self.assertEqual(session.counts['audio_underruns'],0)
+        self.assertTrue(all(event['gap_ms']==0 for event in session.audio_delivery))
+        await session.close()
+
+    async def test_longer_stall_is_reported_as_midphrase_and_keeps_received_samples(self):
+        session=self.make_session(160)
+        session.output_resampler=SimpleNamespace(resample_chunk=lambda x,**kw:x)
+        self.ms=500
+        await session.on_audio(np.full(960,.1,np.float32))
+        self.ms=2500;session.model_read_until()
+        await session.on_audio(np.full(960,-.1,np.float32),last=True)
+        self.assertEqual(session.counts['midphrase_audio_underruns'],1)
+        self.assertTrue(session.audio_delivery[-1]['continuation'])
+        self.assertGreater(session.audio_delivery[-1]['gap_ms'],0)
+        self.assertEqual(len(self.spoken(session)),1920)
+        self.ms=4000;session.model_read_until()
+        await session.on_audio(np.full(960,.1,np.float32),last=True)
+        self.assertEqual(session.counts['midphrase_audio_underruns'],1)
+        self.assertFalse(session.audio_delivery[-1]['continuation'])
+        await session.close()
+
+    async def test_resampler_buffering_does_not_turn_a_new_phrase_into_an_underrun(self):
+        session=self.make_session(160)
+        self.ms=500
+        await session.on_audio(np.full(480,.1,np.float32),last=True)
+        self.ms=4000;session.model_read_until()
+        # First 20ms of the next phrase is withheld by the real streaming resampler.
+        await session.on_audio(np.full(480,.1,np.float32))
+        self.assertTrue(session.audio_phrase_ended)
+        await session.on_audio(np.full(480,.1,np.float32))
+        self.assertEqual(session.counts['midphrase_audio_underruns'],0)
+        self.assertFalse(session.audio_delivery[-1]['continuation'])
+        self.assertGreater(session.audio_delivery[-1]['gap_ms'],0)
+        await session.close()
 
     async def test_recorded_palabra_pacing_stays_contiguous_with_extra_lateness(self):
         for late_from in (None,8,35,61):
@@ -530,11 +572,11 @@ class PresentationTimingChecks(unittest.IsolatedAsyncioTestCase):
             await session.close()
 
     async def test_first_chunk_is_published_one_listener_delay_after_it_arrives(self):
-        session=self.make_session();session.output_resampler=SimpleNamespace(resample_chunk=lambda x:x)
+        session=self.make_session();session.output_resampler=SimpleNamespace(resample_chunk=lambda x,**kw:x)
         self.ms=1000
         await session.on_audio(np.full(960,.1,np.float32))
-        self.assertEqual(session.audio_tail-960,phrase_start(RATE,240))
-        self.assertEqual((session.audio_tail-960-RATE)*1000//RATE,600)
+        self.assertEqual(session.audio_tail-960,phrase_start(RATE,240,PALABRA_CONTINUATION_MS))
+        self.assertEqual((session.audio_tail-960-RATE)*1000//RATE,1680)
         await session.close()
 
     async def test_published_audio_timestamps_stay_monotonic_across_phrases(self):
@@ -542,7 +584,7 @@ class PresentationTimingChecks(unittest.IsolatedAsyncioTestCase):
         session.epoch=time.monotonic();session.epoch_ms=1_000_000;sent=[]
         async def send(kind,pcm,capture,present,rate,channels):sent.append((present,len(pcm)))
         session.output=SimpleNamespace(send=send)
-        session.output_resampler=SimpleNamespace(resample_chunk=lambda x:x)
+        session.output_resampler=SimpleNamespace(resample_chunk=lambda x,**kw:x)
         publisher=asyncio.create_task(session.audio_publish())
         starts=[]
         for _ in range(3):                           # three phrases, as before and after a switch

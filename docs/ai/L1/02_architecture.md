@@ -17,7 +17,7 @@ Composite + translated audio -> separate Agora output -> browser
 
 - Source and output use separate channels to avoid subscribing to generated output as input.
 - Publisher and model readers consume the same committed translated samples; hashes compare equal sample positions.
-- The model reads the ledger through render headroom + 240ms so both poses around a frame's presentation time exist when rendering starts. A new phrase begins a measured 120ms beyond that read; the first chunk plays 600ms after arrival at the default headroom.
+- The model reads the ledger through render headroom + 240ms so both poses around a frame's presentation time exist when rendering starts. New speech begins beyond that read by a bounded provider reserve: Palabra 1200ms, Gemini 120ms. With 160ms headroom the first chunk plays 1600ms/520ms after arrival respectively. Palabra trades extra latency for tolerance of measured delivery stalls.
 - A Palabra session changes between switchable targets (`SWITCH_TARGETS`, the targets enabled for its selected model) with `set_task` on the existing connection, only at a phrase boundary: Palabra truncates a phrase that is still in flight. Acknowledgement position and per-phrase segment binding decide which audio reaches the ledger.
 - Passive closed-mouth observations adapt the reference lower face to a live speaker without a prepared presenter asset.
 - Original preview is live and silent. Dubbed video has a fixed 2.5-second source delay; provider translation latency varies.

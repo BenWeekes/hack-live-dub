@@ -17,7 +17,7 @@
 - Provider backpressure can drop old unsent source audio; inspect drop/underrun counters.
 - Provider and source choices are fixed until the session ends, and so is the language in a Gemini session. A Palabra session can switch only among the configured model’s targets (French/Spanish/German in Delta2 mode); add a target there only after it passes the provider sweep in validation. Tokens must cover that session; renewal is not implemented.
 - Never send a Palabra target update while a phrase is in flight: the provider cuts that phrase off and can drop the next part. A switch selected mid-phrase stays pending until the dub has played out.
-- Palabra audio arrives in bursts up to about 90ms behind real time in every switchable target. Shrinking the 120ms continuation margin puts silence inside the first word of a phrase; some phrases already leave as little as 10ms of it spare. `audio_underruns` also counts ordinary phrase starts.
+- Translated audio can arrive in bursts. Palabra uses a 1200ms continuation reserve for measured stalls beyond one second; longer stalls can still interrupt audio. It adds 1080ms versus older selected recordings; Gemini retains 120ms. `audio_underruns` includes ordinary phrase starts; inspect `midphrase_audio_underruns` and bounded `audio_delivery` summaries to distinguish them.
 
 ## Runtime
 

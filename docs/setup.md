@@ -59,10 +59,10 @@ Protect deployment with HTTPS and never log credentials.
 `--landmark-delegate cpu|gpu` defaults to CPU. `--gpu-colour` independently moves
 BT.709 conversion onto the render context. `--deferred-calibration` avoids intermediate
 calibration uploads; `--adaptive-mouth-mask` uses valid captured texture beyond the fixed
-oval while retaining opacity guards. `--render-headroom-ms 160|240` defaults to240 and
-schedules visual work earlier without changing the presentation clock or two-second
-video delay. Translated audio is buffered for that headroom plus 360ms so the mouth poses
-exist when rendering starts: 600ms at 240 and 520ms at 160. `AGORA_BRIDGE_BINARY` selects a separately installed native binary. Run the defaults
+oval while retaining opacity guards. `--render-headroom-ms 160|240` defaults to 240 and
+schedules visual work earlier without changing the presentation clock or 2.5-second
+video delay. Translated audio is buffered for that headroom plus the model lookahead and provider reserve so the mouth poses
+exist when rendering starts: 1680ms/1600ms for Palabra at 240/160 headroom, 600ms/520ms for Gemini. `AGORA_BRIDGE_BINARY` selects a separately installed native binary. Run the defaults
 from the clone root; installed-wheel users can pass absolute paths. `--port`, `--public-origin`, `--work`, `--binary`, `--sdk-lib`, `--model` and
 `--landmarks` override defaults. Models and the binary are required when starting a
 session; merely opening the page does not start media or provider requests.

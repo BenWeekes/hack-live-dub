@@ -95,7 +95,7 @@ max-width:1400px;margin:24px auto;padding:16px}video{width:100%;max-height:450px
 article{border:1px solid #465166;border-radius:8px;padding:14px;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 a{color:#a9d4ff}button{padding:8px;margin:3px;background:#203049;color:#eef;border:1px solid #789;border-radius:5px;cursor:pointer}summary{cursor:pointer}.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}section{margin:32px 0}
 @media(max-width:800px){.pair{display:block}}h3{font-size:17px}p{line-height:1.5}</style>
-<h1>Ben2 · Live Dub language review</h1><p>Same source, two translation providers, seven target languages.
+<h1>Ben2 · Live Dub language review</h1><p><a href="../ben2-selected-20261219/">Selected German, Spanish and French clips with original English</a></p><p>Same source, two translation providers, seven target languages.
 Each recording uses real-time native Agora publication, the deployed translation/A2C renderer, and a separate native Agora receiver.
 These are measured engineering trials; generated-frame coverage and provider captions do not prove perceptual lip sync or translation accuracy.</p>
 <p><b>Video buffer: 2.5 seconds.</b> First-audio timing is measured per clip. English echo and German Delta2 exceed that budget in these runs; the recordings and numbers remain visible.</p><nav><a href="#lang-fr">French</a> · <a href="#lang-es">Spanish</a> · <a href="#lang-de">German</a> · <a href="#lang-en">English</a> · <a href="#lang-zh">Chinese</a> · <a href="#lang-ja">Japanese</a> · <a href="#lang-tr">Turkish</a></nav><details><summary>Test setup and measurement limits</summary><p><b>Source preparation:</b> your 20.9-second clip has a three-second silent closed-frame calibration lead-in and a ten-second silent tail.
@@ -155,6 +155,7 @@ async def trial(args):
     previous_captions=[];caption_events=[];switches=[]
     result = dict(trial=args.label,provider=args.provider,language=args.language,started_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
                   revision=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=ROOT,text=True).strip(),
+                  source_tree_dirty=bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=ROOT,text=True).strip()),
                   lead_seconds=3,clip_seconds=0,tail_seconds=args.tail,source_framing=args.framing,
                   recording_clock='received audio sample clock and received video metadata',
                   bitrate_kbps=1200,
@@ -178,6 +179,7 @@ async def trial(args):
             result['source_video_delay_ms']=started.get('source_video_delay_ms',2000)
             result['translation_model']=started.get('translation_model')
             result['render_headroom_ms']=started.get('render_headroom_ms')
+            result['audio_continuation_ms']=started.get('audio_continuation_ms')
             result['provider_input_chunk_ms']=started.get('provider_input_chunk_ms')
             out = started['output']
             receiver = AgoraTransport(native,private/'receiver',dict(config,mode='subscribe',
@@ -288,7 +290,7 @@ async def trial(args):
             await api('/api/session/'+session_id+'/stop',{})
             session_id=None
             result.update({k:report.get(k) for k in ['counts','render_median_ms','render_p95_ms',
-                'post_activation_replacement_pct','latency','render_reasons','published_reasons','reset_counts','ledger']})
+                'post_activation_replacement_pct','latency','render_reasons','published_reasons','reset_counts','ledger','audio_delivery']})
             result['captions']=caption_events or report.get('captions',[])
             result['switch_checks']=switches
             result['language_switch']=report.get('language_switch')
