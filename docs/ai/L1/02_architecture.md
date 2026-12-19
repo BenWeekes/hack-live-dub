@@ -23,11 +23,11 @@ Composite + translated audio -> separate Agora output -> browser
 - Original preview is live and silent. Dubbed video has a fixed two-second source delay; provider translation latency varies.
 - EGL rendering, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.
 
-The live unlit mouth attenuates bright interior highlights separately from the captured skin atlas; tooth shading is a rendering concern independent of A2C coefficients.
+The live unlit mouth attenuates bright interior highlights and gently lifts cavity shadows separately from the captured skin atlas; tooth shading is a rendering concern independent of A2C coefficients.
 
 ## Lifetime and readiness
 
-One controller admits one session. Its lifetime includes startup and is capped at three minutes. Warm-up, replacement active and degraded states describe visual readiness separately from output FPS. Degraded publication freezes a validated closed-mouth frame; unknown identity waits blank. Translated-PCM activity gates idle poses to neutral, independently of the microphone. Pressure closes media and blocks new starts while leaving the HTTP controller available. Provider sending has a bounded queue independent of video ingest.
+One controller admits one session. Its lifetime includes startup and is capped at three minutes. Warm-up, replacement active and degraded states describe visual readiness separately from output FPS. Degraded publication freezes a validated closed-mouth frame; only initial calibration waits blank. Clear scene explicitly replaces calibration while keeping the previous closed whole frame visible; motion and tracking loss never clear it automatically. Translated-PCM activity gates idle poses to neutral, independently of the microphone. Pressure closes media and blocks new starts while leaving the HTTP controller available. Provider sending has a bounded queue independent of video ingest.
 
 ## Related Deep Dives
 

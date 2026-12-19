@@ -32,14 +32,18 @@ class ClosedMouthChecks(unittest.TestCase):
             self.assertEqual(frame,b'closed')
             self.assertTrue(status['neutral_hold'])
 
-    def test_warmup_is_blank_and_scene_reset_cannot_reuse_old_identity(self):
+    def test_only_initial_warmup_is_blank_and_reset_freezes_closed_whole_frame(self):
         v=ClosedMouthVideo(b'blank')
         self.assertEqual(v.choose(b'source',{'mouth_replaced':False},0)[0],b'blank')
         v.update_neutral(b'old-person-closed',0)
         v.update_neutral(None,1)
-        self.assertEqual(v.choose(b'new-person-source',{},100)[0],b'blank')
+        self.assertEqual(v.choose(b'new-person-source',{},100)[0],b'old-person-closed')
         v.update_neutral(b'new-person-closed',1)
-        self.assertEqual(v.choose(None,None,133)[0],b'new-person-closed')
+        self.assertEqual(v.choose(None,None,133)[0],b'old-person-closed')
+        for stamp in [166,200,234]:
+            frame,status=v.choose(b'new-generated',dict(mouth_replaced=True,identity_revision=1),stamp)
+        self.assertEqual(frame,b'new-generated')
+        self.assertFalse(status['neutral_hold'])
 
     def test_rendered_frames_queued_before_identity_reset_are_rejected(self):
         v=self.video()
@@ -48,12 +52,31 @@ class ClosedMouthChecks(unittest.TestCase):
         # Rendering runs ahead of publication; old generated frames can still be queued.
         v.update_neutral(None,1)
         frame,status=v.choose(b'old-person-generated',old,33)
-        self.assertEqual(frame,b'blank')
+        self.assertEqual(frame,b'closed')
         self.assertFalse(status['mouth_replaced'])
         v.update_neutral(b'new-person-closed',1)
         frame,status=v.choose(b'old-person-generated',old,66)
-        self.assertEqual(frame,b'new-person-closed')
+        self.assertEqual(frame,b'closed')
         self.assertEqual(status['reason'],'identity_changed')
+
+    def test_repeated_scene_resets_never_flash_black_or_publish_source_lips(self):
+        v=self.video()
+        v.choose(b'generated',dict(mouth_replaced=True,identity_revision=0),0)
+        for revision in range(1,8):
+            v.update_neutral(None,revision)
+            frame,status=v.choose(b'raw-source',dict(mouth_replaced=False),revision*100)
+            self.assertEqual(frame,b'closed')
+            self.assertTrue(status['neutral_hold'])
+            self.assertEqual(status['reason'],'recalibrating')
+            v.update_neutral(b'another-closed-frame',revision)
+            self.assertEqual(v.choose(None,None,revision*100+33)[0],b'closed')
+
+    def test_inflight_snapshot_cannot_reverse_manual_clear(self):
+        v=self.video();v.update_neutral(None,1)
+        v.update_neutral(b'late-old-calibration',0)
+        self.assertEqual(v.identity,1)
+        self.assertIsNone(v.neutral)
+        self.assertEqual(v.choose(None,None,100)[0],b'closed')
 
     def test_recovery_requires_stable_frames_and_minimum_hold(self):
         v=self.video();v.choose(b'generated',{'mouth_replaced':True},0)
@@ -106,6 +129,25 @@ class ClosedMouthChecks(unittest.TestCase):
 
 
 class PublishedMouthChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_clear_runs_on_gl_owner_and_keeps_translation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','fr')
+            import threading
+            cleared=[]
+            def clear():cleared.append(threading.get_ident());return 1
+            s.visual=SimpleNamespace(clear_scene=clear,close=lambda:None)
+            translator=object();s.translator=translator
+            s.continuity=ClosedMouthVideo(b'blank');s.continuity.update_neutral(b'closed',0)
+            try:
+                self.assertEqual(await s.clear_scene(),{'cleared':True})
+                self.assertNotEqual(cleared[0],threading.get_ident())
+                self.assertIs(s.translator,translator)
+                self.assertEqual(s.counts['scene_clears'],1)
+                self.assertEqual(s.continuity.choose(None,None,33)[0],b'closed')
+            finally:
+                s.translator=None
+                await s.close()
+
     async def test_actual_publisher_never_uses_failed_source_or_missing_render(self):
         with tempfile.TemporaryDirectory() as directory:
             s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','fr')

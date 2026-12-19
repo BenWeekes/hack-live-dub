@@ -18,6 +18,8 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             async def start(self):return {'id':self.id}
             async def close(self):self.closed=True;self.finished=True
             def report(self):return {'id':self.id,'closed':self.closed}
+            async def clear_scene(self):
+                self.scene_cleared=True;return {'cleared':True}
             def set_input_state(self,m,e):self.input_muted=m;self.capture_echo_cancellation=e
             def request_language(self,language):
                 if language not in SWITCH_TARGETS:raise ValueError('This session cannot switch to that language')
@@ -85,6 +87,19 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post('/api/session/wrong/input',json={'muted':True},headers=self.headers)).status,404)
         await self.client.post('/api/session/test/stop',json={},headers=self.headers)
         self.assertEqual((await self.client.post(path,json={'muted':False},headers=self.headers)).status,409)
+    async def test_scene_clear_requires_login_origin_and_an_open_session(self):
+        await self.client.post('/api/start',json={'provider':'palabra','language':'fr'},headers=self.headers)
+        path='/api/session/test/scene'
+        self.assertEqual((await self.client.post(path,json={})).status,401)
+        self.assertEqual((await self.client.post(path,json={},headers={'Authorization':'Bearer test-access'})).status,403)
+        self.assertFalse(hasattr(self.sessions[0],'scene_cleared'))
+        r=await self.client.post(path,json={},headers=self.headers)
+        self.assertEqual(r.status,200);self.assertEqual(await r.json(),{'cleared':True})
+        self.assertTrue(self.sessions[0].scene_cleared)
+        self.assertEqual((await self.client.post('/api/session/wrong/scene',json={},headers=self.headers)).status,404)
+        await self.client.post('/api/session/test/stop',json={},headers=self.headers)
+        self.assertEqual((await self.client.post(path,json={},headers=self.headers)).status,409)
+
     async def test_language_switch_requires_origin_a_target_and_an_open_session(self):
         await self.client.post('/api/start',json={'provider':'palabra','language':'it'},headers=self.headers)
         path='/api/session/test/language'

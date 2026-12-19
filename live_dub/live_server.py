@@ -119,6 +119,12 @@ def create_app(args):
         try:return web.json_response(s.request_language(data['language']))
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
 
+    async def clear_scene(request):
+        origin(request);s=session(request)
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        try:return web.json_response(await s.clear_scene())
+        except ValueError as error:raise web.HTTPConflict(text=str(error)) from None
+
     async def static(request):
         name=request.match_info.get('name','index.html')
         if name not in ('index.html','app.js','style.css','pitch.html'):raise web.HTTPNotFound()
@@ -148,6 +154,7 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/stop',stop)
     app.router.add_post('/api/session/{id}/input',input_state)
     app.router.add_post('/api/session/{id}/language',language)
+    app.router.add_post('/api/session/{id}/scene',clear_scene)
     app.router.add_get('/yi-demo.mp4',demo)
     app.router.add_get('/',static);app.router.add_get('/{name}',static)
     return app

@@ -7,7 +7,7 @@ An RTE hybrid human/avatar prototype by Ben Weekes and Yi Zu.
 A standalone web app that publishes a camera into Agora or subscribes to an existing
 publisher, translates its speech with Google Gemini Live Translate or Palabra, and
 renders a generated mouth from the translated audio. Warm-up, active dubbing and degraded
-tracking are shown separately. Mouth replacement is experimental. Uncertain output pauses on a validated closed-mouth snapshot; before calibration or after an identity reset, the dubbed view waits blank.
+tracking are shown separately. Mouth replacement is experimental. Uncertain output pauses on a validated closed-mouth snapshot; only initial calibration waits blank. Use Clear scene to collect a new face reference; head movement and tracking loss do not clear it automatically.
 
 ## Run
 

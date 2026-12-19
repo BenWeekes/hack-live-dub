@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 let session,inputClient,outputClient,sourceStream,canvasStream,localTracks=[],remoteInputVideo,remoteAudio,remoteVideo;
 let generation=0,closing=false,busy=false,inputBusy=false,inputMuted=false,outputMuted=false,drawTimer,pollTimer,deadlineTimer,polling=false;
+let sceneBusy=false;
 let languageState=null,languageRevision=-1,languageBusy=false,languageChoice=null,languageFailed=null,languageTimer;
 const languageNames={};for(const o of $('language').options)languageNames[o.value]=o.textContent;
 const languageName=code=>languageNames[code]||code;
@@ -18,6 +19,7 @@ function controls(){
  $('mute-input').disabled=busy||inputBusy||closing;
  $('mute-input').textContent=(inputMuted?'Unmute ':'Mute ')+($('source').value==='camera'?'microphone':'translation input');
  $('mute-input').setAttribute('aria-pressed',String(inputMuted));
+ $('clear-scene').disabled=!session||busy||closing||sceneBusy;
  $('mute-output').disabled=!session||busy;
  $('mute-output').textContent=outputMuted?'Unmute translated audio':'Mute translated audio';
  $('mute-output').setAttribute('aria-pressed',String(outputMuted));$('unmute').disabled=!session;
@@ -186,6 +188,13 @@ function clearResults(){
  for(const id of ['source-caption','translation-caption','metrics','continuity','remaining','output-info'])$(id).textContent='';
  $('original').getContext('2d').clearRect(0,0,640,360);$('generated').replaceChildren();window.liveMetrics={};
 }
+$('clear-scene').addEventListener('click',async()=>{
+ if(!session||busy||closing||sceneBusy)return;
+ const id=session.id;sceneBusy=true;controls();
+ try{await api('api/session/'+id+'/scene',{});if(session?.id===id)status('Scene cleared · close your mouth naturally to recalibrate.','warming')}
+ catch(e){if(session?.id===id)status('Could not clear scene: '+e.message,'error')}
+ finally{sceneBusy=false;controls()}
+});
 $('reset').addEventListener('click',async()=>{await stop(false);clearResults();$('start').textContent='Start dubbing';status('Ready to start again.','idle');captureStatus()});
 $('start').addEventListener('click',begin);$('stop').addEventListener('click',()=>stop());$('source').addEventListener('change',()=>{$('channel-details').open=$('source').value==='channel';captureStatus()});
 $('mute-input').addEventListener('click',toggleInput);$('language').addEventListener('change',switchLanguage);

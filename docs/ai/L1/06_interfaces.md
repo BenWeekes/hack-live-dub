@@ -13,6 +13,7 @@ Paths are backend-relative; the public prefix is `/live-dub/`.
 | GET `/api/session/{id}` | Report status and refresh heartbeat |
 | POST `/api/session/{id}/input` | Set translator input mute and optional AEC telemetry |
 | POST `/api/session/{id}/language` | Ask a Palabra session to change to another switchable target at the next phrase boundary; 400 outside `switchable` |
+| POST `/api/session/{id}/scene` | Explicitly clear the face reference while translation continues |
 | POST `/api/session/{id}/stop` | Close current media work |
 
 Mutations require the exact configured Origin. The server accepts one session globally. Start settings are validated in `channel.py`; reports are defined by `LiveSession.report()` and consumed by `web/app.js`.

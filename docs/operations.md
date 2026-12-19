@@ -53,3 +53,8 @@ Do not reduce the 5 GiB free-space admission threshold to force a recording. If 
 ## GPU runtime checks
 
 The service uses the installed NVIDIA EGL runtime matching the loaded kernel driver. A stale private `LD_LIBRARY_PATH` or `__EGL_VENDOR_LIBRARY_FILENAMES` override can make EGL report zero devices even while `nvidia-smi` works. Compare driver versions and run a short EGL check before admitting a media test. Remove obsolete overrides in a service-specific drop-in; do not change shared GPU libraries or reload drivers. Keep the thread limits and `mouth-live.slice` placement.
+
+
+## Clearing the face reference
+
+Press **Clear scene** during a session to collect a new closed-mouth reference without restarting translation or changing language. Close your mouth naturally for eight admitted observations. The previous closed whole frame stays frozen until the new reference is ready. Head movement and brief or sustained tracking loss do not clear the reference automatically. Use this button when changing speaker or camera setup; Reset still stops the whole session.

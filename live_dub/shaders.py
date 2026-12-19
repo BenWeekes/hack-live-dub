@@ -147,7 +147,7 @@ def with_defines(src, *names):
 FRAG_UNLIT_GLSL = '''
 #version 330
 uniform sampler2D tex; uniform vec2 texSize;
-uniform int mouthShadeOn; uniform vec3 mouthHighlightGain;
+uniform int mouthShadeOn; uniform vec3 mouthHighlightGain, mouthShadowFill;
 ''' + WM_GLSL + ADAPT_GLSL + ONLINE_GLSL + '''
 in vec2 v_uv; out vec4 f_col;
 void main() {
@@ -156,10 +156,12 @@ void main() {
     if (wmOn == 0) {
         vec4 c = texture(tex, uv);
         // The live reference mouth is unlit. Soften its bright tooth highlights
-        // in linear light without modifying the captured skin/lip atlas or dark cavity.
+        // in linear light; gently fill cavity shadows without touching captured skin/lips.
         if (mouthShadeOn == 1) {
             float highlight = smoothstep(0.35, 0.80, max(c.r, max(c.g, c.b)));
-            c.rgb = enc(dec(c.rgb) * mix(vec3(1.0), mouthHighlightGain, highlight));
+            float shadow = 1.0 - smoothstep(0.08, 0.42, max(c.r, max(c.g, c.b)));
+            c.rgb = enc(dec(c.rgb) * mix(vec3(1.0), mouthHighlightGain, highlight)
+                        + mouthShadowFill * shadow);
         }
 #ifdef ADAPT
         if (adaptOn == 1) {                  // the gain works on linear colour

@@ -390,6 +390,15 @@ class LiveSession:
                 if key<index-8:del self.frames[key]
             index+=1
 
+    async def clear_scene(self):
+        if self.closed or self.visual is None:
+            raise ValueError('Scene is unavailable')
+        revision=await self.owner(self.visual.clear_scene)
+        if self.closed:raise ValueError('Session is closed')
+        if self.continuity is not None:self.continuity.update_neutral(None,revision)
+        self.counts['scene_clears']+=1
+        return dict(cleared=True)
+
     async def video_publish(self):
         index=0
         blank=bytes([16])*(self.width*self.height)+bytes([128])*(self.width*self.height//2)

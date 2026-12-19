@@ -56,6 +56,7 @@ class Renderer:
         self.cv2, self.moderngl = cv2, moderngl
         r = cfg['render']
         self.mouth_highlight_gain = tuple(r.get('mouthHighlightGain', (1., 1., 1.)))
+        self.mouth_shadow_fill = tuple(r.get('mouthShadowFill', (0., 0., 0.)))
         self.video = video
         self.face_only = face_only
         self.SS = r['supersample']
@@ -781,8 +782,9 @@ class Renderer:
             prog['wmVal'].write(np.array(vals + [0.0] * (WM_MAX_MAPS - len(vals)),
                                          'f4').tobytes())
         if not self.lit:
-            prog['mouthShadeOn'].value = int(p['role'] == 'mouth' and self.mouth_highlight_gain != (1., 1., 1.))
+            prog['mouthShadeOn'].value = int(p['role'] == 'mouth' and (self.mouth_highlight_gain != (1., 1., 1.) or self.mouth_shadow_fill != (0., 0., 0.)))
             prog['mouthHighlightGain'].value = self.mouth_highlight_gain
+            prog['mouthShadowFill'].value = self.mouth_shadow_fill
             prog['texSize'].value = (float(p['T'].shape[1]), float(p['T'].shape[0]))
             p['vao'].render(moderngl.TRIANGLES, vertices=p['nidx'])
             return

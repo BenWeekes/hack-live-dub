@@ -84,13 +84,14 @@ class Landmarks:
 
 
 class PassiveMouth:
-    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False):
+    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True):
         if landmark_delegate not in ("cpu","gpu") or (crop_landmark_model and landmark_delegate=="gpu"):
             raise ValueError("GPU delegate requires the original task model")
         if deferred_calibration and not steady:
             raise ValueError("Deferred calibration requires steady mouth mode")
         if adaptive_mouth_mask and not (jaw_correction and steady and local_mouth_skin and direct_mouth_sampling):
             raise ValueError("Adaptive mouth mask requires jaw correction and steady localized direct mouth")
+        self.automatic_scene_reset = automatic_scene_reset
         self.adaptive_mouth_mask=adaptive_mouth_mask
         self.deferred_calibration = deferred_calibration
         self.steady = steady
@@ -125,6 +126,8 @@ class PassiveMouth:
         # BGR linear-light gain: reduce stark reference teeth and warm them slightly.
         # Applies only to bright mouth-interior texels; identity skin stays untouched.
         cfg['render']['mouthHighlightGain'] = [0.64, 0.69, 0.74]
+        # Low warm ambient fill preserves interior detail instead of a black cavity.
+        cfg['render']['mouthShadowFill'] = [0.012, 0.018, 0.035]
         self.cfg = cfg
         self.renderer = Renderer.__new__(Renderer)
         self.renderer.__init__(cfg, bundle, cfg['resultOrder'], light=False)
@@ -289,7 +292,7 @@ class PassiveMouth:
             if self.last_time is not None and source_ms < self.last_time:
                 raise ValueError('Source timestamps must be monotonic')
             thumb = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36)).astype('f4')
-            if self.thumb is not None and abs(thumb-self.thumb).mean() > 22:
+            if getattr(self,'automatic_scene_reset',True) and self.thumb is not None and abs(thumb-self.thumb).mean() > 22:
                 self.reset('scene_cut')
             self.thumb = thumb
             self.last_landmarks = self.detector.detect(frame, source_ms)
@@ -303,7 +306,7 @@ class PassiveMouth:
                 self.lost_frames += 1
                 if self.lost_since is None:
                     self.lost_since = source_ms
-                if source_ms-self.lost_since > 500:
+                if getattr(self,'automatic_scene_reset',True) and source_ms-self.lost_since > 500:
                     self.reset('tracking_timeout')
             return frame.copy(), {'state':'degraded' if self.ever_ready else 'warming',
                                   'reason':'single_face_required', 'samples':self.samples}
@@ -469,7 +472,7 @@ class PassiveCompositor:
     """Same owner-thread interface as CalibratedCompositor, engineering use only."""
 
     def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False):
-        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask)
+        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False)
         try:
             self.width, self.height, self.fps = width, height, fps
             self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)
@@ -481,6 +484,17 @@ class PassiveCompositor:
         except BaseException:
             self.worker.close()
             raise
+
+    def clear_scene(self):
+        """Explicit operator reset; head movement and tracking loss keep calibration."""
+        self.worker._owner()
+        self.worker.reset('manual')
+        self.identity_revision = self.worker.identity_revision
+        self.neutral_frame = None
+        self.neutral_revision += 1
+        self.neutral_time = -1000
+        self.silence_pose = SilencePose()
+        return self.identity_revision
 
     def push_marks(self, marks):
         self.worker._owner()

@@ -32,7 +32,7 @@ Caption/audio packets and the shared PCM ledger verify the integration, not mout
 
 Single publisher/single face, mostly frontal pose, passive closed-mouth warm-up. Tracking,
 coverage, pose and missed deadlines pause publication on a validated closed-mouth frame.
-Before calibration or after an identity reset, the dubbed view waits blank. Source loss is explicitly
+Only initial calibration waits blank. Clear scene retains a closed whole-frame display during recalibration. Source loss is explicitly
 degraded and freezes the validated closed-mouth snapshot. Token renewal and end-to-end media encryption
 keys are not implemented. Every listed target has passed provider-only checks; camera, Agora and
 renderer runs have used French only.
@@ -117,8 +117,17 @@ The compact studio layout passed the Chrome control-flow and desktop/mobile chec
 
 ## Closed-mouth continuity checks
 
-The current Python suite runs 124 checks: 123 pass and the optional EGL shading check is skipped. Regression coverage includes failed registration, missed render deadlines, stalled input, snapshot refresh during a hold, queued frames from a previous identity, recovery hysteresis, translated-PCM silence and idle model drift. An actual publisher check verifies that missing/failed frames publish a closed-mouth snapshot and do not increment original-mouth return counters. Native Go checks/build and the export audit pass.
+The current Python suite runs 129 checks; all pass with the optional EGL shading check enabled. Regression coverage includes failed registration, missed render deadlines, stalled input, snapshot refresh during a hold, queued frames from a previous identity, recovery hysteresis, translated-PCM silence and idle model drift. An actual publisher check verifies that missing/failed frames publish a closed-mouth snapshot and do not increment original-mouth return counters. Native Go checks/build and the export audit pass.
 
-A separate short Tesla T4 GPU compositor check admitted eight calibration samples, generated a closed-mouth snapshot, hid the original lips during an injected registration failure, and discarded the snapshot after an identity reset. It used the installed NVIDIA 580.196.07 runtime, without the obsolete private library overrides. No driver or global GPU library was changed.
+A separate short Tesla T4 GPU compositor check admitted eight calibration samples, generated a closed-mouth snapshot, hid the original lips during an injected registration failure, and verified a closed snapshot can hide failed registration. Manual scene clearing is covered by the publisher/session and HTTP regression checks. It used the installed NVIDIA 580.196.07 runtime, without the obsolete private library overrides. No driver or global GPU library was changed.
 
 A 24-second browser observation on the deployed service used a stationary closed-mouth camera fixture and synthetic English speech through Agora, Palabra and the external A2C model. Chrome and the app shared the existing two-core slice. It published 746 output frames: 392 generated frames and 224 closed-mouth hold frames, with the remaining frames waiting blank for readiness. The session produced 282,360 translated samples, observed both active speech and silence-gated poses, and recorded zero original-mouth returns and no page errors. Final output receive rate was 30fps; rendering median/p95 was 42.4/55.1ms. These holds are protective freezes, not successful articulation. The fixture does not establish stability for a moving face, acoustic translation quality or perceptual lip sync. Private evidence is in `.run/flicker-check.json`.
+
+
+## Manual scene and cavity shading checks
+
+With the live worker's automatic clearing disabled, a controlled GPU trial preserved eight calibration samples through a large illumination change and over 500ms of tracking loss. An explicit clear reset samples once, kept the previous closed whole frame visible, and recovered generated output after recalibration. No automatic scene/tracking resets or post-activation blank frames occurred in that trial.
+
+A 24-second deployed Chrome/Agora/Palabra trial exercised Clear scene in the same running session: exactly one manual reset, zero automatic resets, 542 generated frames, 85 closed-mouth holds, 271,960 translated samples and zero original-mouth returns. All 196 decoded-video checks after activation were non-black. Final received video was 30fps; render median/p95 was 26.8/40.2ms. Both translated speech and silence were observed; there were no page errors. The face fixture was stationary, so this checks manual-control continuity rather than moving-face realism. Private evidence: `.run/manual-scene-live-check.json`.
+
+The real Chrome control test verifies Clear scene is disabled before Start, enabled during a session, and preserves its session ID; language switching, mute, Reset and desktop/mobile layouts also pass. All 129 Python checks pass with the EGL test enabled. That GPU test verifies warm shadow fill lifts dark mouth texels while bright pixels and surrounding skin remain identical. A calibrated GPU composite was inspected side by side: cavity detail is gently lifted without changing the face texture. This is an appearance adjustment, not a personalized reconstruction of the speaker's mouth.

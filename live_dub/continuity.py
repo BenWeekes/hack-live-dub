@@ -57,11 +57,13 @@ class ClosedMouthVideo:
     """Only generated frames, a validated neutral snapshot, or blank can be published.
 
     A whole-frame neutral snapshot freezes honestly when tracking/rendering is uncertain;
-    it is never overlaid at stale coordinates on a moving/new source face.
+    it is never overlaid at stale coordinates on a moving/new source face. The last
+    closed whole frame remains visible through recalibration instead of flashing black.
     """
     def __init__(self, blank):
         self.blank = blank
         self.neutral = None
+        self.last_neutral = None
         self.identity = None
         self.holding_since = None
         self.good_run = 0
@@ -70,16 +72,19 @@ class ClosedMouthVideo:
         self.held_neutral = None
 
     def update_neutral(self, frame, identity):
+        if self.identity is not None and identity < self.identity:
+            return  # An in-flight render may complete after an explicit clear.
         if identity != self.identity:
+            self.held_neutral = self.held_neutral or self.neutral or self.last_neutral
             self.identity = identity
             self.neutral = None
             self.holding_since = None
             self.good_run = 0
             self.started = False
-            self.held_neutral = None
             self.reason = None
         if frame is not None:
             self.neutral = bytes(frame)
+            self.last_neutral = self.neutral
 
     def choose(self, frame, state, ms, stalled=False):
         state = dict(state or {})
@@ -99,10 +104,11 @@ class ClosedMouthVideo:
             self.reason = reason
             if self.holding_since is None:
                 self.holding_since = ms
-                self.held_neutral = self.neutral
-        if self.neutral is not None:
-            return self.held_neutral or self.neutral, dict(state='degraded', reason=self.reason or 'recovering_tracking',
+                self.held_neutral = self.held_neutral or self.neutral or self.last_neutral
+        snapshot = self.held_neutral or self.neutral or self.last_neutral
+        if snapshot is not None:
+            return snapshot, dict(state='degraded', reason='recalibrating' if self.neutral is None else self.reason or 'recovering_tracking',
                 mouth_replaced=False, mouth_hidden=True, neutral_hold=True,
-                samples=state.get('samples', 8), speech_active=False)
+                samples=state.get('samples', 0), speech_active=state.get('speech_active'))
         return self.blank, dict(state='warming', reason=reason, mouth_replaced=False,
             mouth_hidden=True, neutral_hold=False, samples=state.get('samples', 0))

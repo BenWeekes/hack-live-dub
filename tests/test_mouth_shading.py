@@ -38,5 +38,19 @@ class MouthShadingChecks(unittest.TestCase):
             self.assertLess(np.ptp(xs), 80)
             self.assertLess(np.ptp(ys), 80)
             np.testing.assert_array_equal(before[:200], after[:200])
+            # Shadow fill lifts only dark mouth texels; bright teeth and skin stay exact.
+            renderer.mouth_shadow_fill = (.012, .018, .035)
+            renderer.submit(weights)
+            filled, _, _ = renderer.collect()
+            lifted = np.any(filled != after, axis=2)
+            self.assertGreater(lifted.sum(), 20)
+            self.assertLess(lifted.sum(), 512 * 512 * .03)
+            self.assertTrue((filled[lifted].astype('i2') >= after[lifted]).all())
+            self.assertLess(after[lifted].max(axis=1).mean(), 110)
+            self.assertGreater(filled[lifted, 2].mean(), filled[lifted, 0].mean())
+            np.testing.assert_array_equal(filled[:200], after[:200])
+            bright = after.max(axis=2) > 125
+            np.testing.assert_array_equal(filled[bright], after[bright])
+
         finally:
             renderer.ctx.release()

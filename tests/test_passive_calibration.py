@@ -68,6 +68,18 @@ class CalibrationChecks(unittest.TestCase):
         self.assertIsNone(worker.last_good);np.testing.assert_array_equal(image,frame)
         np.testing.assert_array_equal(worker.texture,worker.original_texture)
 
+    def test_live_scene_motion_does_not_clear_calibration(self):
+        worker=self.calibrated_worker();worker.automatic_scene_reset=False
+        frame=np.full((80,120,3),255,np.uint8)
+        for stamp in [1033,1600,2300]:
+            _,state=worker._render(frame,None,stamp)
+            self.assertEqual(worker.samples,8)
+            self.assertIsNotNone(worker.patch)
+            self.assertEqual(worker.reset_counts,{})
+        worker.reset('manual')
+        self.assertEqual(worker.samples,0)
+        self.assertEqual(worker.reset_counts,{'manual':1})
+
     def test_deferred_requires_existing_eight_sample_gate(self):
         with self.assertRaises(ValueError):PassiveMouth('unused',deferred_calibration=True)
 
