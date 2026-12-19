@@ -1,6 +1,6 @@
 # Live Dub — 13LiveDub submission
 
-This directory holds the submission data and recording guidance. Team: Ben Weekes (benweekes73) and Yi Zu (yi.zu@agora.io). Track: RTE+; hybrid human/avatar real-time engagement.
+This directory holds the submission data and recording guidance. Team: Ben Weekes (benweekes73, ben@agora.io) and Yi Zu (yi.zu@agora.io). Track: RTE+; hybrid human/avatar real-time engagement.
 
 - [Submission fields](submission.json): copy-ready structured entry data.
 - [Recording guide](recording-guide.md): demo sequence and claims to cover.
