@@ -82,3 +82,5 @@ For the hackathon pitch and recording flow, see [submission materials](../submis
 
 
 For the low-latency Palabra Delta2 trials, set `PALABRA_TRANSLATION_MODEL=delta2` or pass `--palabra-model delta2`. This deployment enables English → French, Spanish or German in Delta2 mode. The page filters its language choices and preserves Delta2 defaults; use standard mode explicitly for the broader target set. Gemini defaults to `gemini-4-live-translate` and supports the broader target choices independently. The source-video buffer is 2.5 seconds; provider audio arrival remains measured rather than guaranteed.
+
+`PALABRA_INPUT_CHUNK_MS=160` and `RENDER_HEADROOM_MS=160` enable the hosted trial tuning; defaults are 320ms and 240ms. Smaller transport packets do not override Delta2 translation/queue defaults. Compare timing and generated coverage under the shared resource budget before changing these values.

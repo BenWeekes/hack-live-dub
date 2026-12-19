@@ -30,6 +30,14 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
         fixture=Path(self.temp.name)/'external-model';fixture.touch()
         return LiveSession(SimpleNamespace(work=Path(self.temp.name),model=fixture,landmarks=fixture,**args),provider,language)
 
+    async def test_provider_preroll_is_not_reported_as_negative_fast_latency(self):
+        session=self.make_session();session.epoch=time.monotonic()
+        session.first_source_speech_ms=1000;session.first_translated_audio_ms=500;session.first_translated_playout_ms=1100
+        latency=session.report()['latency']
+        self.assertIsNone(latency['first_playout_within_video_delay'])
+        self.assertEqual(latency['onset_status'],'provider_preroll_before_source_speech')
+        await session.close()
+
     async def test_first_audio_latency_is_measured_against_fixed_video_budget(self):
         for now,within in [(1.5,True),(3.,False)]:
             session=self.make_session(render_headroom_ms=240);session.epoch=time.monotonic()

@@ -82,6 +82,7 @@ class LiveSession:
         self.activity=SpeechActivity();self.continuity=None;self.neutral_revision=-1
         self.pending_marks=[];self.ledger=PcmLedger();self.captions=deque(maxlen=20)
         self.counts=Counter();self.timings=deque(maxlen=300);self.stage_timings=deque(maxlen=300);self.states=Counter();self.render_reasons=Counter();self.published_reasons=Counter();self.replacement_window=deque(maxlen=3*self.fps);self.events=deque(maxlen=128);self.last_event=None;self.first_replacement_ms=None;self.last_render_state={}
+        self.translated_preroll_rms=deque(maxlen=128)
         self.first_source_speech_ms=self.first_translated_audio_ms=self.first_translated_playout_ms=None
         self.source_audio_rms=0.0;self.source_run=0;self.last_source_return=None;self.last_input_video=None;self.last_poll=time.monotonic()
         self.epoch=None;self.latest_state={'state':'warming'};self.closed=False;self.started=time.monotonic()
@@ -133,7 +134,7 @@ class LiveSession:
         self.ensure_open()
         await asyncio.get_running_loop().run_in_executor(self.audio_pool,self.build_audio)
         self.ensure_open()
-        self.translator=make_translation(self.provider,self.language,self.on_audio,self.caption,self.args.env,self.on_target,palabra_model=getattr(self.args,'palabra_model','standard'))
+        self.translator=make_translation(self.provider,self.language,self.on_audio,self.caption,self.args.env,self.on_target,palabra_model=getattr(self.args,'palabra_model','standard'),palabra_input_chunk_ms=getattr(self.args,'palabra_input_chunk_ms',320))
         await self.translator.start()
         self.ensure_open()
         self.source=await self.native('subscribe',self.input_channel.observer_uid,self.input_channel.source_uid)
@@ -155,7 +156,7 @@ class LiveSession:
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
                     width=self.width,height=self.height,fps=self.fps,limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,render_headroom_ms=self.headroom_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -182,6 +183,8 @@ class LiveSession:
             start=max(self.ledger.tail,phrase_start(self.now_sample(),self.headroom_ms))
             if self.audio_tail is not None:self.counts['audio_underruns']+=1
         self.ledger.append(pcm,start)
+        if self.first_source_speech_ms is None:
+            self.translated_preroll_rms.append(float(np.sqrt(np.mean(np.frombuffer(pcm,'<i2').astype('f4')**2))))
         self.activity.append(pcm,start)
         if self.first_translated_audio_ms is None and self.activity.intervals:
             self.first_translated_audio_ms=self.now_sample()*1000/RATE
@@ -461,11 +464,16 @@ class LiveSession:
         if onset is not None and self.first_translated_audio_ms is not None:
             latency['first_provider_audio_after_source_ms']=round(self.first_translated_audio_ms-onset,1)
             latency['first_playout_after_source_ms']=round(self.first_translated_playout_ms-onset,1)
-            latency['first_playout_within_video_delay']=self.first_translated_playout_ms-onset<=SOURCE_VIDEO_DELAY_MS
+            measurable=self.first_translated_audio_ms>=onset
+            latency['onset_status']='measured' if measurable else 'provider_preroll_before_source_speech'
+            latency['first_playout_within_video_delay']=(0<=self.first_translated_playout_ms-onset<=SOURCE_VIDEO_DELAY_MS) if measurable else None
+        if self.translated_preroll_rms:
+            latency['pre_source_rms_median']=round(float(np.median(self.translated_preroll_rms)),1)
+            latency['pre_source_rms_p95']=round(float(np.percentile(self.translated_preroll_rms,95)),1)
         return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
-            counts=dict(self.counts),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
+            counts=dict(self.counts),render_headroom_ms=self.headroom_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
             first_replacement_ms=self.first_replacement_ms,reset_counts=self.last_render_state.get('reset_counts',{}),render_reasons=dict(self.render_reasons),published_reasons=dict(self.published_reasons),
             replacement_window_pct=100*sum(self.replacement_window)/len(self.replacement_window) if self.replacement_window else 0,
             post_activation_replacement_pct=100*self.counts['post_activation_replacements']/self.counts['post_activation_frames'] if self.counts['post_activation_frames'] else None,

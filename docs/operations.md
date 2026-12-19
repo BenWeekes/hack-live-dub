@@ -65,3 +65,10 @@ Press **Clear scene** during a session to collect a new closed-mouth reference w
 Review outputs live at `/live-dub/review/<batch>/` behind the existing site login. Recordings, captions and summaries stay in ignored `.run/reviews/`, never Git. Each trial identifies provider, target, source framing, code revision and whether translated audio and generated video were actually produced. A completed transport is not automatically a quality pass. Summaries distinguish a translation-only result with no calibrated replacement.
 
 The opt-in runner is `scripts/run_media_trial.py --provider <palabra|gemini> --language <code> --label <unique-label> --framing <room|face>`. First run `scripts/prepare_media_trial.py --source ~/ben2.mov` inside the same slice. The runner uses prepared `ben2-fixture`/`ben2-framed` raw media under `.run/`; face framing is the documented fixed crop of Ben's supplied 1920×1080 clip, not a renderer-quality change. Run it inside the existing shared slice with single-threaded BLAS/OpenMP settings. Use a new label per measured iteration. Keep each invocation bounded and inspect results before selecting improvements.
+
+
+### Current hosted trial tuning
+
+The host explicitly selects Palabra Delta2 for English → French/Spanish/German, 160ms input packets and 160ms renderer headroom. Gemini uses `gemini-4-live-translate` with its broader targets. `--palabra-input-chunk-ms` and `--render-headroom-ms` also retain 320ms/240ms options for comparison. The source-video buffer stays fixed at 2500ms. Audio delivery remains provider-dependent; the review page shows measured onset misses rather than claiming a fixed speech latency.
+
+The review player starts nothing on page load, pauses other clips when one plays, and offers chapters for the same-session switching recording. Use the existing site login. Review media directories are restricted to the service user; only allowlisted files below the runtime review root are served. Keep the recordings out of Git, including when updating submission text.

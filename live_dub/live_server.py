@@ -131,7 +131,7 @@ def create_app(args):
 
     async def static(request):
         name=request.match_info.get('name','index.html')
-        if name not in ('index.html','app.js','style.css','pitch.html'):raise web.HTTPNotFound()
+        if name not in ('index.html','app.js','style.css','pitch.html','review-player.js'):raise web.HTTPNotFound()
         return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
 
     async def review(request):
@@ -145,7 +145,7 @@ def create_app(args):
         path=(root/batch/name).resolve()
         if root not in path.parents or not path.is_file():raise web.HTTPNotFound()
         return web.FileResponse(path,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
-            'Content-Security-Policy':"default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"})
+            'Content-Security-Policy':"default-src 'none'; script-src 'self'; media-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"})
 
     async def demo(request):
         # One explicitly reviewed team recording; no arbitrary file access.
@@ -193,8 +193,9 @@ def arguments():
     p.add_argument('--sdk-lib',type=Path,default=os.getenv('AGORA_SDK_LIB','.deps/agora-sdk/agora_sdk'))
     p.add_argument('--landmark-delegate',choices=['cpu','gpu'],default='cpu')
     p.add_argument('--palabra-model',choices=['standard','delta2'],default=os.getenv('PALABRA_TRANSLATION_MODEL','standard'))
+    p.add_argument('--palabra-input-chunk-ms',type=int,choices=[160,320],default=int(os.getenv('PALABRA_INPUT_CHUNK_MS','320')))
     p.add_argument('--gpu-colour',action='store_true')
-    p.add_argument('--render-headroom-ms',type=int,choices=[160,240],default=240)
+    p.add_argument('--render-headroom-ms',type=int,choices=[160,240],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
     p.add_argument('--adaptive-mouth-mask',action='store_true')
     p.add_argument('--deferred-calibration',action='store_true')
     args=p.parse_args();args.app_id=os.getenv('AGORA_APP_ID','');args.certificate=os.getenv('AGORA_APP_CERTIFICATE','')

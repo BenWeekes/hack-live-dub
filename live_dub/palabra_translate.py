@@ -74,11 +74,14 @@ class TargetRefused(RuntimeError):
 
 
 class PalabraTranslation:
-    def __init__(self, credentials, language, on_audio, on_caption, on_target=None, model="standard"):
+    def __init__(self, credentials, language, on_audio, on_caption, on_target=None, model="standard", input_chunk_ms=320):
         if language not in LANGUAGES:
             raise ValueError('Unsupported target language')
         self.credentials, self.language = credentials, language
         self.model = model
+        if input_chunk_ms not in (160,320):raise ValueError('Unsupported input chunk duration')
+        self.input_chunk_ms=input_chunk_ms
+        self.input_chunk_bytes=input_chunk_ms*32
         self.on_audio, self.on_caption, self.on_target = on_audio, on_caption, on_target
         self.http = self.ws = self.session_id = None
         self.pending = bytearray()
@@ -132,9 +135,9 @@ class PalabraTranslation:
 
     async def send(self, pcm):
         self.pending.extend(pcm)
-        # Input is 16k mono PCM16, paced by the source clock: 320ms per provider chunk.
-        while len(self.pending) >= 10240:
-            data=bytes(self.pending[:10240]);del self.pending[:10240]
+        # Input is 16k mono PCM16, paced by the source clock in configured chunks.
+        while len(self.pending) >= self.input_chunk_bytes:
+            data=bytes(self.pending[:self.input_chunk_bytes]);del self.pending[:self.input_chunk_bytes]
             await self.ws.send_json({'message_type':'input_audio_data',
                                      'data':{'data':base64.b64encode(data).decode('ascii')}})
 

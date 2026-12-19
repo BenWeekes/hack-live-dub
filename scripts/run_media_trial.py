@@ -30,6 +30,19 @@ FRAME_BYTES = WIDTH * HEIGHT * 3 // 2
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def energetic_onset(pcm, threshold=160, minimum_ms=20):
+    """First sustained 10ms-block energy onset; this is not a speech recognizer."""
+    samples=np.frombuffer(pcm,'<i2').astype(np.float32)
+    blocks=len(samples)//480
+    if not blocks:return None
+    rms=np.sqrt(np.mean(samples[:blocks*480].reshape(blocks,480)**2,axis=1))
+    run=0
+    for index,level in enumerate(rms):
+        run=run+1 if level>=threshold else 0
+        if run*10>=minimum_ms:return (index-run+1)*10
+    return None
+
+
 def dashboard(directory):
     trials=[]
     for path in sorted(directory.glob('*.json'),key=lambda p:p.stat().st_mtime):
@@ -44,37 +57,54 @@ def dashboard(directory):
         poster=' poster="'+html.escape(data['poster'])+'"' if data.get('poster') else ''
         video=(f'<video controls playsinline preload="none"{poster} src="{html.escape(media)}"></video>' if media
                else '<p>No recording: see the failure below.</p>')
+        chapters=''
+        sequence=data.get('language_sequence',[])
+        if len(sequence)>1 and data.get('source_epoch_ms'):
+            names=dict(en='English',zh='Chinese',fr='French',es='Spanish',ja='Japanese',de='German',tr='Turkish')
+            for index,code in enumerate(sequence):
+                absolute=data['source_epoch_ms']+(data['lead_seconds']+index*(data['clip_seconds']+data['tail_seconds']))*1000+data['source_video_delay_ms']
+                seconds=max(0,(absolute-data['first_packet_clocks']['video']['present'])/1000-data.get('view_start_seconds',0))
+                chapters+=f'<button type="button" data-seek="{seconds:.3f}">Play {names.get(code,code)} segment</button> '
         revision=html.escape(data.get('revision','unknown'))
+        latency=data.get('latency',{})
+        onset='not measured (provider pre-roll)' if latency.get('onset_status')=='provider_preroll_before_source_speech' else str(latency.get('first_playout_after_source_ms','—'))+' ms'
+        if data.get('received_audio_onset',{}).get('after_source_ms') is not None:
+            onset=str(data['received_audio_onset']['after_source_ms'])+' ms (received energetic onset)'
+        median=data.get('render_median_ms')
+        median='—' if median is None else f'{median:.1f}'
+        translated=''.join(item.get('text','') if item.get('text','').startswith(' ') else ' '+item.get('text','') for item in data.get('captions',[]) if item.get('kind')=='translated').strip()
+        transcript=('<details><summary>Provider translation transcript</summary><p>'+html.escape(translated)+'</p></details>') if translated else ''
         return f'''<article id="{label}"><h3>{label}</h3><p>{html.escape(data.get('status','unknown'))} ·
-        model {html.escape(str(data.get('translation_model') or 'previous default'))} · generated {coverage} after calibration · first audio playout {data.get('latency',{}).get('first_playout_after_source_ms','—')} ms after source speech · protected holds {counts.get('neutral_hold_frames',0)} frames</p>
-        {video}<p>Render median {data.get('render_median_ms','—')} ms · framing {html.escape(data.get('source_framing','room'))} ·
+        model {html.escape(str(data.get('translation_model') or 'previous default'))} · generated {coverage} after calibration · first audio playout {onset} after source speech · protected holds {counts.get('neutral_hold_frames',0)} frames</p>
+        {video}<p>{chapters}</p><p>Render median {median} ms · framing {html.escape(data.get('source_framing','room'))} ·
         <a href="https://github.com/BenWeekes/hack-live-dub/commit/{revision}">code {revision}</a></p>
-        <details><summary>Measurements and provider captions</summary><pre>{details}</pre></details></article>'''
-    languages=[('en','English'),('zh','Chinese'),('fr','French'),('es','Spanish'),('ja','Japanese'),('de','German'),('tr','Turkish')]
+        {transcript}<details><summary>Measurements and provider captions</summary><pre>{details}</pre></details></article>'''
+    languages=[('fr','French'),('es','Spanish'),('de','German'),('en','English'),('zh','Chinese'),('ja','Japanese'),('tr','Turkish')]
+    trials.sort(key=lambda data:(data.get('started_utc',''),data['trial']))
     latest={}
     for data in trials:
-        if data['trial'].startswith(('v2-','v3-')):latest[(data['provider'],data['language'])]=data
+        if data['trial'].startswith(('v2-','v3-','v4-')) and data.get('selected',True):latest[(data['provider'],data['language'])]=data
     sections=[]
     for code,name in languages:
-        sections.append(f'<section><h2>{name}</h2><div class="pair"><div><h3>Palabra</h3>'+(card(latest.get(('palabra',code))) if code in ('fr','es','de') else '<article><p>Delta2 does not support this English-source pair. Gemini is tested alongside.</p></article>')+
+        sections.append(f'<section id="lang-{code}"><h2>{name}</h2><div class="pair"><div><h3>Palabra</h3>'+(card(latest.get(('palabra',code))) if code in ('fr','es','de') else '<article><p>Delta2 does not support this English-source pair. Gemini is tested alongside.</p></article>')+
                         '</div><div><h3>Gemini</h3>'+card(latest.get(('gemini',code)))+'</div></div></section>')
     history=''.join(card(data) for data in trials if data not in latest.values() and not data['trial'].startswith('switch-'))
     page='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Ben2 · Live Dub language review</title><style>body{font:16px system-ui;background:#10151d;color:#e8edf5;
 max-width:1400px;margin:24px auto;padding:16px}video{width:100%;max-height:450px;background:#000}
 article{border:1px solid #465166;border-radius:8px;padding:14px;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}
-a{color:#a9d4ff}summary{cursor:pointer}.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}section{margin:32px 0}
+a{color:#a9d4ff}button{padding:8px;margin:3px;background:#203049;color:#eef;border:1px solid #789;border-radius:5px;cursor:pointer}summary{cursor:pointer}.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}section{margin:32px 0}
 @media(max-width:800px){.pair{display:block}}h3{font-size:17px}p{line-height:1.5}</style>
 <h1>Ben2 · Live Dub language review</h1><p>Same source, two translation providers, seven target languages.
 Each recording uses real-time native Agora publication, the deployed translation/A2C renderer, and a separate native Agora receiver.
 These are measured engineering trials; generated-frame coverage and provider captions do not prove perceptual lip sync or translation accuracy.</p>
-<p><b>Source preparation:</b> your 20.9-second clip has a three-second silent closed-frame calibration lead-in and a ten-second silent tail.
+<p><b>Video buffer: 2.5 seconds.</b> First-audio timing is measured per clip. English echo and German Delta2 exceed that budget in these runs; the recordings and numbers remain visible.</p><nav><a href="#lang-fr">French</a> · <a href="#lang-es">Spanish</a> · <a href="#lang-de">German</a> · <a href="#lang-en">English</a> · <a href="#lang-zh">Chinese</a> · <a href="#lang-ja">Japanese</a> · <a href="#lang-tr">Turkish</a></nav><details><summary>Test setup and measurement limits</summary><p><b>Source preparation:</b> your 20.9-second clip has a three-second silent closed-frame calibration lead-in and a ten-second silent tail.
 Face framing uses a fixed 1120×630 crop at (400,120) from the original 1920×1080 video, then scales to 640×360.
 It gives the face enough pixels to calibrate. Room framing keeps the full image. The crop is in the source publisher.</p>
 <p><b>Viewing:</b> established output never falls back to original lips. Closed-mouth holds are protective freezes.
 Clips trim initial calibration only when its exact timestamp is available; view_start_seconds records that trim.
 Current dubbed source video is delayed 2.5 seconds (older baseline clips used 2.0); provider latency varies. Source/counter timing includes lead-in and tail.
-No media autoplays. Reload to see completed trials.</p>
+The first-audio measurement is a sustained energy onset (PCM16 RMS ≥160 for 20ms), not independent speech recognition or a per-word latency guarantee. No media autoplays; playing one clip pauses the others. Reload to see completed trials.</p></details>
 <details><summary>Original source and face-framed input</summary><div class="pair"><video controls playsinline preload="none" src="source.mp4"></video>
 <video controls playsinline preload="none" src="source-face.mp4"></video></div></details>
 <details><summary>Changes under comparison</summary><ul><li>Explicit English output; Gemini echo is enabled for English.</li>
@@ -82,7 +112,7 @@ No media autoplays. Reload to see completed trials.</p>
 <li>A validated closed snapshot refreshes during long speech.</li><li>Native video uses 1200kbps; lower-face mask work is bounded to the patch rectangle.</li></ul>
 <p>The requested Fable 5.2 review was read-only. Recordings, captions and measurements validate selected findings; broader lighting/occlusion work remains open.</p></details>'''
     switching=''.join(card(data) for data in trials if data['trial'].startswith('switch-'))
-    (directory/'index.html').write_text(page+''.join(sections)+'<section><h2>Palabra live language switching</h2>'+switching+'</section><details><summary>Earlier iterations and baseline failures</summary>'+history+'</details></html>')
+    (directory/'index.html').write_text(page+''.join(sections)+'<section><h2>Palabra live language switching</h2>'+switching+'</section><details><summary>Earlier iterations and baseline failures</summary>'+history+'</details><script src="../../review-player.js" defer></script></html>')
 
 
 async def encode_recording(video_path, audio_path, target, offset, trim=0):
@@ -106,8 +136,10 @@ async def trial(args):
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}',args.batch):raise SystemExit('Invalid batch')
     private = ROOT/'.run'/'trials'/args.label
     private.mkdir(parents=True,exist_ok=True,mode=0o700)
+    os.chmod(private,0o700)
     directory = ROOT/'.run'/'reviews'/args.batch
     directory.mkdir(parents=True,exist_ok=True,mode=0o700)
+    os.chmod(directory,0o700)
     settings = dotenv_values(ROOT/'.env')
     app_id, certificate = settings['AGORA_APP_ID'], settings.get('AGORA_APP_CERTIFICATE','')
     channel = 'ben2-trial-'+args.label+'-'+str(int(time.time()))
@@ -145,6 +177,8 @@ async def trial(args):
             result['media_epoch_ms']=started.get('epoch_ms')
             result['source_video_delay_ms']=started.get('source_video_delay_ms',2000)
             result['translation_model']=started.get('translation_model')
+            result['render_headroom_ms']=started.get('render_headroom_ms')
+            result['provider_input_chunk_ms']=started.get('provider_input_chunk_ms')
             out = started['output']
             receiver = AgoraTransport(native,private/'receiver',dict(config,mode='subscribe',
                 app_id=out['app_id'],channel=out['channel'],uid='1105',remote_uid=str(out['publisher_uid']),
@@ -270,6 +304,10 @@ async def trial(args):
             else:
                 offset=a['arrival']-v['arrival']
                 result['recording_clock']='audio sample clock; first-stream alignment by receipt time'
+            onset=energetic_onset(raw_audio.read_bytes())
+            if onset is not None and report.get('latency',{}).get('first_source_speech_ms') is not None and started.get('epoch_ms'):
+                delta=a['capture']+onset-started['epoch_ms']-report['latency']['first_source_speech_ms']
+                result['received_audio_onset']=dict(after_source_ms=round(delta,1),within_2_5s=0<=delta<=2500,threshold_pcm16_rms=160,minimum_run_ms=20,alignment='subscriber render clock versus server source receipt; first energetic onset, not independent STT')
             target=directory/(args.label+'.mp4')
             trim=max(0,((started.get('epoch_ms') or v['present'])+(report.get('first_replacement_ms') or 0)-v['present'])/1000) if report.get('first_replacement_ms') is not None else 0
             result['view_start_seconds']=round(trim,3)

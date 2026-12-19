@@ -39,7 +39,7 @@
   ],
   "provenance": "Reuses the existing authorized Live Dub engine and Yi Zu language-switching implementation. Hackathon packaging, presentation and rendering polish are separate additions. No claim that all underlying code was written during the event.",
   "pending": [
-    "Ben recording and final short demo edit",
+    "Final reviewed short demo edit from the supplied source trials and teammate recording",
     "Tomas Liu repository access confirmation",
     "Organizer hand-in location, presentation slot and final delivery confirmation"
   ],

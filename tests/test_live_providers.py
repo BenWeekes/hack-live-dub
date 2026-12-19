@@ -26,6 +26,15 @@ class ProviderChecks(unittest.IsolatedAsyncioTestCase):
         self.audio=AsyncMock();self.caption=AsyncMock()
         return PalabraTranslation({},language,self.audio,self.caption)
 
+    async def test_shorter_input_packets_preserve_sample_boundaries(self):
+        t=PalabraTranslation({},'fr',self.audio if hasattr(self,'audio') else AsyncMock(),AsyncMock(),model='delta2',input_chunk_ms=160)
+        t.ws=SimpleNamespace(send_json=AsyncMock())
+        await t.send(bytes(5118));t.ws.send_json.assert_not_awaited()
+        await t.send(b'\x01\x02\x03\x04')
+        message=t.ws.send_json.await_args.args[0]
+        self.assertEqual(len(base64.b64decode(message['data']['data'])),5120)
+        self.assertEqual(t.pending,b'\x03\x04')
+
     def test_delta2_settings_are_explicit_and_preserve_its_queue_defaults(self):
         for target in DELTA2_TARGETS:
             task=task_settings(target,model='delta2')

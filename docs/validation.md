@@ -153,3 +153,33 @@ The independent requested `claude-fable-5-2` read-only review identified the Gem
 The first received-media Delta2 French trial used the explicit simultaneous model, the 2.5-second source buffer, 1,200kbps native video and the bounded mask warp. It produced 951 generated frames out of 976 post-activation frames (97.4%), with 35 protected hold frames over the complete run and zero original-mouth returns. Render median was 24.8ms. The earlier framed standard-model run reached 81.9%; model, bitrate and rendering settings changed together, so this is an iteration comparison rather than a single-factor causal claim. Provider captions cover the supplied clip; acoustic accuracy remains unverified independently.
 
 Delta2 currently enables English input to French, Spanish and German here, using the [published Delta2 settings](https://docs.palabra.ai/docs/streaming_api/recommended_settings_delta2). The final review matrix tests these three pairs with Delta2 and all seven requested targets with Gemini 4. First-source/translated-playout onset measurements are added to each result; only the video buffer is fixed, not the provider's speech availability.
+
+
+## Current Ben clip comparison
+
+The selected recordings are available at the [authenticated comparison page](https://sa-dev.agora.io/live-dub/review/ben2-20261219/). Each uses the same supplied 20.866-second clip and explicit face crop, through a native Agora source publisher, the deployed controller/provider/A2C path and an independent native Agora receiver. Silent calibration lead-in and tail are included in session counters. Viewing clips remove initial calibration where its timestamp is known. Recordings and earlier iterations remain private runtime data, outside Git.
+
+| Provider | Target | Generated share after activation | First received energetic audio after source onset | Render median |
+| --- | --- | --- | --- | --- |
+| Palabra Delta2 | French | 98.7% | 2.04s | 24.0ms |
+| Palabra Delta2 | Spanish | 98.0% | 2.08s | 25.0ms |
+| Palabra Delta2 | German | 96.7% | 2.70s | 24.1ms |
+| Gemini 4 | English | 97.1% | 3.65s | 24.4ms |
+| Gemini 4 | Chinese | 97.6% | 2.22s | 24.4ms |
+| Gemini 4 | French | 95.8% | 2.38s | 23.5ms |
+| Gemini 4 | Spanish | 97.7% | 2.38s | 25.3ms |
+| Gemini 4 | Japanese | 94.0% | 2.38s | 24.6ms |
+| Gemini 4 | German | 93.9% | 2.38s | 25.9ms |
+| Gemini 4 | Turkish | 95.2% | 2.31s | 25.3ms |
+
+All ten selected runs produced translated audio and generated replacements, with zero decoded full-black frames after activation and zero original-mouth return counters. Generated share includes the explicit lead-in/tail and protective holds; it does not prove convincing articulation. Measurements are one short clip per selected target, with additional visible tuning variants rather than error-rate estimates.
+
+The fixed source-video buffer is 2.5 seconds. First-audio figures use a sustained decoded-energy onset (PCM16 RMS at least 160 for 20ms) and the subscriber render clock against source receipt. A few older recordings were measured from their encoded audio presentation plus the recorded video anchor; these are approximate first-utterance estimates, not independent speech recognition or per-word semantic alignment. Very small Gemini pre-roll signals are reported separately and are not treated as fast speech. English echo and Delta2 German miss the requested 2.5-second onset budget in these samples; the page preserves those results.
+
+The selected low-buffer tests use 160ms renderer headroom and 160ms Palabra input packets. Standard CLI defaults remain 240ms/320ms; each artifact records its settings. The native encoder is 1200kbps. A shorter packet affects transport batching, not Delta2's automatically tuned translation queue. The phrase-continuation margin remains 120ms to preserve measured burst tolerance.
+
+A single bounded Delta2 session also replayed the source through French → Spanish → German. Both updates were requested during ongoing speech, waited for it to drain, then became ready without resetting calibration or RTC. There were two acknowledged switches, no dropped-language chunks, no resets, no original-mouth returns and no post-activation black frames; generated share was 93.8%. Requests waited roughly 20 seconds because the clip kept speaking; command acknowledgement after applying was about 1.17 seconds. Chapter buttons seek to the replayed language segments in the recording.
+
+The real-browser review check passed seven language rows, passive page load/reload, single-clip audio playback, language-chapter seeking and mobile layout without page errors. These checks do not establish speaker diversity, occlusion robustness, acoustic translation accuracy or perceptual phoneme sync. Independent source-code review findings informed the phrase-flush, command-spacing and snapshot freshness changes; broader lighting/identity work remains a pilot gate.
+
+Current source validation passes all 143 Python checks with the optional EGL GPU check enabled. Native transport checks/build passed after the encoder change.

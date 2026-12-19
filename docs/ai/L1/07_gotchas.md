@@ -4,9 +4,9 @@
 
 ## Visual quality and timing
 
-- Received 30fps can include closed-mouth snapshot holds. Check generated share, neutral-hold frames and degraded state; holds are not successful articulation. The short continuity trial used a stationary face; moving-face visual quality remains unverified.
+- Received 30fps can include closed-mouth snapshot holds. Check generated share, neutral-hold frames and degraded state; holds are not successful articulation. The current moving-source comparison uses one short, face-framed Ben clip. It does not establish robustness for different subjects, lighting or occlusion.
 - Warm-up needs admitted natural closed-mouth samples. Large poses, occlusions, scene changes and inadequate texture can prevent replacement. These freeze a closed-mouth whole frame. Only initial calibration waits blank; use Clear scene to replace the reference when needed. No scene-motion or tracking-timeout reset runs automatically.
-- The 2.5-second delay applies to dubbed source video. Translation availability varies by provider; independent French STT and perceptual phoneme alignment remain separate checks.
+- The 2.5-second delay applies to dubbed source video; some measured first-audio onsets exceed it. Translation availability varies by provider; independent French STT and perceptual phoneme alignment remain separate checks.
 - Broader lower-face replacement suppresses source cheek/chin motion inside its opaque core. The feathered boundary, pose changes and occlusions still need evaluation; this is not full-head expression replacement.
 - The original preview is deliberately silent and live. Do not add its source audio to translated playback.
 

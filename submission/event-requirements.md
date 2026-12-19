@@ -30,4 +30,4 @@ Audience Favorite is RMB 3,000. Each employee votes for three projects. Share th
 
 ## Remaining actions
 
-Confirm Tomas's repository access, the Live Dub presentation slot and organizer hand-in location. Finish Ben's recording and the short combined demo, export the portable HTML pitch, and verify screen-sharing audio before presenting. Keep credentials, model weights and private logs out of every delivery artifact.
+Confirm Tomas's repository access, the Live Dub presentation slot and organizer hand-in location. Choose and review the short combined demo from Ben's supplied source trials and Yi's recording, export the portable HTML pitch, and verify screen-sharing audio before presenting. Keep credentials, model weights and private logs out of every delivery artifact.

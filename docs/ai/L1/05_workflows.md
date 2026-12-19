@@ -32,7 +32,7 @@ In the page, Stop or Reset before changing provider/language/source. The excepti
 
 ## Media quality trials
 
-Use the opt-in `scripts/run_media_trial.py` within the shared slice for one bounded native Agora trial. Review pages identify provider/language, explicit source framing, generated coverage, protected holds and provider captions; recorded media stays ignored and authenticated. See operations for preparation and URLs.
+Use the opt-in `scripts/run_media_trial.py` within the shared slice for one bounded native Agora trial. Review pages identify provider/language, explicit source framing, generated coverage, protected holds and provider captions; recorded media stays ignored and authenticated. The current page compares three Delta2 targets and seven Gemini 4 targets, with a separate bounded switching replay. See operations for preparation and URLs.
 
 ## Hackathon delivery
 
