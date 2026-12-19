@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 let session,inputClient,outputClient,sourceStream,canvasStream,localTracks=[],remoteInputVideo,remoteAudio,remoteVideo;
 let generation=0,closing=false,busy=false,inputBusy=false,inputMuted=false,outputMuted=false,drawTimer,pollTimer,deadlineTimer,polling=false;
-let sceneBusy=false;
+let sceneBusy=false,providerLanguages=null;
 let languageState=null,languageRevision=-1,languageBusy=false,languageChoice=null,languageFailed=null,languageTimer;
 const languageNames={};for(const o of $('language').options)languageNames[o.value]=o.textContent;
 const languageName=code=>languageNames[code]||code;
@@ -14,7 +14,9 @@ function controls(){
  for(const id of ['source','provider','connection'])$(id).disabled=active||inputBusy;
  // A session that can change target keeps the selector live, limited to those targets.
  $('language').disabled=(active&&!live.length)||inputBusy||closing;
- for(const o of $('language').options)o.disabled=live.length>0&&!live.includes(o.value);
+ const allowed=live.length?live:(!active&&providerLanguages?providerLanguages[$('provider').value]:null);
+ for(const o of $('language').options)o.disabled=!!allowed&&!allowed.includes(o.value);
+ if(allowed&&!allowed.includes($('language').value))$('language').value=allowed[0];
  $('start').disabled=active||closing;$('reset').disabled=closing;$('stop').disabled=!active||closing;
  $('mute-input').disabled=busy||inputBusy||closing;
  $('mute-input').textContent=(inputMuted?'Unmute ':'Mute ')+($('source').value==='camera'?'microphone':'translation input');
@@ -150,7 +152,7 @@ async function poll(){
   $('translation-caption').textContent=r.captions.filter(c=>c.kind==='translated').map(c=>c.text).join(' ');
   if(r.closed){const parts={translation_receive:'Translation stream',translation_input:'Translation input',translation_keepalive:'Translation connection',language_switch:'Language switch',video_render:'Mouth renderer',mouth_model:'Mouth animation',agora_receive:'Agora source',audio_publish:'Audio output',video_publish:'Video output'};const detail=r.error_details;const failure=detail?.provider==='palabra'&&detail.code===202103?'Palabra session revoked (202103). Check provider account/session status.':(parts[r.failed_component]||'Session')+' failed'+(detail?.close_code?' (connection code '+detail.close_code+')':detail?.code?' ('+detail.code+')':' ('+r.error+')');status(r.error?failure:r.end_reason==='session_limit'?'Three-minute limit reached. Ready to start again.':'Session ended. Ready to start again.',r.error?'error':'idle');await stop(false)}
   else if(r.state.neutral_hold)status('Dubbing paused · holding closed mouth · '+(r.state.reason||'recovering tracking'),'degraded');
-  else if(!r.counts.source_frames||r.source_age_s>2)status('Waiting for the selected publisher’s live video…',r.first_replacement_ms==null?'warming':'degraded');
+  else if(!r.counts.source_frames||r.source_age_s>(session.source_video_delay_ms??2500)/1000)status('Waiting for the selected publisher’s live video…',r.first_replacement_ms==null?'warming':'degraded');
   else if(r.state.mouth_replaced&&!r.counts.translated_samples)status('Face ready · waiting for translated audio…','warming');
   else if(r.state.mouth_replaced&&r.state.speech_active===false)status('Dubbing ready · translated audio silent','active');
   else if(r.state.mouth_replaced)status('Generated mouth active'+(r.state.observation_held?' · brief tracking hold':''),'active');
@@ -197,10 +199,11 @@ $('clear-scene').addEventListener('click',async()=>{
 });
 $('reset').addEventListener('click',async()=>{await stop(false);clearResults();$('start').textContent='Start dubbing';status('Ready to start again.','idle');captureStatus()});
 $('start').addEventListener('click',begin);$('stop').addEventListener('click',()=>stop());$('source').addEventListener('change',()=>{$('channel-details').open=$('source').value==='channel';captureStatus()});
+$('provider').addEventListener('change',controls);
 $('mute-input').addEventListener('click',toggleInput);$('language').addEventListener('change',switchLanguage);
 $('mute-output').addEventListener('click',()=>{outputMuted=!outputMuted;remoteAudio?.setVolume(outputMuted?0:100);if(!outputMuted)remoteAudio?.play();controls()});
 $('unmute').addEventListener('click',()=>{outputMuted=false;remoteAudio?.setVolume(100);remoteAudio?.play();controls()});
 window.addEventListener('pagehide',()=>{if(session){void fetch('api/session/'+session.id+'/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',keepalive:true})}});
 captureStatus();
 
-api('api/config').then(c=>{if(c.login_mode==='site')$('login-state').textContent='Signed in with the site login.'}).catch(()=>{});
+api('api/config').then(c=>{providerLanguages=c.provider_languages;$('provider').querySelector('option[value=palabra]').textContent=c.palabra_model==='delta2'?'Palabra Delta2':'Palabra';controls();if(c.login_mode==='site')$('login-state').textContent='Signed in with the site login.'}).catch(()=>{});

@@ -3,7 +3,7 @@ from .live_translate import GeminiTranslation, load_key
 from .palabra_translate import PalabraTranslation, credentials
 
 
-def make_translation(provider, language, on_audio, on_caption, gemini_env=None, on_target=None):
+def make_translation(provider, language, on_audio, on_caption, gemini_env=None, on_target=None, palabra_model="standard"):
     if provider=='gemini':
         key=load_key(gemini_env)
         if not key:raise ValueError('Gemini is not configured')
@@ -12,5 +12,5 @@ def make_translation(provider, language, on_audio, on_caption, gemini_env=None, 
         config=credentials()
         if not (config['PALABRA_API_KEY'] or (config['PALABRA_CLIENT_ID'] and config['PALABRA_CLIENT_SECRET'])):
             raise ValueError('Palabra is not configured')
-        return PalabraTranslation(config,language,on_audio,on_caption,on_target)
+        return PalabraTranslation(config,language,on_audio,on_caption,on_target,model=palabra_model)
     raise ValueError('Unknown translation provider')

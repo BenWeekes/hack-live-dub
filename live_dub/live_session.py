@@ -22,9 +22,9 @@ from .continuity import SpeechActivity, ClosedMouthVideo
 from .passive_mouth import PassiveCompositor
 from .colour709 import decode_i420_fast, encode_i420_fast
 from .translation import make_translation
-from .palabra_translate import SWITCH_TARGETS, TargetRefused
+from .palabra_translate import SWITCH_TARGETS, DELTA2_TARGETS, TargetRefused
 from .channel import rtc_token
-from .limits import SESSION_SECONDS,TOKEN_TTL_SECONDS
+from .limits import SESSION_SECONDS,TOKEN_TTL_SECONDS,SOURCE_VIDEO_DELAY_MS
 
 MODEL_QUANTUM = 1920                    # the mouth model reads the ledger in 40ms steps
 QUANTUM_MS = MODEL_QUANTUM*1000//RATE
@@ -82,6 +82,7 @@ class LiveSession:
         self.activity=SpeechActivity();self.continuity=None;self.neutral_revision=-1
         self.pending_marks=[];self.ledger=PcmLedger();self.captions=deque(maxlen=20)
         self.counts=Counter();self.timings=deque(maxlen=300);self.stage_timings=deque(maxlen=300);self.states=Counter();self.render_reasons=Counter();self.published_reasons=Counter();self.replacement_window=deque(maxlen=3*self.fps);self.events=deque(maxlen=128);self.last_event=None;self.first_replacement_ms=None;self.last_render_state={}
+        self.first_source_speech_ms=self.first_translated_audio_ms=self.first_translated_playout_ms=None
         self.source_audio_rms=0.0;self.source_run=0;self.last_source_return=None;self.last_input_video=None;self.last_poll=time.monotonic()
         self.epoch=None;self.latest_state={'state':'warming'};self.closed=False;self.started=time.monotonic()
         self.audio_tail=None;self.start_task=None;self.background=None;self.error=None;self.error_details=None;self.failed_component=None;self.end_reason=None;self.ended=None;self.finished=False;self._close_task=None
@@ -132,7 +133,7 @@ class LiveSession:
         self.ensure_open()
         await asyncio.get_running_loop().run_in_executor(self.audio_pool,self.build_audio)
         self.ensure_open()
-        self.translator=make_translation(self.provider,self.language,self.on_audio,self.caption,self.args.env,self.on_target)
+        self.translator=make_translation(self.provider,self.language,self.on_audio,self.caption,self.args.env,self.on_target,palabra_model=getattr(self.args,'palabra_model','standard'))
         await self.translator.start()
         self.ensure_open()
         self.source=await self.native('subscribe',self.input_channel.observer_uid,self.input_channel.source_uid)
@@ -154,7 +155,7 @@ class LiveSession:
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
                     width=self.width,height=self.height,fps=self.fps,limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,language_switch=self.language_state())
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -182,6 +183,9 @@ class LiveSession:
             if self.audio_tail is not None:self.counts['audio_underruns']+=1
         self.ledger.append(pcm,start)
         self.activity.append(pcm,start)
+        if self.first_translated_audio_ms is None and self.activity.intervals:
+            self.first_translated_audio_ms=self.now_sample()*1000/RATE
+            self.first_translated_playout_ms=self.activity.intervals[0][0]*1000/RATE
         self.audio_tail=start+len(pcm)//2
         self.counts['translated_samples']+=len(samples)
 
@@ -190,7 +194,8 @@ class LiveSession:
     @property
     def switch_languages(self):
         """Targets this session can change between without restarting."""
-        return SWITCH_TARGETS if self.provider=='palabra' and self.language in SWITCH_TARGETS else ()
+        targets=DELTA2_TARGETS if getattr(self.args,'palabra_model','standard')=='delta2' else SWITCH_TARGETS
+        return targets if self.provider=='palabra' and self.language in targets else ()
 
     def language_state(self):
         pending=self.wanted if self.wanted!=self.language else None
@@ -308,6 +313,8 @@ class LiveSession:
                 if (a,b)!=(RATE,1):raise ValueError('Unexpected source PCM format')
                 samples=np.frombuffer(data,'<i2').astype('f4')/32768
                 self.source_audio_rms=float(np.sqrt(np.mean(samples*samples))) if len(samples) else 0.0
+                if self.first_source_speech_ms is None and self.source_audio_rms>.005:
+                    self.first_source_speech_ms=self.now_sample()*1000/RATE
                 if self.input_muted:self.counts['muted_audio_packets']+=1
                 else:
                     if self.input_audio.full():
@@ -356,7 +363,7 @@ class LiveSession:
             if current>index:self.counts['missed_render_deadlines']+=current-index;index=current
             await asyncio.sleep(max(0,self.epoch+index/self.fps-lead-time.monotonic()))
             ms=index*1000/self.fps
-            while self.video and self.video[0][0]<=ms-2000:
+            while self.video and self.video[0][0]<=ms-SOURCE_VIDEO_DELAY_MS:
                 last_source_ms,last_id,last=self.video.popleft()
             batch,self.pending_marks=self.pending_marks,[]
             speaking=self.activity.active(round(ms*RATE/1000))
@@ -413,7 +420,7 @@ class LiveSession:
             frame,state=self.frames.pop(index,(None,None))
             if frame is None:self.counts['render_fallback_frames']+=1
             if self.continuity is None:self.continuity=ClosedMouthVideo(blank)
-            stalled=self.last_input_video is not None and time.monotonic()-self.last_input_video>2
+            stalled=self.last_input_video is not None and time.monotonic()-self.last_input_video>SOURCE_VIDEO_DELAY_MS/1000
             frame,state=self.continuity.choose(frame,state,ms,stalled=stalled)
             if state.get('neutral_hold'):self.counts['neutral_hold_frames']+=1
             stamp=self.epoch_ms+round(ms)
@@ -449,10 +456,16 @@ class LiveSession:
 
     def report(self):
         elapsed=(self.ended or time.monotonic())-self.epoch if self.epoch else 0
-        return dict(id=self.id,provider=self.provider,language=self.language,language_switch=self.language_state(),source_kind=self.source_kind,
+        onset=self.first_source_speech_ms
+        latency=dict(first_source_speech_ms=onset,first_translated_audio_ms=self.first_translated_audio_ms,first_translated_playout_ms=self.first_translated_playout_ms)
+        if onset is not None and self.first_translated_audio_ms is not None:
+            latency['first_provider_audio_after_source_ms']=round(self.first_translated_audio_ms-onset,1)
+            latency['first_playout_after_source_ms']=round(self.first_translated_playout_ms-onset,1)
+            latency['first_playout_within_video_delay']=self.first_translated_playout_ms-onset<=SOURCE_VIDEO_DELAY_MS
+        return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
-            counts=dict(self.counts),state=self.latest_state,states=dict(self.states),
+            counts=dict(self.counts),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
             first_replacement_ms=self.first_replacement_ms,reset_counts=self.last_render_state.get('reset_counts',{}),render_reasons=dict(self.render_reasons),published_reasons=dict(self.published_reasons),
             replacement_window_pct=100*sum(self.replacement_window)/len(self.replacement_window) if self.replacement_window else 0,
             post_activation_replacement_pct=100*self.counts['post_activation_replacements']/self.counts['post_activation_frames'] if self.counts['post_activation_frames'] else None,

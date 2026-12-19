@@ -8,7 +8,7 @@ The browser either publishes its camera/microphone or silently views a selected 
 
 Source audio goes through the selected Gemini or Palabra adapter. Final translated PCM is resampled into a bounded immutable 48kHz PCM16 mono ledger. Independent publisher and model readers consume the same committed samples; hash checkpoints compare equal sample positions. This prevents the mouth model from using source speech or a different translated-audio revision.
 
-The local, separately supplied A2C model produces mouth coefficients from translated speech; [presentation timing](#presentation-timing) describes how far ahead it reads. Passive face tracking collects eight admitted closed-mouth observations, then fits appearance and composites the generated mouth onto delayed source frames. The renderer uses EGL/ModernGL; GPU landmarks and colour conversion are independent options. The live original remains silent and has no added preview delay. The dubbed source video has a fixed two-second delay; provider speech latency is variable, so this is not a universal translation-latency guarantee.
+The local, separately supplied A2C model produces mouth coefficients from translated speech; [presentation timing](#presentation-timing) describes how far ahead it reads. Passive face tracking collects eight admitted closed-mouth observations, then fits appearance and composites the generated mouth onto delayed source frames. The renderer uses EGL/ModernGL; GPU landmarks and colour conversion are independent options. The live original remains silent and has no added preview delay. The dubbed source video has a fixed 2.5-second delay; provider speech latency is variable, so this is not a universal translation-latency guarantee.
 
 ## Presentation timing
 
@@ -112,3 +112,10 @@ English is an explicit target. Gemini enables `echo_target_language` only for En
 
 
 The native publisher requests H.264 at 1,200kbps with a 500kbps minimum for 640×360/30fps, retaining the existing bounds. Lower-face alpha is warped only over its transformed patch rectangle, rather than rasterizing the full frame twice. Adaptive source/generated coverage checks still run against the resulting mask; rotated/scaled/clipped mask tests compare this path with the full-frame warp.
+
+
+## Palabra Delta2 selection and latency
+
+`--palabra-model delta2` / `PALABRA_TRANSLATION_MODEL=delta2` explicitly selects the simultaneous model with the recommended Delta2 task fields and its own queue defaults. This deployment validates English-source targets French, Spanish and German; all other Palabra targets are rejected before session creation in this mode. Standard mode retains the broader previously checked target set. The configuration endpoint and page restrict choices to the active provider/model. No automatic model downgrade occurs.
+
+The source-video delay is fixed at 2,500ms (`SOURCE_VIDEO_DELAY_MS`), independent of provider delivery. Reports measure the first audible source input, first translated audio receipt and first committed translated-audio playout; `first_playout_within_video_delay` compares that first phrase with the 2.5-second budget. These are server-observed onset measurements, not per-word semantic alignment or a guarantee for every phrase. Rendering/A2C still consumes committed output PCM on its own playback clock.

@@ -14,6 +14,7 @@ from .live_translate import LANGUAGES
 from .limits import SESSION_SECONDS
 
 SOURCE_LANGUAGE = 'en'
+DELTA2_TARGETS = ('fr', 'es', 'de')
 # Targets that may replace one another during a session; any other target is fixed at Start.
 # Each one was accepted from English, delivered audio tagged with its own code and played
 # without mid-phrase gaps at the continuation margin (docs/validation.md). A target added to
@@ -27,15 +28,28 @@ PHRASE_MEMORY = 512
 UPDATE_REFUSALS = {'VALIDATION_ERROR': 'rejected', 'RATE_LIMIT_EXCEEDED': 'rate_limited'}
 
 
-def task_settings(language):
+def task_settings(language, model="standard"):
     """The complete set_task payload. Every set_task replaces the whole task."""
-    return {
+    if model not in ('standard','delta2'):raise ValueError('Unsupported Palabra model')
+    if model=='delta2' and language not in DELTA2_TARGETS:raise ValueError('Delta2 target unavailable')
+    task = {
         'input_stream':{'content_type':'audio','source':{'type':'ws','format':'pcm_s16le','sample_rate':16000,'channels':1}},
         'output_stream':{'content_type':'audio','target':{'type':'ws','format':'pcm_s16le','sample_rate':24000,'channels':1}},
         # Partial transcriptions only reveal a phrase that is still being recognised; they are not captions.
         'pipeline':{'allowed_message_types':['partial_transcription','validated_transcription','translated_transcription'],
                     'preprocessing':{},'transcription':{'source_language':SOURCE_LANGUAGE},
                     'translations':[{'target_language':language,'speech_generation':{}}]}}
+    if model=='delta2':
+        task['pipeline']={
+            'transcription':{'source_language':SOURCE_LANGUAGE,'detectable_languages':[],'diarize_speakers':False,
+                'verification':{'allow_verification_glossaries':True,'allowed_verification_glossary_ids':None}},
+            'translations':[{'target_language':language,'translation_model':'delta2',
+                'allow_translation_glossaries':True,'allowed_translation_glossary_ids':None,
+                'speech_generation':{'voice_cloning':False,'voice_id':'default_low',
+                    'voice_timbre_detection':{'enabled':False,'high_timbre_voices':['default_high'],'low_timbre_voices':['default_low']}}}],
+            'allowed_message_types':['translated_transcription','partial_transcription','partial_translated_transcription','validated_transcription']}
+    return task
+
 
 
 class PalabraStreamError(RuntimeError):
@@ -60,14 +74,15 @@ class TargetRefused(RuntimeError):
 
 
 class PalabraTranslation:
-    def __init__(self, credentials, language, on_audio, on_caption, on_target=None):
+    def __init__(self, credentials, language, on_audio, on_caption, on_target=None, model="standard"):
         if language not in LANGUAGES:
             raise ValueError('Unsupported target language')
         self.credentials, self.language = credentials, language
+        self.model = model
         self.on_audio, self.on_caption, self.on_target = on_audio, on_caption, on_target
         self.http = self.ws = self.session_id = None
         self.pending = bytearray()
-        self.task = task_settings(language)
+        self.task = task_settings(language,model=model)
         # Confirmed targets in order. The last one is the segment whose audio is admitted.
         self.segments = [language]
         self.updates = deque()        # (language, task, future) awaiting their answers, in send order
@@ -138,7 +153,7 @@ class PalabraTranslation:
         caller waits for `phrase_open()` to clear first. The receive loop applies the answer at its
         place in the message order; this only reports it.
         """
-        if language not in LANGUAGES:
+        if language not in (DELTA2_TARGETS if self.model=='delta2' else LANGUAGES):
             raise ValueError('Unsupported target language')
         if self.ws is None:
             raise TargetRefused('send_failed')

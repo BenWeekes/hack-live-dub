@@ -18,6 +18,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import numpy as np
 from aiohttp import ClientSession, ClientTimeout
 from dotenv import dotenv_values
 from live_dub.agora_transport import AgoraTransport, read_packet
@@ -45,19 +46,19 @@ def dashboard(directory):
                else '<p>No recording: see the failure below.</p>')
         revision=html.escape(data.get('revision','unknown'))
         return f'''<article id="{label}"><h3>{label}</h3><p>{html.escape(data.get('status','unknown'))} ·
-        generated {coverage} after calibration · protected holds {counts.get('neutral_hold_frames',0)} frames</p>
+        model {html.escape(str(data.get('translation_model') or 'previous default'))} · generated {coverage} after calibration · first audio playout {data.get('latency',{}).get('first_playout_after_source_ms','—')} ms after source speech · protected holds {counts.get('neutral_hold_frames',0)} frames</p>
         {video}<p>Render median {data.get('render_median_ms','—')} ms · framing {html.escape(data.get('source_framing','room'))} ·
         <a href="https://github.com/BenWeekes/hack-live-dub/commit/{revision}">code {revision}</a></p>
         <details><summary>Measurements and provider captions</summary><pre>{details}</pre></details></article>'''
     languages=[('en','English'),('zh','Chinese'),('fr','French'),('es','Spanish'),('ja','Japanese'),('de','German'),('tr','Turkish')]
     latest={}
     for data in trials:
-        if data['trial'].startswith('v2-'):latest[(data['provider'],data['language'])]=data
+        if data['trial'].startswith(('v2-','v3-')):latest[(data['provider'],data['language'])]=data
     sections=[]
     for code,name in languages:
-        sections.append(f'<section><h2>{name}</h2><div class="pair"><div><h3>Palabra</h3>'+card(latest.get(('palabra',code)))+
+        sections.append(f'<section><h2>{name}</h2><div class="pair"><div><h3>Palabra</h3>'+(card(latest.get(('palabra',code))) if code in ('fr','es','de') else '<article><p>Delta2 does not support this English-source pair. Gemini is tested alongside.</p></article>')+
                         '</div><div><h3>Gemini</h3>'+card(latest.get(('gemini',code)))+'</div></div></section>')
-    history=''.join(card(data) for data in trials if not data['trial'].startswith('v2-'))
+    history=''.join(card(data) for data in trials if data not in latest.values() and not data['trial'].startswith('switch-'))
     page='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Ben2 · Live Dub language review</title><style>body{font:16px system-ui;background:#10151d;color:#e8edf5;
 max-width:1400px;margin:24px auto;padding:16px}video{width:100%;max-height:450px;background:#000}
@@ -72,7 +73,7 @@ Face framing uses a fixed 1120×630 crop at (400,120) from the original 1920×10
 It gives the face enough pixels to calibrate. Room framing keeps the full image. The crop is in the source publisher.</p>
 <p><b>Viewing:</b> established output never falls back to original lips. Closed-mouth holds are protective freezes.
 Clips trim initial calibration only when its exact timestamp is available; view_start_seconds records that trim.
-Dubbed source video is delayed two seconds; provider latency varies. Source/counter timing includes lead-in and tail.
+Current dubbed source video is delayed 2.5 seconds (older baseline clips used 2.0); provider latency varies. Source/counter timing includes lead-in and tail.
 No media autoplays. Reload to see completed trials.</p>
 <details><summary>Original source and face-framed input</summary><div class="pair"><video controls playsinline preload="none" src="source.mp4"></video>
 <video controls playsinline preload="none" src="source-face.mp4"></video></div></details>
@@ -80,7 +81,8 @@ No media autoplays. Reload to see completed trials.</p>
 <li>Gemini phrase ends flush the buffered audio once.</li><li>Palabra rechecks the phrase boundary after command spacing.</li>
 <li>A validated closed snapshot refreshes during long speech.</li><li>Native video uses 1200kbps; lower-face mask work is bounded to the patch rectangle.</li></ul>
 <p>The requested Fable 5.2 review was read-only. Recordings, captions and measurements validate selected findings; broader lighting/occlusion work remains open.</p></details>'''
-    (directory/'index.html').write_text(page+''.join(sections)+'<details><summary>Earlier iterations and baseline failures</summary>'+history+'</details></html>')
+    switching=''.join(card(data) for data in trials if data['trial'].startswith('switch-'))
+    (directory/'index.html').write_text(page+''.join(sections)+'<section><h2>Palabra live language switching</h2>'+switching+'</section><details><summary>Earlier iterations and baseline failures</summary>'+history+'</details></html>')
 
 
 async def encode_recording(video_path, audio_path, target, offset, trim=0):
@@ -118,6 +120,7 @@ async def trial(args):
     session_id = None
     tasks = []
     report = {}
+    previous_captions=[];caption_events=[];switches=[]
     result = dict(trial=args.label,provider=args.provider,language=args.language,started_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
                   revision=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=ROOT,text=True).strip(),
                   lead_seconds=3,clip_seconds=0,tail_seconds=args.tail,source_framing=args.framing,
@@ -140,6 +143,8 @@ async def trial(args):
             started = await api('/api/start',body)
             session_id = started['id']
             result['media_epoch_ms']=started.get('epoch_ms')
+            result['source_video_delay_ms']=started.get('source_video_delay_ms',2000)
+            result['translation_model']=started.get('translation_model')
             out = started['output']
             receiver = AgoraTransport(native,private/'receiver',dict(config,mode='subscribe',
                 app_id=out['app_id'],channel=out['channel'],uid='1105',remote_uid=str(out['publisher_uid']),
@@ -148,6 +153,7 @@ async def trial(args):
             raw_video, raw_audio = private/'received.i420', private/'received.pcm'
             clocks = {}
             received = dict(video_frames=0,audio_samples=0)
+            black_stamps=[]
 
             async def record():
                 with raw_video.open('wb') as vf,raw_audio.open('wb') as af:
@@ -161,6 +167,8 @@ async def trial(args):
                             af.write(data);received['audio_samples']+=len(data)//2
                         else:
                             if (a,b)!=(WIDTH,HEIGHT):raise ValueError('Recording video dimensions changed')
+                            if float(np.frombuffer(data,np.uint8,count=WIDTH*HEIGHT).mean())<18:
+                                black_stamps.append(present if present>0 else capture)
                             anchor=clocks['video']['present']
                             wanted=max(index,round((present-anchor)*FPS/1000)) if present>=anchor>0 else index
                             if wanted-index>FPS*3:raise ValueError('Recording timestamp discontinuity')
@@ -168,9 +176,15 @@ async def trial(args):
                             vf.write(data);last=data;index+=1;received['video_frames']+=1
 
             async def poll():
-                nonlocal report
+                nonlocal report,previous_captions
                 while True:
                     report=await api('/api/session/'+session_id)
+                    current=report.get('captions',[])
+                    overlap=0
+                    for count in range(1,min(len(previous_captions),len(current))+1):
+                        if previous_captions[-count:]==current[:count]:overlap=count
+                    caption_events.extend(dict(item,observed_s=report.get('elapsed_s'),language=report.get('language')) for item in current[overlap:])
+                    previous_captions=current
                     if report['closed']:raise RuntimeError('Media session ended: '+str(report.get('error_details') or report.get('end_reason')))
                     await asyncio.sleep(.5)
 
@@ -184,14 +198,21 @@ async def trial(args):
                 if not 0<duration<=40:raise ValueError('Use a source clip no longer than 40 seconds')
                 result['clip_seconds']=round(duration,3)
                 lead=3
-                total=lead+duration+args.tail
+                sequence=[args.language]+args.switch_to
+                phase=duration+args.tail
+                total=lead+len(sequence)*phase
+                if total>100:raise ValueError('Keep an explicit switching trial below 100 media seconds')
+                result['language_sequence']=sequence
                 epoch=time.monotonic()+.1
                 epoch_ms=int(time.time()*1000)+100
+                result['source_epoch_ms']=epoch_ms
 
                 async def video_send():
                     for index in range(round(total*FPS)):
                         await asyncio.sleep(max(0,epoch+index/FPS-time.monotonic()))
-                        source_index=max(0,min(frames-1,int((index/FPS-lead)*FPS)))
+                        elapsed=index/FPS-lead
+                        position=0 if elapsed<0 else elapsed%phase
+                        source_index=max(0,min(frames-1,int(position*FPS)))
                         data=video[source_index*FRAME_BYTES:(source_index+1)*FRAME_BYTES]
                         stamp=epoch_ms+round(index*1000/FPS)
                         await source.send(2,data,stamp,stamp,WIDTH,HEIGHT)
@@ -199,13 +220,28 @@ async def trial(args):
                 async def audio_send():
                     for index in range(round(total*100)):
                         await asyncio.sleep(max(0,epoch+index*.01-time.monotonic()))
-                        offset=round((index*.01-lead)*RATE)*2
+                        elapsed=index*.01-lead
+                        position=-1 if elapsed<0 else elapsed%phase
+                        offset=round(position*RATE)*2
                         data=pcm[offset:offset+960] if 0<=offset<len(pcm) else b''
                         data=data.ljust(960,b'\0')
                         stamp=epoch_ms+index*10
                         await source.send(1,data,stamp,stamp,RATE,1)
 
-                send_tasks=[asyncio.create_task(video_send()),asyncio.create_task(audio_send())]
+                async def switch_control():
+                    for index,target in enumerate(sequence[1:],1):
+                        request_at=lead+(index-1)*phase+min(5,duration*.5)
+                        await asyncio.sleep(max(0,epoch+request_at-time.monotonic()))
+                        await api('/api/session/'+session_id+'/language',dict(language=target))
+                        deadline=epoch+lead+index*phase-.2
+                        while time.monotonic()<deadline:
+                            state=await api('/api/session/'+session_id)
+                            if state['language']==target and not state['language_switch']['pending']:
+                                switches.append(dict(target=target,requested_s=round(request_at,3),ready_s=round(time.monotonic()-epoch,3),events=state['language_switch']['events']))
+                                break
+                            await asyncio.sleep(.25)
+                        else:raise RuntimeError('Language switch did not settle before the next source replay')
+                send_tasks=[asyncio.create_task(video_send()),asyncio.create_task(audio_send()),asyncio.create_task(switch_control())]
                 tasks.extend(send_tasks)
                 done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_EXCEPTION,timeout=total+3)
                 for task in done:
@@ -218,9 +254,14 @@ async def trial(args):
             await api('/api/session/'+session_id+'/stop',{})
             session_id=None
             result.update({k:report.get(k) for k in ['counts','render_median_ms','render_p95_ms',
-                'post_activation_replacement_pct','render_reasons','published_reasons','reset_counts','ledger']})
-            result['captions']=report.get('captions',[])
+                'post_activation_replacement_pct','latency','render_reasons','published_reasons','reset_counts','ledger']})
+            result['captions']=caption_events or report.get('captions',[])
+            result['switch_checks']=switches
+            result['language_switch']=report.get('language_switch')
             result['received']=received
+            first=report.get('first_replacement_ms')
+            if first is not None and started.get('epoch_ms'):
+                result['black_frames_after_activation']=sum(stamp>=started['epoch_ms']+first for stamp in black_stamps)
             result['first_packet_clocks']={k:{x:v[x] for x in ['capture','present']} for k,v in clocks.items()}
             a,v=clocks['audio'],clocks['video']
             # Use preserved media timestamps if both streams carry the publication epoch.
@@ -263,6 +304,7 @@ def main():
     p.add_argument('--language',required=True)
     p.add_argument('--label',required=True)
     p.add_argument('--batch',default='ben2-20261219')
+    p.add_argument('--switch-to',nargs='*',default=[],help='Explicit ordered targets, replaying the source after each acknowledged switch')
     p.add_argument('--keep-raw',action='store_true',help='Retain large private raw receiver media after encoding')
     p.add_argument('--framing',choices=['room','face'],default='room')
     p.add_argument('--tail',type=int,choices=range(5,16),default=10)

@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock,patch
 import numpy as np
 from aiohttp import WSMsgType
 from live_dub.palabra_translate import (PHRASE_IDLE_SECONDS,SET_TASK_SPACING,SWITCH_TARGETS,PalabraTranslation,
-    PalabraStreamError,TargetRefused,task_settings)
+    PalabraStreamError,TargetRefused,task_settings,DELTA2_TARGETS)
 from live_dub.translation import make_translation
 
 
@@ -25,6 +25,17 @@ class ProviderChecks(unittest.IsolatedAsyncioTestCase):
     def adapter(self,language='fr'):
         self.audio=AsyncMock();self.caption=AsyncMock()
         return PalabraTranslation({},language,self.audio,self.caption)
+
+    def test_delta2_settings_are_explicit_and_preserve_its_queue_defaults(self):
+        for target in DELTA2_TARGETS:
+            task=task_settings(target,model='delta2')
+            translation=task['pipeline']['translations'][0]
+            self.assertEqual(translation['translation_model'],'delta2')
+            self.assertEqual(translation['target_language'],target)
+            self.assertNotIn('translation_queue_configs',task['pipeline'])
+            self.assertNotIn('sentence_splitter',task['pipeline']['transcription'])
+        for target in ['en','zh','ja','tr']:
+            with self.assertRaises(ValueError):task_settings(target,model='delta2')
 
     async def test_input_only_sends_complete_320ms_chunks(self):
         t=self.adapter();t.ws=SimpleNamespace(send_json=AsyncMock())

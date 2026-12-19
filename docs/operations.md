@@ -34,7 +34,7 @@ At expiry or failure, tracks and clients close and Start again becomes available
 
 ## Audio, video and readiness diagnostics
 
-The original preview is live and silent. The dubbed view explicitly identifies its two-second source delay. Inspect source capture/sending FPS, native subscriber interval FPS and received/displayed output separately. Native admission uses SDK timestamps with a two-frame burst allowance; callback arrival jitter alone must not thin valid 30fps input.
+The original preview is live and silent. The dubbed view explicitly identifies its 2.5-second source delay. Inspect source capture/sending FPS, native subscriber interval FPS and received/displayed output separately. Native admission uses SDK timestamps with a two-frame burst allowance; callback arrival jitter alone must not thin valid 30fps input.
 
 Delivered output FPS does not measure generated-mouth coverage. Inspect warm-up sample count, active/degraded state, replacement share and source-return runs. Pose, texture and render deadlines can require a closed-mouth snapshot hold even when received output remains 30fps. Look for neutral_hold_frames and the paused status. The publisher does not select raw source-mouth frames when degraded.
 

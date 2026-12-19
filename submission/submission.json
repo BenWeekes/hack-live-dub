@@ -19,6 +19,7 @@
   "demo_file": "submission/yi-demo.mp4",
   "problem": "Live translated audio can conflict with the visible source-language mouth, weakening face-to-face engagement.",
   "solution": "Subscribe to a live Agora speaker, translate speech with Palabra or Gemini, and composite an audio-driven generated mouth over the delayed live face. Palabra targets can change at phrase boundaries without rejoining Agora or recalibrating the face.",
+  "launch_focus": "Improve audio-driven animation and visual consistency toward a customer pilot: broader source-articulation suppression, fewer freezes, more natural mouth shading and measured multilingual latency. Pose, occlusion, lighting robustness and perceptual evaluation remain launch gates.",
   "rte_relevance": "A hybrid human/avatar media pipeline: retain the live person, expressions and scene while generating translated articulation and republishing over Agora. Applicable to multilingual customer engagement, teaching and live commerce.",
   "components": {
     "rtc": "Agora",
@@ -30,9 +31,9 @@
   },
   "limitations": [
     "Single mostly frontal face",
-    "Variable provider latency; dubbed source video delayed two seconds",
+    "Variable provider latency; dubbed source video delayed 2.5 seconds",
     "Experimental lower-face replacement can pause on a validated closed-mouth snapshot; Clear scene recalibrates manually without blacking out established output",
-    "Live language switching is Palabra-only",
+    "Live language switching is Palabra-only; current Delta2 mode covers French, Spanish and German",
     "Maximum session length three minutes including startup",
     "A2C model and credentials must be supplied separately"
   ],

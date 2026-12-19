@@ -14,6 +14,7 @@ from aiohttp import web
 from .live_guard import busy_reason, snapshot, watchdog
 from .live_session import LiveSession
 from .live_translate import LANGUAGES
+from .palabra_translate import DELTA2_TARGETS
 from .channel import select_channel
 
 WEB=Path(__file__).with_name('web')
@@ -58,6 +59,8 @@ def create_app(args):
             raise web.HTTPBadRequest(text='Unsupported provider or language')
         if not isinstance(source_kind,str) or source_kind not in ('camera','channel'):
             raise web.HTTPBadRequest(text='Unsupported source')
+        if provider=='palabra' and getattr(args,'palabra_model','standard')=='delta2' and language not in DELTA2_TARGETS:
+            raise web.HTTPBadRequest(text='Delta2 supports French, Spanish and German in this deployment')
         try:incoming=select_channel(data,args,source_kind)
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
         try:host=snapshot()
@@ -90,7 +93,7 @@ def create_app(args):
         authorize(request);s=session(request);s.last_poll=time.monotonic();s.viewer_seen=True;return web.json_response(s.report())
 
     async def config(request):
-        authorize(request);return web.json_response(dict(app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,login_mode='site' if proxy_authenticated(request) else 'code'))
+        authorize(request);return web.json_response(dict(app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,provider_languages={'palabra':list(DELTA2_TARGETS) if getattr(args,'palabra_model','standard')=='delta2' else list(LANGUAGES),'gemini':list(LANGUAGES)},palabra_model=getattr(args,'palabra_model','standard'),login_mode='site' if proxy_authenticated(request) else 'code'))
     async def stop(request):
         origin(request);s=session(request);await s.close();return web.json_response(s.report())
 
@@ -189,6 +192,7 @@ def arguments():
     p.add_argument('--binary',type=Path,default=Path(os.getenv('AGORA_BRIDGE_BINARY','.build/agora-bridge')).resolve())
     p.add_argument('--sdk-lib',type=Path,default=os.getenv('AGORA_SDK_LIB','.deps/agora-sdk/agora_sdk'))
     p.add_argument('--landmark-delegate',choices=['cpu','gpu'],default='cpu')
+    p.add_argument('--palabra-model',choices=['standard','delta2'],default=os.getenv('PALABRA_TRANSLATION_MODEL','standard'))
     p.add_argument('--gpu-colour',action='store_true')
     p.add_argument('--render-headroom-ms',type=int,choices=[160,240],default=240)
     p.add_argument('--adaptive-mouth-mask',action='store_true')

@@ -11,10 +11,10 @@ The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi d
 1. Choose your camera/microphone or an existing Agora publisher, a translation provider, and a target language. Opening the page starts no media.
 2. Press **Start dubbing**. Face forward and close your mouth naturally while eight accepted observations establish the reference.
 3. Compare the live, silent original with the dubbed output. Generated skin covers the lower face from cheek to cheek and down to the chin, with mouth motion driven by translated audio. Head pose and the upper face remain live.
-4. With Palabra, choose another language during a pause. The switch waits for the current translated phrase to finish; Gemini keeps its starting language.
+4. The hosted Palabra Delta2 mode offers French, Spanish and German; Gemini 4 Live Translate offers the broader language choices. With Palabra, choose another language during a pause. The switch waits for the current translated phrase to finish; Gemini keeps its starting language.
 5. Use **Clear scene** when changing speaker or camera setup. Translation continues while a new reference is collected. Motion and tracking loss do not clear calibration automatically. **Reset** stops the whole session and clears the previews.
 
-The dubbed source video has a fixed **two-second delay**. Translation and network latency are additional and variable. On uncertain tracking or missed rendering deadlines, output holds a closed-mouth whole frame. Only the first calibration waits blank. Sessions last at most three minutes including startup.
+The dubbed source video has a fixed **2.5-second delay**. Translation and network latency are additional and variable. On uncertain tracking or missed rendering deadlines, output holds a closed-mouth whole frame. Only the first calibration waits blank. Sessions last at most three minutes including startup.
 
 This is an experimental, mostly frontal, single-face prototype. Broader coverage suppresses source muscle changes inside the opaque lower-face region; boundary blending, large poses, occlusion, identity matching and perceptual lip sync still need broader evaluation. Received FPS includes protective freezes and does not establish continuous generated articulation. See [validation and limitations](docs/validation.md).
 

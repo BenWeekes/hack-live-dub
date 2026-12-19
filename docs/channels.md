@@ -42,7 +42,7 @@ channels requiring additional media-encryption keys are not currently supported.
 ## Translated output
 
 The left preview is live and silent, with no added app delay. The dubbed video on the
-right uses a fixed2s source delay; translation-audio latency still depends on the provider.
+right uses a fixed 2.5s source delay; translation-audio latency still depends on the provider.
 
 The server publishes the generated stream as UID1002 into `live-dub-output-<random id>`
 in its configured app. The output viewer joins as1004 with its own token. These numbers
@@ -77,7 +77,7 @@ fresh session without a page reload; Reset also clears the previews/captions/cou
 
 A Palabra session started in a switchable target keeps the language selector live; the
 source language is English. The options it leaves enabled come from the session's
-`language_switch.switchable` list, which today holds all nine listed targets. Select another
+`language_switch.switchable` list. Delta2 mode enables French, Spanish and German; standard mode retains the broader checked targets. Select another
 language during a pause. The selector shows it as "switching…" while the current dubbed
 phrase finishes playing and Palabra applies the change, then shows the plain language name
 with "ready" beside it. Speak the next line once it shows ready: speech Palabra has not yet

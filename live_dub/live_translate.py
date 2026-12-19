@@ -34,13 +34,14 @@ class GeminiTranslation:
     async def start(self):
         from google import genai
         from google.genai import types
+        self.model_name = os.environ.get('GEMINI_LIVE_MODEL',MODEL)
         self.client = genai.Client(api_key=self.key, http_options={'api_version': 'v1beta'})
         config = types.LiveConnectConfig(
             response_modalities=['AUDIO'],
             translation_config=types.TranslationConfig(target_language_code=self.language, echo_target_language=self.language=='en'),
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig())
-        self.connection = self.client.aio.live.connect(model=os.environ.get('GEMINI_LIVE_MODEL',MODEL), config=config)
+        self.connection = self.client.aio.live.connect(model=self.model_name, config=config)
         self.session = await self.connection.__aenter__()
 
     async def send(self, pcm):

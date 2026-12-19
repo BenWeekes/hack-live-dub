@@ -44,6 +44,15 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get('/../.env')).status,404)
         self.assertFalse(self.sessions)
 
+    async def test_delta2_configuration_limits_targets_before_start(self):
+        self.args.palabra_model='delta2'
+        config=await (await self.client.get('/api/config',headers=self.headers)).json()
+        self.assertEqual(config['provider_languages']['palabra'],['fr','es','de'])
+        self.assertIn('ja',config['provider_languages']['gemini'])
+        response=await self.client.post('/api/start',json={'provider':'palabra','language':'ja'},headers=self.headers)
+        self.assertEqual(response.status,400)
+        self.assertFalse(self.sessions)
+
     async def test_review_media_stays_authenticated_and_cannot_escape_root(self):
         directory=self.args.work.parent/'reviews'/'test-review'
         directory.mkdir(parents=True,exist_ok=True)

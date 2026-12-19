@@ -79,3 +79,6 @@ Reports and native logs live under ignored
 `.run/sessions/`, with0700directories. Treat captions/logs as private data.
 
 For the hackathon pitch and recording flow, see [submission materials](../submission/README.md). The live path applies mouth-interior highlight shading independently of the A2C model; it does not require new weights. To run the optional EGL regression, set `LIVE_DUB_GPU_CHECKS=1` and run `python -m unittest discover -s tests -p test_mouth_shading.py` inside the same capped worker group as other tests.
+
+
+For the low-latency Palabra Delta2 trials, set `PALABRA_TRANSLATION_MODEL=delta2` or pass `--palabra-model delta2`. This deployment enables English → French, Spanish or German in Delta2 mode. The page filters its language choices and preserves Delta2 defaults; use standard mode explicitly for the broader target set. Gemini defaults to `gemini-4-live-translate` and supports the broader target choices independently. The source-video buffer is 2.5 seconds; provider audio arrival remains measured rather than guaranteed.

@@ -30,6 +30,27 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
         fixture=Path(self.temp.name)/'external-model';fixture.touch()
         return LiveSession(SimpleNamespace(work=Path(self.temp.name),model=fixture,landmarks=fixture,**args),provider,language)
 
+    async def test_first_audio_latency_is_measured_against_fixed_video_budget(self):
+        for now,within in [(1.5,True),(3.,False)]:
+            session=self.make_session(render_headroom_ms=240);session.epoch=time.monotonic()
+            session.first_source_speech_ms=1000
+            session.now_sample=lambda:int(now*RATE)
+            session.output_resampler=SimpleNamespace(resample_chunk=lambda x:x)
+            await session.on_audio(np.full(240,.1,np.float32))
+            latency=session.report()['latency']
+            self.assertEqual(latency['first_provider_audio_after_source_ms'],(now-1)*1000)
+            self.assertEqual(latency['first_playout_after_source_ms'],round((now-.4)*1000,1))
+            self.assertEqual(latency['first_playout_within_video_delay'],within)
+            await session.close()
+
+    async def test_fixed_video_delay_and_delta2_switch_targets(self):
+        from live_dub.limits import SOURCE_VIDEO_DELAY_MS
+        session=self.make_session('palabra','fr',palabra_model='delta2')
+        self.assertEqual(SOURCE_VIDEO_DELAY_MS,2500)
+        self.assertEqual(session.report()['source_video_delay_ms'],2500)
+        self.assertEqual(tuple(session.switch_languages),('fr','es','de'))
+        await session.close()
+
     async def test_switch_rechecks_phrase_after_command_spacing_wait(self):
         from unittest.mock import AsyncMock
         session=self.make_session('palabra','fr');session.epoch=time.monotonic()
