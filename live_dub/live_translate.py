@@ -11,7 +11,7 @@ import numpy as np
 
 MODEL = 'gemini-4-live-translate'
 LANGUAGES = {'fr': 'French', 'es': 'Spanish', 'de': 'German', 'it': 'Italian',
-             'pt': 'Portuguese', 'tr': 'Turkish', 'ja': 'Japanese', 'zh': 'Chinese'}
+             'pt': 'Portuguese', 'tr': 'Turkish', 'ja': 'Japanese', 'zh': 'Chinese', 'en': 'English'}
 
 
 def load_key(path=None):
@@ -29,6 +29,7 @@ class GeminiTranslation:
         self.key, self.language = key, language
         self.on_audio, self.on_caption = on_audio, on_caption
         self.client = self.connection = self.session = None
+        self.phrase_audio = False
 
     async def start(self):
         from google import genai
@@ -36,7 +37,7 @@ class GeminiTranslation:
         self.client = genai.Client(api_key=self.key, http_options={'api_version': 'v1beta'})
         config = types.LiveConnectConfig(
             response_modalities=['AUDIO'],
-            translation_config=types.TranslationConfig(target_language_code=self.language),
+            translation_config=types.TranslationConfig(target_language_code=self.language, echo_target_language=self.language=='en'),
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig())
         self.connection = self.client.aio.live.connect(model=os.environ.get('GEMINI_LIVE_MODEL',MODEL), config=config)
@@ -69,12 +70,16 @@ class GeminiTranslation:
                             data = bytes(inline.data)
                             if len(data) % 2:
                                 raise ValueError('Invalid translated audio')
+                            self.phrase_audio = True
                             await self.on_audio(np.frombuffer(data, '<i2').astype(np.float32)/32768)
                 for attr, kind in (('input_transcription', 'source'),
                                    ('output_transcription', 'translated')):
                     transcript = getattr(content, attr, None)
                     if transcript and transcript.text:
                         await self.on_caption(kind, transcript.text)
+                if self.phrase_audio and any(getattr(content,name,False) for name in ('generation_complete','turn_complete','interrupted')):
+                    await self.on_audio(np.empty(0,np.float32),last=True)
+                    self.phrase_audio = False
             if not received:
                 raise RuntimeError('Translation stream ended')
 

@@ -2,11 +2,25 @@
 import unittest
 import numpy as np
 from live_dub.face_reference import LandmarkMap
-from live_dub.face_warp import IdentityPatch, ReferenceDomain
+from live_dub.face_warp import IdentityPatch, ReferenceDomain, warp_mask
 import cv2
 
 
 class PassiveGeometryChecks(unittest.TestCase):
+    def test_patch_rectangle_alpha_matches_full_frame_warp(self):
+        rng=np.random.default_rng(31)
+        mask=np.ones((48,60),np.float32);mask[:3]=0;mask[:,:3]=0
+        for angle in [-70,-23,0,19,81]:
+            for scale in [.25,.8,1.4]:
+                transform=cv2.getRotationMatrix2D((30,24),angle,scale)
+                transform[:,2]+=rng.uniform(-20,150,2)
+                expected=cv2.warpAffine(mask,transform,(192,160))
+                actual=warp_mask(mask,transform,192,160)
+                np.testing.assert_allclose(actual,expected,atol=1/32)
+                self.assertEqual(bool((actual>=.98).any()),bool((expected>=.98).any()))
+        transform=np.array([[1.,0,500],[0,1.,500]])
+        self.assertFalse(warp_mask(mask,transform,192,160).any())
+
     def test_affine_reproduction_and_uncovered_queries(self):
         points=np.array([[10,10],[80,10],[80,80],[10,80]],np.float32)
         queries=np.array([[20,30],[50,50],[5,5]],np.float32)

@@ -526,7 +526,7 @@ class PassiveCompositor:
                 self.neutral_frame = image
                 self.neutral_time = output_ms
                 self.neutral_revision += 1
-            elif self.neutral_frame is None:
+            elif self.neutral_frame is None or output_ms-self.neutral_time >= 1000:
                 stamp=round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms)
                 neutral, neutral_state=self.worker.render(bgr,np.zeros_like(values),stamp,output_ms=output_ms,allow_hold=False)
                 if neutral_state.get('mouth_replaced'):

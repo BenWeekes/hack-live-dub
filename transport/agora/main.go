@@ -326,7 +326,7 @@ func run(c config) error {
 		return ctx.Err()
 	}
 	if c.Mode == "publish" {
-		if ret := conn.SetVideoEncoderConfiguration(&rtc.VideoEncoderConfiguration{CodecType: rtc.VideoCodecTypeH264, Width: c.Width, Height: c.Height, Framerate: c.FPS, Bitrate: 500, MinBitrate: 150, OrientationMode: rtc.OrientationModeFixedLandscape}); ret != 0 {
+		if ret := conn.SetVideoEncoderConfiguration(&rtc.VideoEncoderConfiguration{CodecType: rtc.VideoCodecTypeH264, Width: c.Width, Height: c.Height, Framerate: c.FPS, Bitrate: 1200, MinBitrate: 500, OrientationMode: rtc.OrientationModeFixedLandscape}); ret != 0 {
 			return fmt.Errorf("encoder setup code=%d", ret)
 		}
 		if ret := conn.PublishAudio(); ret != 0 {

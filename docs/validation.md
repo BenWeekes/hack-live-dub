@@ -141,3 +141,10 @@ A Tesla T4 GPU check calibrated eight closed-mouth observations, then injected s
 
 
 The deployed lower-face path also passed a 24-second Chrome/Agora/Palabra observation: 523 generated frames, 93 closed-mouth holds, 276,240 translated samples, one explicit scene clear, zero automatic clears and zero original-mouth returns. All 197 decoded-video checks after activation were non-black. The final receive-rate sample was 31fps; render median/p95 was 31.6/43.0ms. The browser observed lower-face replacement during both speech/silence operation without page errors. This used the stationary face fixture and does not establish moving-face realism. All 130 Python checks pass with EGL enabled. Private evidence: `.run/lower-face-live-check.json`.
+
+
+## Ben source and received-media trials
+
+Ben's supplied 20.866-second 1920×1080 recording is the private input for the opt-in native Agora trials. A three-second silent closed-frame lead-in and ten-second silent tail are explicit test preparation. The room-framed French baseline translated the complete clip but never calibrated: 553 frontal-registration rejections and 493 missing-face frames, so it is labeled audio-only rather than a visual success. A fixed 1120×630 crop at (400,120), scaled to 640×360 by the source publisher, completed calibration with 81.9% generated replacements after activation, 189 protected holds and zero original-mouth returns. Those are different source framings, not a controlled renderer-only comparison.
+
+The independent requested `claude-fable-5-2` read-only review identified the Gemini resampler-tail and command-spacing race paths. Focused regressions now cover English echo configuration, a single flush per Gemini phrase, a fresh switch-boundary check after spacing, and authenticated/range-limited review-file access. Subsequent recordings and per-language measurements are served from ignored `.run/reviews/` and do not enter the public source repository. They retain provider captions, explicit framing and code revision; captions do not independently verify the audio. A sample clock verifies shared SDK handoff PCM, not received phoneme alignment.

@@ -8,6 +8,7 @@ Paths are backend-relative; the public prefix is `/live-dub/`.
 
 | Method/path | Purpose |
 | --- | --- |
+| GET `/review/{batch}/` | Authenticated recorded trials and allowlisted files under ignored runtime storage |
 | GET `/api/config` | Public app settings and provider/language choices after authorization |
 | POST `/api/start` | Select provider/language/source and create a session |
 | GET `/api/session/{id}` | Report status and refresh heartbeat |

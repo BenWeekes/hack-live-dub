@@ -30,6 +30,10 @@ Clear scene collects a new face reference during a session while translation con
 
 In the page, Stop or Reset before changing provider/language/source. The exception is the target of a Palabra session: select another language during a pause and wait for the selector to show it ready before speaking. Expiry enables Start again; Reset also clears previews and counters while retaining settings. Never use an unattended session to bypass the three-minute cap.
 
+## Media quality trials
+
+Use the opt-in `scripts/run_media_trial.py` within the shared slice for one bounded native Agora trial. Review pages identify provider/language, explicit source framing, generated coverage, protected holds and provider captions; recorded media stays ignored and authenticated. See operations for preparation and URLs.
+
 ## Hackathon delivery
 
 Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the submission package for team fields and recording guidance. The supplied recording is hash-checked; no private settings or weights belong in delivery artifacts. Overseas participants may use a prerecorded demo with remote Q&A. Deliver the HTML pitch and code by the event deadline. Organizer huddle guidance accepts GitHub when Tomas can access it; dates, presentation format and remaining actions are owned by `submission/event-requirements.md`.

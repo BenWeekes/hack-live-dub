@@ -18,7 +18,7 @@ SOURCE_LANGUAGE = 'en'
 # Each one was accepted from English, delivered audio tagged with its own code and played
 # without mid-phrase gaps at the continuation margin (docs/validation.md). A target added to
 # LANGUAGES stays fixed until it has passed the same checks.
-SWITCH_TARGETS = ('fr', 'es', 'de', 'it', 'pt', 'tr', 'ja', 'zh')
+SWITCH_TARGETS = ('fr', 'es', 'de', 'it', 'pt', 'tr', 'ja', 'zh', 'en')
 SET_TASK_SPACING = 1.1    # Palabra allows five set_task commands in five seconds.
 ACK_SECONDS = 5           # An update is normally acknowledged within a quarter of a second.
 PHRASE_IDLE_SECONDS = 3   # A phrase with no further provider message is treated as finished.
@@ -126,6 +126,11 @@ class PalabraTranslation:
     def discard_input_buffer(self):
         self.pending.clear()
 
+    async def wait_command_slot(self):
+        if self.command_time is not None:
+            delay=SET_TASK_SPACING-(self.clock()-self.command_time)
+            if delay>0:await asyncio.sleep(delay)
+
     async def set_target(self, language):
         """Replace the target on the running task and wait for Palabra to answer.
 
@@ -137,8 +142,7 @@ class PalabraTranslation:
             raise ValueError('Unsupported target language')
         if self.ws is None:
             raise TargetRefused('send_failed')
-        if self.command_time is not None:
-            await asyncio.sleep(max(0,SET_TASK_SPACING-(self.clock()-self.command_time)))
+        await self.wait_command_slot()
         task=copy.deepcopy(self.task)
         task['pipeline']['translations'][0]['target_language']=language
         update=(language,task,asyncio.get_running_loop().create_future())

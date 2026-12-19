@@ -44,6 +44,27 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get('/../.env')).status,404)
         self.assertFalse(self.sessions)
 
+    async def test_review_media_stays_authenticated_and_cannot_escape_root(self):
+        directory=self.args.work.parent/'reviews'/'test-review'
+        directory.mkdir(parents=True,exist_ok=True)
+        (directory/'index.html').write_text('<h1>Review</h1>')
+        (directory/'clip.mp4').write_bytes(b'0123456789')
+        try:
+            self.assertEqual((await self.client.get('/review/test-review/')).status,401)
+            response=await self.client.get('/review/test-review/',headers=self.headers)
+            self.assertEqual(response.status,200)
+            self.assertIn('Review',await response.text())
+            response=await self.client.get('/review/test-review/clip.mp4',headers=dict(self.headers,Range='bytes=0-3'))
+            self.assertEqual(response.status,206);self.assertEqual(await response.read(),b'0123')
+            self.assertEqual((await self.client.get('/review/test-review/.env',headers=self.headers)).status,404)
+            (directory/'escape.mp4').symlink_to(self.args.work.parent/'private.mp4')
+            (self.args.work.parent/'private.mp4').write_bytes(b'private')
+            self.assertEqual((await self.client.get('/review/test-review/escape.mp4',headers=self.headers)).status,404)
+        finally:
+            import shutil
+            shutil.rmtree(directory)
+            (self.args.work.parent/'private.mp4').unlink(missing_ok=True)
+
     async def test_site_login_headers_are_explicitly_trusted(self):
         self.assertEqual((await self.client.get('/api/config',headers={'X-Live-Dub-User':'tester'})).status,401)
         self.args.trust_proxy_auth=True

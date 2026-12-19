@@ -77,7 +77,7 @@ fresh session without a page reload; Reset also clears the previews/captions/cou
 
 A Palabra session started in a switchable target keeps the language selector live; the
 source language is English. The options it leaves enabled come from the session's
-`language_switch.switchable` list, which today holds all eight listed targets. Select another
+`language_switch.switchable` list, which today holds all nine listed targets. Select another
 language during a pause. The selector shows it as "switching…" while the current dubbed
 phrase finishes playing and Palabra applies the change, then shows the plain language name
 with "ready" beside it. Speak the next line once it shows ready: speech Palabra has not yet

@@ -8,6 +8,21 @@ from .face_reference import LandmarkMap
 LOWER_FACE = [234,93,132,58,172,136,150,149,176,148,152,377,400,378,379,365,397,288,361,323,454]
 
 
+def warp_mask(mask, transform, width, height):
+    """Warp only the transformed patch rectangle, preserving zero alpha elsewhere."""
+    mh,mw=mask.shape
+    corners=np.array([[[0.,0.],[mw,0.],[mw,mh],[0.,mh]]],np.float32)
+    projected=cv2.transform(corners,transform)[0]
+    low=np.maximum(np.floor(projected.min(0)).astype(int)-2,0)
+    high=np.minimum(np.ceil(projected.max(0)).astype(int)+3,[width,height])
+    out=np.zeros((height,width),np.float32)
+    if (high<=low).any():return out
+    local=transform.copy();local[:,2]-=low
+    x,y=low;rw,rh=high-low
+    out[y:y+rh,x:x+rw]=cv2.warpAffine(mask,local,(int(rw),int(rh)))
+    return out
+
+
 class ReferenceDomain:
     """Immutable reference-only mapping, shared by all captured shape updates."""
 
@@ -117,10 +132,12 @@ class IdentityPatch:
         local_to_frame = transform.copy()
         local_to_frame[:, 2] += transform[:, :2] @ [self.x0, self.y0]
         h, w = frame.shape[:2]
-        alpha = cv2.warpAffine(self.alpha, local_to_frame, (w, h))
-        original_alpha = alpha
-        if getattr(self,"adaptive_mask",False):
-            original_alpha=cv2.warpAffine(self.support_alpha,local_to_frame,(w,h))
+        mask=self.support_alpha if getattr(self,'adaptive_mask',False) else self.alpha
+        if getattr(self,'lower_face',False):
+            original_alpha=warp_mask(mask,local_to_frame,w,h)
+        else:
+            original_alpha=cv2.warpAffine(mask,local_to_frame,(w,h))
+        alpha=original_alpha
         if getattr(self,'localized',False) and generated_points is not None and source_mask is not None:
             if source_mask.shape != (h,w):
                 raise ValueError('Source mouth mask shape mismatch')
@@ -143,14 +160,14 @@ class IdentityPatch:
             cv2.fillConvexPoly(target,cv2.convexHull(points),1)
             target = cv2.dilate(target,np.ones((5,5),np.uint8))
             core |= target
-            feather = max(3.,float(np.linalg.norm(source_landmarks[61]-source_landmarks[291]))*.08)
-            x,y,rw,rh=cv2.boundingRect(core)
-            pad=int(np.ceil(feather))+2
-            region=np.s_[max(0,y-pad):min(h,y+rh+pad),max(0,x-pad):min(w,x+rw+pad)]
-            distance=cv2.distanceTransform(1-core[region],cv2.DIST_L2,5)
-            alpha=np.zeros_like(original_alpha)
-            alpha[region]=np.minimum(original_alpha[region],np.clip(1-distance/feather,0,1))
-            if getattr(self,'lower_face',False):alpha=original_alpha
+            if not getattr(self,'lower_face',False):
+                feather = max(3.,float(np.linalg.norm(source_landmarks[61]-source_landmarks[291]))*.08)
+                x,y,rw,rh=cv2.boundingRect(core)
+                pad=int(np.ceil(feather))+2
+                region=np.s_[max(0,y-pad):min(h,y+rh+pad),max(0,x-pad):min(w,x+rw+pad)]
+                distance=cv2.distanceTransform(1-core[region],cv2.DIST_L2,5)
+                alpha=np.zeros_like(original_alpha)
+                alpha[region]=np.minimum(original_alpha[region],np.clip(1-distance/feather,0,1))
             if getattr(self,'adaptive_mask',False) and float(alpha[core>0].min()) < .98:
                 return frame.copy(),dict(mouth_replaced=False,reason='mouth_region_exceeds_valid_texture')
             if float(alpha[points[:,1],points[:,0]].min()) < .98:

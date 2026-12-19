@@ -58,3 +58,10 @@ The service uses the installed NVIDIA EGL runtime matching the loaded kernel dri
 ## Clearing the face reference
 
 Press **Clear scene** during a session to collect a new closed-mouth reference without restarting translation or changing language. Close your mouth naturally for eight admitted observations. The previous closed whole frame stays frozen until the new reference is ready. Head movement and brief or sustained tracking loss do not clear the reference automatically. Use this button when changing speaker or camera setup; Reset still stops the whole session.
+
+
+## Reviewing bounded media trials
+
+Review outputs live at `/live-dub/review/<batch>/` behind the existing site login. Recordings, captions and summaries stay in ignored `.run/reviews/`, never Git. Each trial identifies provider, target, source framing, code revision and whether translated audio and generated video were actually produced. A completed transport is not automatically a quality pass. Summaries distinguish a translation-only result with no calibrated replacement.
+
+The opt-in runner is `scripts/run_media_trial.py --provider <palabra|gemini> --language <code> --label <unique-label> --framing <room|face>`. First run `scripts/prepare_media_trial.py --source ~/ben2.mov` inside the same slice. The runner uses prepared `ben2-fixture`/`ben2-framed` raw media under `.run/`; face framing is the documented fixed crop of Ben's supplied 1920×1080 clip, not a renderer-quality change. Run it inside the existing shared slice with single-threaded BLAS/OpenMP settings. Use a new label per measured iteration. Keep each invocation bounded and inspect results before selecting improvements.

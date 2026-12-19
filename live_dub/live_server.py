@@ -3,6 +3,7 @@ import argparse
 import os
 import hmac
 import logging
+import re
 import time
 from urllib.parse import urlsplit
 import asyncio
@@ -130,6 +131,19 @@ def create_app(args):
         if name not in ('index.html','app.js','style.css','pitch.html'):raise web.HTTPNotFound()
         return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
 
+    async def review(request):
+        authorize(request)
+        batch=request.match_info['batch']
+        name=request.match_info.get('file','index.html')
+        if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}',batch):raise web.HTTPNotFound()
+        if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,95}\.(?:html|mp4|jpg|json|vtt)',name) or '..' in name:
+            raise web.HTTPNotFound()
+        root=(args.work.parent/'reviews').resolve()
+        path=(root/batch/name).resolve()
+        if root not in path.parents or not path.is_file():raise web.HTTPNotFound()
+        return web.FileResponse(path,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+            'Content-Security-Policy':"default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"})
+
     async def demo(request):
         # One explicitly reviewed team recording; no arbitrary file access.
         path=WEB.parents[1]/'submission'/'yi-demo.mp4'
@@ -155,6 +169,8 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/input',input_state)
     app.router.add_post('/api/session/{id}/language',language)
     app.router.add_post('/api/session/{id}/scene',clear_scene)
+    app.router.add_get('/review/{batch}/',review)
+    app.router.add_get('/review/{batch}/{file}',review)
     app.router.add_get('/yi-demo.mp4',demo)
     app.router.add_get('/',static);app.router.add_get('/{name}',static)
     return app

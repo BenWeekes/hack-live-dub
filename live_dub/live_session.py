@@ -92,7 +92,7 @@ class LiveSession:
         # `language` is the target ready for playback; `wanted` is the one the viewer last chose.
         # `applying` is the target of an update that Palabra has not answered yet.
         self.wanted=language;self.applying=None;self.switch_error=None;self.switch_revision=0
-        self.switch_wake=asyncio.Event();self.switch_events=deque(maxlen=16)
+        self.switch_wake=asyncio.Event();self.switch_events=deque(maxlen=64)
 
     async def owner(self,fn,*args):
         return await asyncio.get_running_loop().run_in_executor(self.pool,functools.partial(fn,*args))
@@ -154,7 +154,7 @@ class LiveSession:
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
                     width=self.width,height=self.height,fps=self.fps,limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,language_switch=self.language_state())
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -241,6 +241,9 @@ class LiveSession:
             await self.switch_wake.wait();self.switch_wake.clear()
             while self.wanted!=self.language:
                 target=self.wanted
+                slot=getattr(self.translator,'wait_command_slot',None)
+                if slot is not None:await slot()
+                if target!=self.wanted:continue
                 if not self.phrase_finished():
                     await asyncio.sleep(.02);continue
                 self.applying=target;self.switch_event('applying',target)

@@ -30,6 +30,24 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
         fixture=Path(self.temp.name)/'external-model';fixture.touch()
         return LiveSession(SimpleNamespace(work=Path(self.temp.name),model=fixture,landmarks=fixture,**args),provider,language)
 
+    async def test_switch_rechecks_phrase_after_command_spacing_wait(self):
+        from unittest.mock import AsyncMock
+        session=self.make_session('palabra','fr');session.epoch=time.monotonic()
+        entered=asyncio.Event();release=asyncio.Event();open_phrase=[False]
+        async def slot():entered.set();await release.wait()
+        provider=SimpleNamespace(wait_command_slot=slot,phrase_open=lambda:open_phrase[0],set_target=AsyncMock(),close=AsyncMock())
+        session.translator=provider
+        session.request_language('es')
+        task=asyncio.create_task(session.language_pump())
+        try:
+            await asyncio.wait_for(entered.wait(),1)
+            open_phrase[0]=True;release.set()
+            await asyncio.sleep(.05)
+            provider.set_target.assert_not_awaited()
+        finally:
+            task.cancel();await asyncio.gather(task,return_exceptions=True)
+            await session.close()
+
     async def test_cancelled_builder_is_closed_on_owner_thread(self):
         session=self.make_session();entered=threading.Event();release=threading.Event();owners=[]
         class Visual:

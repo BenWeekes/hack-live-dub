@@ -1,0 +1,273 @@
+"""One opt-in, bounded file → native Agora → live controller → native recording trial.
+
+Run inside the existing mouth-live.slice. Private settings/media stay in ignored .run.
+Each invocation creates one session, publishes a three-second silent calibration lead-in,
+the selected clip, and a bounded silent tail. No automatic session restart is permitted.
+"""
+import argparse
+import asyncio
+from contextlib import suppress
+import html
+import json
+import mmap
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from aiohttp import ClientSession, ClientTimeout
+from dotenv import dotenv_values
+from live_dub.agora_transport import AgoraTransport, read_packet
+from live_dub.channel import rtc_token
+from live_dub.live_guard import snapshot, busy_reason
+
+WIDTH, HEIGHT, FPS, RATE = 640, 360, 30, 48000
+FRAME_BYTES = WIDTH * HEIGHT * 3 // 2
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def dashboard(directory):
+    trials=[]
+    for path in sorted(directory.glob('*.json'),key=lambda p:p.stat().st_mtime):
+        data=json.loads(path.read_text())
+        if data.get('trial'):trials.append(data)
+    def card(data):
+        if data is None:return '<article><p>Pending: this provider/language has not completed yet.</p></article>'
+        label=html.escape(data['trial']);counts=data.get('counts',{})
+        details=html.escape(json.dumps(data,ensure_ascii=False,indent=2))
+        media=data.get('video');pct=data.get('post_activation_replacement_pct')
+        coverage='—' if pct is None else f'{pct:.1f}%'
+        poster=' poster="'+html.escape(data['poster'])+'"' if data.get('poster') else ''
+        video=(f'<video controls playsinline preload="none"{poster} src="{html.escape(media)}"></video>' if media
+               else '<p>No recording: see the failure below.</p>')
+        revision=html.escape(data.get('revision','unknown'))
+        return f'''<article id="{label}"><h3>{label}</h3><p>{html.escape(data.get('status','unknown'))} ·
+        generated {coverage} after calibration · protected holds {counts.get('neutral_hold_frames',0)} frames</p>
+        {video}<p>Render median {data.get('render_median_ms','—')} ms · framing {html.escape(data.get('source_framing','room'))} ·
+        <a href="https://github.com/BenWeekes/hack-live-dub/commit/{revision}">code {revision}</a></p>
+        <details><summary>Measurements and provider captions</summary><pre>{details}</pre></details></article>'''
+    languages=[('en','English'),('zh','Chinese'),('fr','French'),('es','Spanish'),('ja','Japanese'),('de','German'),('tr','Turkish')]
+    latest={}
+    for data in trials:
+        if data['trial'].startswith('v2-'):latest[(data['provider'],data['language'])]=data
+    sections=[]
+    for code,name in languages:
+        sections.append(f'<section><h2>{name}</h2><div class="pair"><div><h3>Palabra</h3>'+card(latest.get(('palabra',code)))+
+                        '</div><div><h3>Gemini</h3>'+card(latest.get(('gemini',code)))+'</div></div></section>')
+    history=''.join(card(data) for data in trials if not data['trial'].startswith('v2-'))
+    page='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Ben2 · Live Dub language review</title><style>body{font:16px system-ui;background:#10151d;color:#e8edf5;
+max-width:1400px;margin:24px auto;padding:16px}video{width:100%;max-height:450px;background:#000}
+article{border:1px solid #465166;border-radius:8px;padding:14px;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+a{color:#a9d4ff}summary{cursor:pointer}.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}section{margin:32px 0}
+@media(max-width:800px){.pair{display:block}}h3{font-size:17px}p{line-height:1.5}</style>
+<h1>Ben2 · Live Dub language review</h1><p>Same source, two translation providers, seven target languages.
+Each recording uses real-time native Agora publication, the deployed translation/A2C renderer, and a separate native Agora receiver.
+These are measured engineering trials; generated-frame coverage and provider captions do not prove perceptual lip sync or translation accuracy.</p>
+<p><b>Source preparation:</b> your 20.9-second clip has a three-second silent closed-frame calibration lead-in and a ten-second silent tail.
+Face framing uses a fixed 1120×630 crop at (400,120) from the original 1920×1080 video, then scales to 640×360.
+It gives the face enough pixels to calibrate. Room framing keeps the full image. The crop is in the source publisher.</p>
+<p><b>Viewing:</b> established output never falls back to original lips. Closed-mouth holds are protective freezes.
+Clips trim initial calibration only when its exact timestamp is available; view_start_seconds records that trim.
+Dubbed source video is delayed two seconds; provider latency varies. Source/counter timing includes lead-in and tail.
+No media autoplays. Reload to see completed trials.</p>
+<details><summary>Original source and face-framed input</summary><div class="pair"><video controls playsinline preload="none" src="source.mp4"></video>
+<video controls playsinline preload="none" src="source-face.mp4"></video></div></details>
+<details><summary>Changes under comparison</summary><ul><li>Explicit English output; Gemini echo is enabled for English.</li>
+<li>Gemini phrase ends flush the buffered audio once.</li><li>Palabra rechecks the phrase boundary after command spacing.</li>
+<li>A validated closed snapshot refreshes during long speech.</li><li>Native video uses 1200kbps; lower-face mask work is bounded to the patch rectangle.</li></ul>
+<p>The requested Fable 5.2 review was read-only. Recordings, captions and measurements validate selected findings; broader lighting/occlusion work remains open.</p></details>'''
+    (directory/'index.html').write_text(page+''.join(sections)+'<details><summary>Earlier iterations and baseline failures</summary>'+history+'</details></html>')
+
+
+async def encode_recording(video_path, audio_path, target, offset, trim=0):
+    command = ['ffmpeg','-hide_banner','-loglevel','error','-threads','1',
+               '-f','rawvideo','-pixel_format','yuv420p','-video_size','640x360','-framerate','30',
+               '-i',str(video_path),'-itsoffset',str(round(offset,6)),
+               '-f','s16le','-ar','48000','-ac','1','-i',str(audio_path),
+               '-ss',str(round(trim,6)),'-c:v','libx264','-preset','veryfast','-crf','19','-threads','1',
+               '-c:a','aac','-b:a','128k','-movflags','+faststart','-y',str(target)]
+    process = await asyncio.create_subprocess_exec(*command,stderr=asyncio.subprocess.PIPE)
+    _, error = await process.communicate()
+    if process.returncode: raise RuntimeError('Recording encode failed: '+error.decode()[-300:])
+
+
+async def trial(args):
+    if 'mouth-live.slice' not in Path('/proc/self/cgroup').read_text():
+        raise SystemExit('Run this opt-in trial inside the existing mouth-live.slice')
+    reason = busy_reason(snapshot(),admission=True)
+    if reason: raise SystemExit(reason)
+    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}',args.label):raise SystemExit('Invalid trial label')
+    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}',args.batch):raise SystemExit('Invalid batch')
+    private = ROOT/'.run'/'trials'/args.label
+    private.mkdir(parents=True,exist_ok=True,mode=0o700)
+    directory = ROOT/'.run'/'reviews'/args.batch
+    directory.mkdir(parents=True,exist_ok=True,mode=0o700)
+    settings = dotenv_values(ROOT/'.env')
+    app_id, certificate = settings['AGORA_APP_ID'], settings.get('AGORA_APP_CERTIFICATE','')
+    channel = 'ben2-trial-'+args.label+'-'+str(int(time.time()))
+    config = dict(app_id=app_id,channel=channel,seconds=120,width=WIDTH,height=HEIGHT,fps=FPS,string_uids=False)
+    native = ROOT/'.build'/'agora-bridge'
+    sdk = ROOT/'.deps'/'agora-sdk'/'agora_sdk'
+    source = AgoraTransport(native,private/'source',dict(config,mode='publish',uid='1101',remote_uid='0',
+        token=rtc_token(app_id,certificate,channel,'1101',publisher=True,ttl=240)),sdk)
+    receiver = None
+    session_id = None
+    tasks = []
+    report = {}
+    result = dict(trial=args.label,provider=args.provider,language=args.language,started_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
+                  revision=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=ROOT,text=True).strip(),
+                  lead_seconds=3,clip_seconds=0,tail_seconds=args.tail,source_framing=args.framing,
+                  recording_clock='received audio sample clock and received video metadata',
+                  bitrate_kbps=1200,
+                  status='failed')
+    body = dict(provider=args.provider,language=args.language,source='channel',
+                input=dict(channel=channel,source_uid='1101',browser_uid='1104',observer_uid='1103'))
+    headers = {'Origin':'https://sa-dev.agora.io','X-Live-Dub-User':'local-media-trial'}
+    base = 'http://127.0.0.1:8878'
+    async with ClientSession(headers=headers,timeout=ClientTimeout(total=75)) as http:
+        async def api(path,payload=None):
+            async with http.request('GET' if payload is None else 'POST',base+path,json=payload) as response:
+                if response.status!=200:
+                    # Server errors are already sanitized; tokens are never printed.
+                    raise RuntimeError(f'Controller {response.status}: '+(await response.text())[:150])
+                return await response.json()
+        try:
+            await source.start()
+            started = await api('/api/start',body)
+            session_id = started['id']
+            result['media_epoch_ms']=started.get('epoch_ms')
+            out = started['output']
+            receiver = AgoraTransport(native,private/'receiver',dict(config,mode='subscribe',
+                app_id=out['app_id'],channel=out['channel'],uid='1105',remote_uid=str(out['publisher_uid']),
+                token=rtc_token(app_id,certificate,out['channel'],'1105',publisher=False,ttl=240)),sdk)
+            await receiver.start()
+            raw_video, raw_audio = private/'received.i420', private/'received.pcm'
+            clocks = {}
+            received = dict(video_frames=0,audio_samples=0)
+
+            async def record():
+                with raw_video.open('wb') as vf,raw_audio.open('wb') as af:
+                    last=None;index=0
+                    while True:
+                        kind,capture,present,a,b,data=await read_packet(receiver.media)
+                        arrival=time.monotonic()
+                        key='audio' if kind==1 else 'video'
+                        clocks.setdefault(key,dict(arrival=arrival,capture=capture,present=present))
+                        if kind==1:
+                            af.write(data);received['audio_samples']+=len(data)//2
+                        else:
+                            if (a,b)!=(WIDTH,HEIGHT):raise ValueError('Recording video dimensions changed')
+                            anchor=clocks['video']['present']
+                            wanted=max(index,round((present-anchor)*FPS/1000)) if present>=anchor>0 else index
+                            if wanted-index>FPS*3:raise ValueError('Recording timestamp discontinuity')
+                            while index<wanted and last is not None:vf.write(last);index+=1
+                            vf.write(data);last=data;index+=1;received['video_frames']+=1
+
+            async def poll():
+                nonlocal report
+                while True:
+                    report=await api('/api/session/'+session_id)
+                    if report['closed']:raise RuntimeError('Media session ended: '+str(report.get('error_details') or report.get('end_reason')))
+                    await asyncio.sleep(.5)
+
+            tasks=[asyncio.create_task(record()),asyncio.create_task(poll())]
+            fixture=ROOT/'.run'/('ben2-framed' if args.framing=='face' else 'ben2-fixture')
+            with (fixture/'video.i420').open('rb') as file:
+                video=mmap.mmap(file.fileno(),0,access=mmap.ACCESS_READ)
+                pcm=(fixture/'audio.pcm').read_bytes()
+                frames=len(video)//FRAME_BYTES
+                duration=min(frames/FPS,len(pcm)/(RATE*2))
+                if not 0<duration<=40:raise ValueError('Use a source clip no longer than 40 seconds')
+                result['clip_seconds']=round(duration,3)
+                lead=3
+                total=lead+duration+args.tail
+                epoch=time.monotonic()+.1
+                epoch_ms=int(time.time()*1000)+100
+
+                async def video_send():
+                    for index in range(round(total*FPS)):
+                        await asyncio.sleep(max(0,epoch+index/FPS-time.monotonic()))
+                        source_index=max(0,min(frames-1,int((index/FPS-lead)*FPS)))
+                        data=video[source_index*FRAME_BYTES:(source_index+1)*FRAME_BYTES]
+                        stamp=epoch_ms+round(index*1000/FPS)
+                        await source.send(2,data,stamp,stamp,WIDTH,HEIGHT)
+
+                async def audio_send():
+                    for index in range(round(total*100)):
+                        await asyncio.sleep(max(0,epoch+index*.01-time.monotonic()))
+                        offset=round((index*.01-lead)*RATE)*2
+                        data=pcm[offset:offset+960] if 0<=offset<len(pcm) else b''
+                        data=data.ljust(960,b'\0')
+                        stamp=epoch_ms+index*10
+                        await source.send(1,data,stamp,stamp,RATE,1)
+
+                send_tasks=[asyncio.create_task(video_send()),asyncio.create_task(audio_send())]
+                tasks.extend(send_tasks)
+                done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_EXCEPTION,timeout=total+3)
+                for task in done:
+                    if task.exception():raise task.exception()
+                await asyncio.gather(*send_tasks)
+                video.close()
+            report=await api('/api/session/'+session_id)
+            for task in tasks:task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+            await api('/api/session/'+session_id+'/stop',{})
+            session_id=None
+            result.update({k:report.get(k) for k in ['counts','render_median_ms','render_p95_ms',
+                'post_activation_replacement_pct','render_reasons','published_reasons','reset_counts','ledger']})
+            result['captions']=report.get('captions',[])
+            result['received']=received
+            result['first_packet_clocks']={k:{x:v[x] for x in ['capture','present']} for k,v in clocks.items()}
+            a,v=clocks['audio'],clocks['video']
+            # Use preserved media timestamps if both streams carry the publication epoch.
+            if abs(a['present']-v['present'])<60000 and a['present']>1_000_000_000_000:
+                offset=(a['present']-v['present'])/1000
+            else:
+                offset=a['arrival']-v['arrival']
+                result['recording_clock']='audio sample clock; first-stream alignment by receipt time'
+            target=directory/(args.label+'.mp4')
+            trim=max(0,((started.get('epoch_ms') or v['present'])+(report.get('first_replacement_ms') or 0)-v['present'])/1000) if report.get('first_replacement_ms') is not None else 0
+            result['view_start_seconds']=round(trim,3)
+            await encode_recording(raw_video,raw_audio,target,offset,trim)
+            result['video']=target.name
+            poster=target.with_suffix('.jpg')
+            process=await asyncio.create_subprocess_exec('ffmpeg','-hide_banner','-loglevel','error','-threads','1','-ss','1','-i',str(target),'-frames:v','1','-threads','1','-y',str(poster))
+            if await process.wait()==0:result['poster']=poster.name
+            if not args.keep_raw:
+                raw_video.unlink(missing_ok=True);raw_audio.unlink(missing_ok=True)
+            counts=report.get('counts',{})
+            result['status']=('completed' if counts.get('replacement_frames',0)>0 else 'audio_only_no_replacement') if counts.get('translated_samples',0)>0 else 'no_translated_audio'
+        except Exception as error:
+            result['error']=str(error)[:250]
+        finally:
+            for task in tasks:task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+            if session_id:
+                with suppress(Exception):await api('/api/session/'+session_id+'/stop',{})
+            await source.close()
+            if receiver:await receiver.close()
+            (private/'report.json').write_text(json.dumps(report,indent=2))
+            (directory/(args.label+'.json')).write_text(json.dumps(result,ensure_ascii=False,indent=2))
+            dashboard(directory)
+            print(json.dumps({k:result.get(k) for k in ['trial','status','error','video','received','post_activation_replacement_pct','render_median_ms']}),flush=True)
+    return result['status']=='completed'
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--provider',choices=['palabra','gemini'],required=True)
+    p.add_argument('--language',required=True)
+    p.add_argument('--label',required=True)
+    p.add_argument('--batch',default='ben2-20261219')
+    p.add_argument('--keep-raw',action='store_true',help='Retain large private raw receiver media after encoding')
+    p.add_argument('--framing',choices=['room','face'],default='room')
+    p.add_argument('--tail',type=int,choices=range(5,16),default=10)
+    args=p.parse_args()
+    raise SystemExit(0 if asyncio.run(trial(args)) else 1)
+
+
+if __name__=='__main__':main()
