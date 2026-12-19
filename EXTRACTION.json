@@ -1,0 +1,62 @@
+{
+  "source": "trulience/client-equiv-renderer",
+  "source_commit": "c53b886",
+  "runtime_modules": [
+    "a2c52",
+    "adaptive",
+    "agora_transport",
+    "analytic_jaw",
+    "blurmat",
+    "client_equiv",
+    "colour709",
+    "constants",
+    "crop_landmarks",
+    "face_reference",
+    "face_warp",
+    "gltf",
+    "gpu_colour",
+    "jawwarp",
+    "lighting",
+    "live_audio",
+    "live_guard",
+    "live_server",
+    "live_session",
+    "live_translate",
+    "mixer",
+    "online_light",
+    "online_texture",
+    "palabra_translate",
+    "passive_jaw",
+    "passive_mouth",
+    "pcm_ledger",
+    "renderer",
+    "shaders",
+    "teeth",
+    "translation",
+    "wrinkles"
+  ],
+  "reference_assets": [
+    "VBA.gltf",
+    "VBA.bin",
+    "VBA_Diffuse.png",
+    "MouthBagGradient.png",
+    "MouthDiffuse.png",
+    "Image.png",
+    "MouthNormal.png",
+    "MouthRoughness.png"
+  ],
+  "excluded": [
+    "A2C trained model files",
+    "training code and data",
+    "original git history",
+    "other avatar bundles",
+    "recordings, logs, credentials, runtime environments",
+    "offline CLI and transport experiments"
+  ],
+  "new_modules": [
+    "channel",
+    "limits"
+  ],
+  "reference_asset_count": 8,
+  "publication": "Authorized public hackathon package; trained A2C model and data excluded"
+}

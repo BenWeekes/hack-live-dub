@@ -1,0 +1,35 @@
+# 02 Architecture
+
+> Follow source media through translation, generated mouth rendering and Agora publication.
+
+## Data flow
+
+```text
+Camera or selected Agora publisher
+  -> native subscriber -> normalized video -> delayed face composite
+                       -> source audio -> Gemini / Palabra
+Translated PCM -> immutable ledger -> publisher audio
+                                  -> A2C -> mouth coefficients -> composite
+Composite + translated audio -> separate Agora output -> browser
+```
+
+## Decisions
+
+- Source and output use separate channels to avoid subscribing to generated output as input.
+- Publisher and model readers consume the same committed translated samples; hashes compare equal sample positions.
+- The model reads the ledger through render headroom + 240ms so both poses around a frame's presentation time exist when rendering starts. A new phrase begins a measured 120ms beyond that read; the first chunk plays 600ms after arrival at the default headroom.
+- A Palabra session changes between switchable targets (`SWITCH_TARGETS`, all eight listed) with `set_task` on the existing connection, only at a phrase boundary: Palabra truncates a phrase that is still in flight. Acknowledgement position and per-phrase segment binding decide which audio reaches the ledger.
+- Passive closed-mouth observations adapt the reference mouth to a live speaker without a prepared presenter asset.
+- Original preview is live and silent. Dubbed video has a fixed two-second source delay; provider translation latency varies.
+- EGL rendering, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.
+
+The live unlit mouth attenuates bright interior highlights separately from the captured skin atlas; tooth shading is a rendering concern independent of A2C coefficients.
+
+## Lifetime and readiness
+
+One controller admits one session. Its lifetime includes startup and is capped at three minutes. Warm-up, replacement active and degraded states describe visual readiness separately from output FPS. Pressure closes media and blocks new starts while leaving the HTTP controller available. Provider sending has a bounded queue independent of video ingest.
+
+## Related Deep Dives
+
+- [Runtime design and decisions](../../design.md)
+- [Channel routing and readiness](../../channels.md)

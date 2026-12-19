@@ -1,0 +1,107 @@
+# Validation and current limits
+
+These checks describe the standalone runtime and its current verification scope. They separate package and
+channel functionality from continuous mouth quality. No A2C model/data is part of the export.
+
+## Checked
+
+Shared Ubuntu host, Tesla T4, combined two-core parent cgroup including Chrome/compiler.
+Fresh Python3.12 environment installed from this project's lockfile; no renderer Python
+path or environment overlay was used. A process-local NVIDIA library workaround was
+needed on this particular host; it is not included or required on a healthy GPU system.
+The external A2C and MediaPipe files were supplied only by ignored local settings.
+
+| Check | Result and scope |
+| --- | --- |
+| Python checks |80 pass, including lifecycle/authentication and pressure handling. Initial extraction coverage includes: geometry/opacity, audio/model timing, cancellation cleanup, provider PCM/message parsing, channel tokens/UID validation, HTTP auth/single-session/mute, slow-provider video-ingest separation, string-UID path isolation and transcript-free report archives. |
+| Native checks/build |Pass against the pinned SDK and callback patch. Includes media framing/descriptor interruption, three-minute bounds, full-HD normalization, letterboxing, four rotations and malformed-plane rejection. |
+| Distribution |Wheel includes web files/config/one reference mesh and its eight declared assets. Imported and initialized from an extracted wheel outside the source checkout; rendered reference and external A2C inference loaded successfully. |
+| Camera → Palabra → Agora |Final25s wall-time sample,20.21s reported media time: original input415frames,255generated replacements,459,820translated48kHz samples; median30received output fps. Browser showed warm-up, active and degraded states; no page errors. File-backed fake camera/mic, not a physical acoustic echo test. |
+| Existing numeric UID / supplied tokens |Separate browser published1280×720/15fps as UID112233. Viewing page never requested a microphone.29.57s media sample,379source frames,210replacements,680,600translated samples, median30received output fps, zero page errors. |
+| Existing string accounts / supplied tokens |Separate publisher account `presenter`, viewer `viewer`, observer `translator`;19.4s media sample,258source frames,126replacements,358,560translated samples, median29received output fps; warm-up/active/degraded all observed, zero page errors. |
+| Provider connections | Both configured providers returned translated audio. Gemini: 17s audio from an 18s source feed. Palabra: 49.56s audio through a 65s speech feed, staying connected beyond one minute. These confirm connectivity/output, not perceptual translation quality. |
+
+Source-frame rate and generated-mouth coverage are below received output frame rate in
+these capped, co-located tests. The existing-channel trials have materially worse
+replacement coverage because an extra source tab/encode/decode shares the same two-core
+budget. They demonstrate routing and translation, not continuous30fps replacement.
+Independent French STT/perceptual phoneme alignment was not rerun for this extraction.
+Caption/audio packets and the shared PCM ledger verify the integration, not mouth realism.
+
+## Limitations
+
+Single publisher/single face, mostly frontal pose, passive closed-mouth warm-up. Tracking,
+coverage, pose and missed deadlines can reveal the original mouth. Source loss is explicitly
+degraded and can show frozen source video. Token renewal and end-to-end media encryption
+keys are not implemented. Every listed target has passed provider-only checks; camera, Agora and
+renderer runs have used French only.
+An external input app requires appropriately scoped caller-supplied tokens; testing used
+a separate channel in the configured app, not an unrelated customer's Agora project.
+
+A2C model shape/version compatibility is checked on load. Its provenance/access is supplied
+by the operator; this project does not train or distribute it. GPU context startup/cleanup
+can still hang in a faulty driver. Systemd process/resource/runtime limits bound deployment;
+that is not a driver repair. Provider input drops and output underruns remain counted.
+
+Raw private evidence is under ignored `.run/`. The checked code was externally reviewed
+using the requested `claude-fable-5-2` model; the security/routing findings and dispositions
+are in [review.md](review.md). Sanitized aggregate results: [validation.json](validation.json).
+
+The standalone service is installed separately as `live-dub.service`, with an HTTPS nginx
+prefix `/live-dub/`. Its API accepts the trusted authenticated loopback proxy; optional operator tokens support direct calls. Browser access uses the existing nginx site login. Host-specific NVIDIA compatibility libraries were copied into a private
+cache outside either repository. They are not part of the export. The combined two-core
+slice remains unchanged. No browser or source begins automatically on page load.
+
+## Current preview and repeat-call checks
+
+A short Chrome/Agora/Palabra trial on the shared Tesla T4 host measured median 30fps capture/send/output receive and 29.6fps native input intervals, without page errors. All workers shared the two-core budget. This does not establish continuous generated-mouth coverage. Sanitized evidence: [live-preview-check.json](live-preview-check.json).
+
+The current 180-second lifetime includes startup. A short Chrome test with mocked control/RTC responses exercised server expiry, browser deadline and manual Reset: three starts and three stops, with the UI ready to start again. No full-duration live run was required. Native checks and 80 Python checks passed for this code; this documentation update did not rerun media or model workloads.
+
+## Live target switching and presentation timing checks
+
+Run on a development Mac without Agora, a camera, the renderer or A2C weights. Nothing in this section establishes viewer-visible lip sync or audible handoff quality.
+
+| Check | Result and scope |
+| --- | --- |
+| Python checks | 107 pass. Added coverage: target updates built from the complete task, acknowledgement ordering, both switch directions, late audio from a previous target and from an earlier same-language segment, refused and unanswered updates with retry, command spacing, phrase lifetime, the session's drain gate and repeat selections, the HTTP route, pose availability at render start, recorded Palabra pacing with 25ms of extra lateness, flushing a phrase ending at its last chunk and on a target change, the late-pose counter, listener delay and monotonic audio timestamps. |
+| Palabra provider behaviour | One provider-only session fed synthetic English speech. `it` and `fr` were accepted as targets from `en`. An update was acknowledged `updated` in 130 to 240ms and `unchanged` for identical settings. An invalid target returned `VALIDATION_ERROR` and a burst of seven commands returned `RATE_LIMIT_EXCEEDED` after five; the task kept running both times. An update sent while a phrase was being delivered ended that phrase after 200ms with no `last_chunk`, and the next part produced no audio. Speech not yet confirmed when an update applied was rendered in the new target. Audio arrived as 20ms chunks in bursts up to 88ms behind real-time pacing. |
+| Adapter and session against Palabra | The real adapter, ledger, model read and publish clock, with synthetic speech in, a memory publisher, and the model's audio front end in place of its weights. Three sessions of six phrases each. Italian to French in silence was ready in 135 to 176ms. A return to Italian selected 0.3s after a spoken line waited 2.2 to 2.6s for that line's French dub to be delivered and leave the local queue, then applied. A refused target left Italian running and the following switch succeeded. No session had mid-phrase silence or dropped chunks, and audio timestamps advanced in 10ms steps. The third session ran with the phrase-ending flush and every phrase reached the ledger sample for sample. Between 2 and 50 of about 970 frames per session started rendering before the following mark arrived, without model inference time. The latest chunk seen was 102ms behind real-time pacing. |
+| Page | The real page script and routes with scripted media and provider, driven through a DOM stub rather than a browser: switching label, ready state, latest choice on repeat selections, refusal and retry, reset, and a fixed selector for Gemini. |
+
+Not checked: a person speaking through camera, Agora and the renderer; how the Italian to French handoff sounds; whether the mouth settles in the pause; and scheduling slack for the model read on the shared two-core host.
+
+## Target language sweep
+
+Run on a development Mac in the same provider-only arrangement as the switching checks above: the real Palabra adapter, `LiveSession`'s ledger, language pump, model read and publish clock with a memory publisher, and synthetic English lines from macOS `say` at 16kHz. The sweep used six provider sessions and 4.8 minutes of streamed audio. Five sessions started in Italian and one in Portuguese. Each target was entered and left with `set_task`, and the speaker said one or more short lines while it was active. The lines were "Please bring me the blue mug.", "My brother bought a blue bike." and "I am still here and still speaking." Python checks: 111 pass.
+
+| Target | Switches in / out, applied | Acknowledged (ms) | Lines | First audio after speech (ms) | Worst lateness (ms) | Largest gap (ms) | Margin left (ms) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fr | 3/3, 3/3 | 128–182 | 6 | 1214–1349 | 78–89 | 100–109 | 25–137 |
+| es | 3/3, 3/3 | 145–160 | 5 | 1091–1306 | 49–88 | 95–108 | 32–40 |
+| de | 3/3, 3/3 | 135–225 | 6 | 1249–1444 | 85–93 | 104–113 | 18–29 |
+| it | 14/14, 14/14 | 128–225 | 2 | 1286–1586 | 87–92 | 105–107 | 9–29 |
+| pt | 2/2, 2/2 | 127–219 | 4 | 1177–1258 | 84–87 | 104–107 | 18–40 |
+| tr | 2/2, 2/2 | 127–209 | 4 | 1234–1395 | 88–89 | 107–110 | 14–102 |
+| ja | 4/4, 4/4 | 128–206 | 7 | 1106–1298 | 83–89 | 104–110 | 24–34 |
+| zh | 2/2, 2/2 | 128–178 | 3 | 1231–1609 | 11–87 | 107–111 | 26–72 |
+
+- Every update was acknowledged `updated`, including each return to Italian. Each line produced one phrase. Each phrase ended with `last_chunk`, was tagged with the active target, arrived as 20ms chunks and put exactly 960 ledger samples per chunk in the ledger.
+- Lateness is measured against real-time pacing from a phrase's first chunk. Margin left is how far the phrase's audio stayed ahead of the model read when each chunk arrived. Each phrase was replayed offline at its recorded arrival times through `on_audio` and the model read. No phrase had a gap at its recorded pacing in replay. In each session `audio_underruns` equalled the number of phrase starts after the first, so there was no mid-phrase silence. With 25ms of extra lateness added from each phrase's latest chunk, 8 of 37 phrases gained one gap: 3 German, 2 Japanese, 1 Italian, 1 Portuguese and 1 Turkish. A rerun of German, Japanese and French gave German 24 to 29ms and Japanese 27 to 34ms of margin. The same spread appears in Italian, so it is not a property of one language. The recorded French phrase in the timing checks leaves 28ms.
+- Return trips Spanish → German → Spanish and Japanese → Chinese → Japanese, and Portuguese → Turkish → Italian → Portuguese from a Portuguese start, admitted no chunk from a phrase first seen before the current segment and dropped nothing. The drain gate meant no late audio from an earlier segment arrived, so these runs did not exercise `earlier_segment` against the provider. The adapter tests cover that path.
+- An invalid target `xx` was refused with `VALIDATION_ERROR` in 49ms. Spanish stayed active and dubbed the next line, and the following switch to Italian applied.
+
+These are one to three runs per target, two to seven phrases each. They are not error rates. They also say nothing about translation quality, voice or pronunciation, or lip sync.
+
+Not checked: the audible handoff between targets, the generated mouth in each language, and camera, Agora and session continuity through any switch.
+
+
+## Hackathon build checks
+
+The current language-switching code passes 111 Python checks. An additional opt-in EGL rendering check verifies that mouth highlight shading dims the reference mouth interior without changing the surrounding image. The paired 512×512 reference render changed 407 pixels; their mean channel value fell from 148.05 to 128.60, and every other pixel stayed identical. This is a controlled reference-mesh check, not a claim of improved phoneme prediction or personalized tooth geometry.
+
+The public package includes Yi's supplied 35.8-second recording, transcoded to 30fps for presentation. It demonstrates the existing switching build before the new teeth shading. Visual inspection sampled the French and Spanish talking sections and the language changes; audio accuracy and exact lip sync were not independently established from those frames.
+
+A new full Chrome/Agora candidate run was attempted but refused by the host's disk-headroom safeguard before media startup. It is not counted as a passing end-to-end test. Keep the 5 GiB threshold enabled and repeat a short live check once disk space is available.
+
+A real headless Chrome UI check with mocked RTC/control responses passed Palabra target selection, fixed Gemini target, input mute, Reset/restart, desktop/mobile layout and the pitch page without page errors. This checks browser behavior, not provider media. The opt-in EGL shading regression passed.

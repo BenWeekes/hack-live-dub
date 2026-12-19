@@ -1,0 +1,510 @@
+"""Opt-in frontal-face feasibility experiment: learned texture + real mesh mouth.
+
+The generated mesh, not source mouth pixels, supplies each output mouth pose.
+Only causal closed-mouth frames supply identity texture/shape. This is a new CPU
+registration path, not a reproduction of the original CUDA live-dubbing branch.
+"""
+import json
+from pathlib import Path
+import threading
+
+import cv2
+import numpy as np
+
+from .face_reference import LandmarkMap, uv_screen_table
+
+# Rigid registration excludes all source lip/jaw landmarks.
+ANCHORS = np.array([33, 133, 362, 263, 168, 6, 197, 195, 5, 4, 1, 98, 327])
+
+
+def balanced_similarity(reference, observed):
+    """Fit eyes and nose with equal total weight; reject outliers after fitting.
+
+    The dense nose subset otherwise dominates LMedS and can leave both eyes
+    displaced despite a stable face. This fit does not consume lips or jaw.
+    """
+    a,b=np.asarray(reference)[ANCHORS],np.asarray(observed)[ANCHORS]
+    weights=np.array([.125]*4+[.5/9]*9)
+    ac=(a*weights[:,None]).sum(0);bc=(b*weights[:,None]).sum(0)
+    x,y=a-ac,b-bc
+    u,_,vt=np.linalg.svd(x.T@(y*weights[:,None]))
+    rotation=vt.T@u.T
+    if np.linalg.det(rotation)<0:
+        vt[-1]*=-1;rotation=vt.T@u.T
+    scale=float((weights[:,None]*y*(x@rotation.T)).sum()/max((weights[:,None]*x*x).sum(),1e-9))
+    matrix=scale*rotation
+    return np.column_stack((matrix,bc-matrix@ac))
+
+
+def compact_capture(frame,projected):
+    """Sample identical atlas coordinates in a bounded packed remap, not a full atlas.
+
+    OpenCV limits each remap dimension to SHRT_MAX. Packing256 queries per row
+    handles even a2048² atlas without a tall N×1 map or full-atlas colour buffer.
+    """
+    projected=np.asarray(projected,np.float32)
+    if projected.ndim!=2 or projected.shape[1]!=2:
+        raise ValueError('Invalid capture coordinates')
+    count=len(projected)
+    if count>2048**2:raise ValueError('Capture exceeds bounded atlas')
+    finite=np.isfinite(projected).all(1)
+    if not finite.all():
+        projected=projected.copy();projected[~finite]=-1
+    if not count:return np.empty((0,3),frame.dtype)
+    width=min(256,count);height=(count+width-1)//width
+    points=np.full((height*width,2),-1,np.float32);points[:count]=projected
+    points=points.reshape(height,width,2)
+    return cv2.remap(frame,points[:,:,0],points[:,:,1],cv2.INTER_LINEAR).reshape(-1,3)[:count]
+
+
+class Landmarks:
+    def __init__(self, model, video=True, delegate="cpu"):
+        import mediapipe as mp
+        self.mp = mp
+        options = mp.tasks.vision.FaceLandmarkerOptions(
+            base_options=mp.tasks.BaseOptions(model_asset_path=str(model),delegate=getattr(mp.tasks.BaseOptions.Delegate,delegate.upper())),
+            running_mode=mp.tasks.vision.RunningMode.VIDEO if video else mp.tasks.vision.RunningMode.IMAGE,
+            num_faces=2, min_face_detection_confidence=.7, min_face_presence_confidence=.7,
+            min_tracking_confidence=.7)
+        self.detector = mp.tasks.vision.FaceLandmarker.create_from_options(options)
+        self.video = video
+
+    def detect(self, bgr, timestamp_ms=0):
+        image = self.mp.Image(image_format=self.mp.ImageFormat.SRGB,
+                              data=np.ascontiguousarray(bgr[:, :, ::-1]))
+        result = self.detector.detect_for_video(image, int(timestamp_ms)) if self.video else self.detector.detect(image)
+        if len(result.face_landmarks) != 1:
+            return None
+        h, w = bgr.shape[:2]
+        return np.array([[p.x*w, p.y*h] for p in result.face_landmarks[0][:468]], np.float32)
+
+    def close(self):
+        self.detector.close()
+
+
+class PassiveMouth:
+    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False):
+        if landmark_delegate not in ("cpu","gpu") or (crop_landmark_model and landmark_delegate=="gpu"):
+            raise ValueError("GPU delegate requires the original task model")
+        if deferred_calibration and not steady:
+            raise ValueError("Deferred calibration requires steady mouth mode")
+        if adaptive_mouth_mask and not (jaw_correction and steady and local_mouth_skin and direct_mouth_sampling):
+            raise ValueError("Adaptive mouth mask requires jaw correction and steady localized direct mouth")
+        self.adaptive_mouth_mask=adaptive_mouth_mask
+        self.deferred_calibration = deferred_calibration
+        self.steady = steady
+        self.local_mouth_skin = local_mouth_skin
+        self.crop_landmark_model = crop_landmark_model
+        self.direct_mouth_sampling = direct_mouth_sampling
+        self.analytic_jaw = analytic_jaw
+        self.landmark_delegate = landmark_delegate
+        self.last_good = None
+        self.reset_counts = {}
+        self.jaw_correction = jaw_correction
+        self.owner = threading.get_ident()
+        self.renderer = self.detector = self.capture_detector = None
+        try:
+            self._initialize(model, bundle)
+        except BaseException:
+            self.close()
+            raise
+
+    def _initialize(self, model, bundle):
+        from .renderer import Renderer
+        from .lighting import apply_lighting_defaults
+        from .wrinkles import apply_wm_defaults
+        cv2.setNumThreads(1)
+        cfg = json.loads((Path(__file__).resolve().parent/'render_config.json').read_text())
+        apply_lighting_defaults(cfg)
+        apply_wm_defaults(cfg)
+        cfg['render'].update(width=512, height=512, supersample=1, rvec=[float(np.pi), 0, 0],
+                             tvec=[0, -.15, 12.3257], background=0)
+        cfg['render'].pop('frameRef', None)
+        # BGR linear-light gain: reduce stark reference teeth and warm them slightly.
+        # Applies only to bright mouth-interior texels; identity skin stays untouched.
+        cfg['render']['mouthHighlightGain'] = [0.64, 0.69, 0.74]
+        self.cfg = cfg
+        self.renderer = Renderer.__new__(Renderer)
+        self.renderer.__init__(cfg, bundle, cfg['resultOrder'], light=False)
+        self.renderer.submit(np.zeros(len(cfg['resultOrder']), np.float32))
+        neutral, _, _ = self.renderer.collect()
+        if self.crop_landmark_model:
+            from .crop_landmarks import CropLandmarks
+            make_detector=lambda video=True:CropLandmarks(model,self.crop_landmark_model,video=video)
+        else:
+            make_detector=lambda video=True:Landmarks(model,video=video,delegate=self.landmark_delegate)
+        with_reference = make_detector(video=False)
+        try:
+            self.reference = with_reference.detect(neutral)
+        finally:
+            with_reference.close()
+        if self.reference is None:
+            raise ValueError('No usable neutral reference face on this mesh')
+        self.detector = make_detector()
+        self.capture_detector = Landmarks(model,video=False) if self.crop_landmark_model else None
+        original = self.renderer.face_prims[0]['T']
+        if any(not np.array_equal(p['T'], original) for p in self.renderer.face_prims):
+            raise ValueError('This reference experiment requires a shared skin/lip atlas')
+        self.atlas_size = original.shape[0]
+        if original.shape[:2] != (self.atlas_size, self.atlas_size) or self.atlas_size > 2048:
+            raise ValueError('Reference texture must be square and at most 2048 pixels')
+        self.ys, self.xs, screen = uv_screen_table(self.renderer, self.atlas_size)
+        # Capture only the region the mouth patch can expose, keeping all other
+        # original texels at native resolution. Hidden texels were removed above.
+        centre = (self.reference[0]+self.reference[17])/2
+        width = np.linalg.norm(self.reference[61]-self.reference[291])
+        keep = (abs(screen-centre) < width*1.4).all(1)
+        self.ys, self.xs, screen = self.ys[keep], self.xs[keep], screen[keep]
+        if len(screen) < 100:
+            raise ValueError('Insufficient visible reference mouth texels')
+        self.atlas_map = LandmarkMap(self.reference, screen)
+        from .face_warp import ReferenceDomain
+        self.reference_domain = ReferenceDomain(self.reference)
+        self.texture = original.astype(np.float32)
+        self.original_texture = self.texture.copy()
+        self.count = np.zeros((self.atlas_size, self.atlas_size), np.int32)
+        self.jaw_identity_delta = None
+        self.jaw_identity_time = None
+        self.shape = None
+        self.samples = 0
+        self.observations = 0
+        self.last_time = None
+        self.last_landmarks = None
+        self.lost_frames = 0
+        self.patch = None
+        self.thumb = None
+        self.shapes = []
+        self.lost_since = None
+        self.ever_ready = False
+        self.mouth_points = []
+        rotation = cv2.Rodrigues(self.renderer.rvec)[0]
+        projected_all = []
+        visible_all = []
+        depth = np.frombuffer(self.renderer.fbo.read(attachment=-1, components=1, dtype='f4'), np.float32).reshape(512,512)[::-1]
+        depth = 200/(200-depth*199)
+        for p in self.renderer.face_prims:
+            cam = p['V'] @ rotation.T+self.renderer.tvec
+            projected = cam[:, :2]/cam[:, 2:]*self.renderer.focal+[256, 256]
+            projected_all.append(projected)
+            q = np.rint(projected).astype(int)
+            visible = (q >= 0).all(1) & (q < 512).all(1)
+            q = q.clip(0,511)
+            visible &= abs(cam[:, 2]-depth[q[:,1],q[:,0]]) < .03
+            if p['N'] is not None:
+                visible &= ((p['N'] @ rotation.T)*-cam).sum(1) > 0
+            visible_all.append(visible)
+        # Check actual lip-contour vertices, rather than a rectangular region of
+        # surrounding cheek skin which deliberately extends into the feather.
+        lip_ids = [61,40,37,0,267,270,291,321,314,17,84,91,78,82,13,312,308,317,14,87]
+        projected_all = np.concatenate(projected_all)
+        distances = ((self.reference[lip_ids, None]-projected_all[None])**2).sum(2)
+        distances[:, ~np.concatenate(visible_all)] = np.inf
+        if np.sqrt(distances.min(1)).max() > 8:
+            raise ValueError('Reference lip-contour projection does not match its render')
+        nearest = np.unique(distances.argmin(1))
+        self.chin_points = []
+        if self.jaw_correction:
+            distance = ((projected_all-self.reference[152])**2).sum(1)
+            distance[~np.concatenate(visible_all)] = np.inf
+            chin_ids = np.argsort(distance)[:3]
+            if np.sqrt(distance[chin_ids]).max() > 8:
+                raise ValueError('Reference chin binding does not match its render')
+            self.neutral_chin = projected_all[chin_ids].mean(0)
+            offset = 0
+            for p in self.renderer.face_prims:
+                ids = chin_ids[(chin_ids >= offset) & (chin_ids < offset+len(p['V']))]-offset
+                if len(ids):
+                    self.chin_points.append((p, ids))
+                offset += len(p['V'])
+        if self.jaw_correction:
+            neutral_chin = []
+            for p, ids in self.chin_points:
+                vertices = p['V'][ids]+np.einsum('i,ijk->jk',self.renderer.offset_cols[p['cols']],p['M'][:,ids])
+                camera = vertices @ rotation.T+self.renderer.tvec
+                neutral_chin.append(camera[:,:2]/camera[:,2:]*self.renderer.focal+[256,256])
+            self.neutral_chin = np.concatenate(neutral_chin).mean(0)
+        offset = 0
+        for p in self.renderer.face_prims:
+            ids = nearest[(nearest >= offset) & (nearest < offset+len(p['V']))]-offset
+            if len(ids):
+                self.mouth_points.append((p, ids))
+            offset += len(p['V'])
+
+    def _owner(self):
+        if self.owner != threading.get_ident():
+            raise RuntimeError('Passive mouth/GL used outside its owner thread')
+
+    def reset(self, reason='manual'):
+        if hasattr(self,'reset_counts') and (self.samples or self.patch is not None or self.last_good is not None):
+            self.reset_counts[reason]=self.reset_counts.get(reason,0)+1
+        if getattr(self,'crop_landmark_model',None) and self.detector is not None:
+            self.detector.reset()
+        self.last_good = None
+        self.jaw_identity_delta = None
+        self.jaw_identity_time = None
+        self.shape = None
+        self.samples = 0
+        self.count.fill(0)
+        self.texture[:] = self.original_texture
+        self.patch = None
+        self.shapes = []
+
+    def render(self, frame, values, source_ms, output_ms=None):
+        clock = source_ms if output_ms is None else output_ms
+        output, status = self._render(frame, values, source_ms)
+        if getattr(self,"deferred_calibration",False):
+            status=dict(status,reset_counts=dict(getattr(self,"reset_counts",{})))
+        if not self.steady:
+            return output, status
+        if status.get('mouth_replaced'):
+            if self.last_good is None or self.last_good[1] != source_ms:
+                self.last_good = (clock, source_ms, frame.copy(), self.last_landmarks.copy())
+            return output, dict(status, observation_held=False)
+        # A short uncertain observation must not switch to the English mouth.
+        # Hold the last validated source frame, but render TODAY's French pose.
+        observation_failure = status.get('reason') in {'single_face_required','registration_failed','frontal_registration_required'}
+        if observation_failure and self.last_good is not None and 0 <= clock-self.last_good[0] <= 200:
+            _, stamp, image, landmarks = self.last_good
+            previous = (self.last_time, self.last_landmarks, self.thumb,
+                        self.lost_frames, self.lost_since, self.jaw_identity_delta, self.jaw_identity_time)
+            try:
+                self.last_time, self.last_landmarks = source_ms, landmarks
+                held, held_status = self._render(image, values, source_ms)
+            finally:
+                (self.last_time, self.last_landmarks, self.thumb,
+                 self.lost_frames, self.lost_since, self.jaw_identity_delta, self.jaw_identity_time) = previous
+            if held_status.get('mouth_replaced'):
+                if getattr(self,'deferred_calibration',False):
+                    held_status=dict(held_status,reset_counts=dict(getattr(self,'reset_counts',{})))
+                return held, dict(held_status, observation_held=True,
+                    held_source_ms=stamp, observation_failure=status.get('reason'))
+        return output, dict(status, observation_held=False)
+
+    def _render(self, frame, values, source_ms):
+        self._owner()
+        if self.last_time != source_ms:
+            if self.last_time is not None and source_ms < self.last_time:
+                raise ValueError('Source timestamps must be monotonic')
+            thumb = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36)).astype('f4')
+            if self.thumb is not None and abs(thumb-self.thumb).mean() > 22:
+                self.reset('scene_cut')
+            self.thumb = thumb
+            self.last_landmarks = self.detector.detect(frame, source_ms)
+            self.last_time = source_ms
+            fresh = True
+        else:
+            fresh = False
+        landmarks = self.last_landmarks
+        if landmarks is None:
+            if fresh:
+                self.lost_frames += 1
+                if self.lost_since is None:
+                    self.lost_since = source_ms
+                if source_ms-self.lost_since > 500:
+                    self.reset('tracking_timeout')
+            return frame.copy(), {'state':'degraded' if self.ever_ready else 'warming',
+                                  'reason':'single_face_required', 'samples':self.samples}
+        self.lost_frames = 0
+        self.lost_since = None
+        anchors = self.shape if self.samples >= 3 else self.reference
+        if self.jaw_correction:
+            transform = balanced_similarity(anchors, landmarks)
+        else:
+            transform, _ = cv2.estimateAffinePartial2D(
+                anchors[ANCHORS], landmarks[ANCHORS], method=cv2.LMEDS)
+        if transform is None or not np.isfinite(transform).all():
+            return frame.copy(), {'state':'degraded', 'reason':'registration_failed'}
+        aligned = cv2.transform(landmarks[None], cv2.invertAffineTransform(transform))[0]
+        residual = np.linalg.norm(aligned[ANCHORS]-anchors[ANCHORS], axis=1)
+        mouth_width = np.linalg.norm(landmarks[61]-landmarks[291])
+        gap = np.linalg.norm(landmarks[13]-landmarks[14])/max(mouth_width, 1)
+        # Frontal-only gate; explicitly fails rather than using source lip motion.
+        eye_axis = landmarks[263]-landmarks[33]
+        nose_fraction = np.dot(landmarks[1]-landmarks[33], eye_axis)/max(np.dot(eye_axis, eye_axis), 1)
+        if mouth_width < 30 or not .3 < nose_fraction < .7 or np.percentile(residual, 90) > (8 if self.samples >= 3 else 12):
+            return frame.copy(), {'state':'degraded', 'reason':'frontal_registration_required', 'samples':self.samples,
+                                  'mouth_width':float(mouth_width), 'nose_fraction':float(nose_fraction),
+                                  'registration_p90':float(np.percentile(residual,90))}
+        if fresh:
+            self.observations += 1
+        capture_gap = gap
+        if fresh and self.capture_detector is not None and self.samples < 8:
+            # Keep the established closure test during passive calibration.
+            # The smaller model estimates a different inner-lip gap; raising its
+            # threshold would risk learning open-mouth skin/teeth as neutral.
+            precise = self.capture_detector.detect(frame,source_ms)
+            capture_gap = float('inf')
+            if precise is not None:
+                agreement=np.linalg.norm(precise[ANCHORS].mean(0)-landmarks[ANCHORS].mean(0))
+                if agreement < mouth_width*.3:
+                    capture_gap=float(np.linalg.norm(precise[13]-precise[14])/max(np.linalg.norm(precise[61]-precise[291]),1))
+        if fresh and capture_gap < .075 and self.samples < 8:
+            projected = self.atlas_map.apply(landmarks)
+            h, w = frame.shape[:2]
+            valid = self.atlas_map.valid & (projected[:, 0] >= 0) & (projected[:, 0] < w-1) & (projected[:, 1] >= 0) & (projected[:, 1] < h-1)
+            # OpenCV's remap dimensions must each be below SHRT_MAX. Keep the
+            # atlas two-dimensional instead of making a >32K-row point list.
+            if getattr(self,'deferred_calibration',False):
+                sampled = compact_capture(frame,projected)
+            else:
+                mapx = np.full(self.count.shape, -1, np.float32)
+                mapy = np.full(self.count.shape, -1, np.float32)
+                mapx[self.ys, self.xs] = projected[:, 0]
+                mapy[self.ys, self.xs] = projected[:, 1]
+                atlas = cv2.remap(frame, mapx, mapy, cv2.INTER_LINEAR)
+                sampled = atlas[self.ys, self.xs]
+            y, x = self.ys[valid], self.xs[valid]
+            rate = 1/np.minimum(self.count[y, x]+1, 8)
+            self.texture[y, x] += (sampled[valid]-self.texture[y, x])*rate[:, None]
+            self.count[y, x] += 1
+            # Only natural closed-mouth observations determine neutral identity shape.
+            self.shapes.append(aligned.copy())
+            self.shape = np.median(self.shapes, axis=0)
+            self.samples += 1
+            publish_calibration = not getattr(self,"deferred_calibration",False) or self.samples==8
+            if self.samples >= 3 and self.samples <= 8 and publish_calibration:
+                from .face_warp import IdentityPatch
+                self.patch = IdentityPatch(self.reference, self.shape, self.reference_domain, compact=self.jaw_correction, localized=self.local_mouth_skin,direct=self.direct_mouth_sampling,adaptive_mask=self.adaptive_mouth_mask)
+            if publish_calibration:
+                texture = np.uint8(np.clip(self.texture, 0, 255))
+                for primitive in self.renderer.face_prims:
+                    primitive['tex'].write(np.ascontiguousarray(texture[::-1]).tobytes())
+        if self.samples < (8 if self.steady else 3):
+            return frame.copy(), {'state':'warming', 'reason':'need_closed_mouth_observations', 'samples':self.samples, 'gap':float(gap)}
+        # The target shape contains NO current source mouth landmarks.
+        self.renderer.submit(np.asarray(values, np.float32))
+        generated, _, _ = self.renderer.collect()
+        if len(self.renderer.gpu_ns) > 64:
+            del self.renderer.gpu_ns[:-64]
+        # Rasterize the learned neutral shape back into current image coordinates.
+        # Invert the piecewise map using triangles, not the source's moving lip shape.
+        jaw_diagnostics = {}
+        base = frame
+        source_mask = None
+        if self.jaw_correction:
+            from .passive_jaw import correct_jaw
+            rotation = cv2.Rodrigues(self.renderer.rvec)[0]
+            animated = []
+            for primitive, region in self.chin_points:
+                weights = (np.asarray(values)+self.renderer.offset_cols)[primitive['cols']]
+                vertices = primitive['V'][region]+np.einsum('i,ijk->jk', weights, primitive['M'][:,region])
+                camera = vertices @ rotation.T+self.renderer.tvec
+                animated.append(camera[:, :2]/camera[:, 2:]*self.renderer.focal+[256,256])
+            animated = np.concatenate(animated).mean(0)
+            # Scale reference rig displacement to the captured neutral identity.
+            scale = np.ptp(self.shape,axis=0)/np.maximum(np.ptp(self.reference,axis=0),1)
+            target_chin = self.shape[152]+(animated-self.neutral_chin)*scale
+            target_chin = cv2.transform(target_chin[None,None].astype('f4'),transform)[0,0]
+            # Preserve the observed cheek contour/head pose. Only the central
+            # jaw's opening displacement is corrected; a 2D identity fit must
+            # not pull the ears/cheeks toward a frontal reference silhouette.
+            vertical = transform[:,1]/max(np.linalg.norm(transform[:,1]),1e-6)
+            neutral_chin = cv2.transform(self.shape[152][None,None].astype('f4'),transform)[0,0]
+            identity_delta = float(np.dot(neutral_chin-landmarks[152],vertical))
+            identity_delta = np.sign(identity_delta)*max(abs(identity_delta)-.5,0)
+            if self.jaw_identity_delta is None:
+                self.jaw_identity_delta = identity_delta
+            elif self.jaw_identity_time != source_ms:
+                dt = max(0,source_ms-self.jaw_identity_time)
+                self.jaw_identity_delta += (identity_delta-self.jaw_identity_delta)*(1-np.exp(-dt/80))
+            self.jaw_identity_time = source_ms
+            # Smooth only observed identity/pose residual. French rig motion keeps
+            # its audio timing, including when the source frame is held.
+            chin_delta = self.jaw_identity_delta+float(np.dot(target_chin-neutral_chin,vertical))
+            horizontal = (landmarks-landmarks[152]) @ (transform[:,0]/max(np.linalg.norm(transform[:,0]),1e-6))
+            lateral = np.clip(1-(horizontal/max(mouth_width,1))**2,0,1)
+            height = (landmarks-landmarks[2]) @ vertical
+            lower = np.clip(height/max(float(height[152]),1),0,1)
+            target = landmarks+lower[:,None]*lateral[:,None]*chin_delta*vertical
+            if self.analytic_jaw:
+                from .analytic_jaw import correct_jaw as analytic_warp
+                base,jaw_diagnostics,source_mask=analytic_warp(frame,landmarks,vertical,mouth_width,chin_delta)
+            else:
+                base,jaw_diagnostics,source_mask = correct_jaw(frame,landmarks,target)
+            if not jaw_diagnostics['jaw_corrected']:
+                return frame.copy(),dict(state='degraded',reason='jaw_correction_refused',samples=self.samples,**jaw_diagnostics)
+        projected = []
+        rotation = cv2.Rodrigues(self.renderer.rvec)[0]
+        for primitive, region in self.mouth_points:
+            weights = (np.asarray(values)+self.renderer.offset_cols)[primitive['cols']]
+            vertices = primitive['V'][region]+np.einsum('i,ijk->jk', weights, primitive['M'][:, region])
+            camera = vertices @ rotation.T+self.renderer.tvec
+            projected.append(camera[:, :2]/camera[:, 2:]*self.renderer.focal+[256, 256])
+        generated_points = self.patch.frame_points(np.concatenate(projected),transform) if self.local_mouth_skin else None
+        output, diagnostics = self.patch.composite(base, generated, transform, landmarks, source_mask=source_mask, generated_points=generated_points)
+        diagnostics.update(jaw_diagnostics)
+        if not diagnostics['mouth_replaced']:
+            output = frame.copy()
+        coverage = self.patch.generated_coverage(np.concatenate(projected))
+        diagnostics['generated_mouth_coverage'] = coverage
+        if coverage < .98:
+            output = frame.copy()
+            diagnostics.update(mouth_replaced=False, reason='generated_mouth_exceeds_opaque_region')
+        state = 'engineering_preview' if diagnostics['mouth_replaced'] else 'degraded'
+        self.ever_ready |= diagnostics['mouth_replaced']
+        return output, dict(state=state, samples=self.samples, gap=float(gap),
+                            registration_error=float(np.median(residual)), **diagnostics)
+
+    def close(self):
+        self._owner()
+        try:
+            if self.detector is not None:
+                self.detector.close()
+        finally:
+            self.detector = None
+            try:
+                if self.capture_detector is not None:
+                    self.capture_detector.close()
+            finally:
+                self.capture_detector = None
+                if self.renderer is not None and getattr(self.renderer, 'ctx', None) is not None:
+                    self.renderer.ctx.release()
+                    self.renderer = None
+
+
+class PassiveCompositor:
+    """Same owner-thread interface as CalibratedCompositor, engineering use only."""
+
+    def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False):
+        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask)
+        try:
+            self.width, self.height, self.fps = width, height, fps
+            self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)
+        except BaseException:
+            self.worker.close()
+            raise
+
+    def push_marks(self, marks):
+        self.worker._owner()
+        for mark in marks:
+            self.mixer.push(mark['t_ms'], self.process.step(mark['weights']))
+        newest = self.mixer.newest_ms()
+        if newest is not None:
+            self.mixer.discard_before(newest-2000)
+
+    def render(self, bgr, source_frame_id, output_ms, source_time_ms=None):
+        self.worker._owner()
+        if bgr.shape != (self.height, self.width, 3):
+            raise ValueError('Resolution change requires passive compositor reset')
+        self.mixer.discard_before(output_ms-1000)
+        values = self.mixer.tick(output_ms)
+        # This clock is only the monotonic tracking observation clock. Audio poses
+        # use output_ms, not this source observation ID.
+        image, status = self.worker.render(bgr, values, round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms), output_ms=output_ms)
+        rendered_id = (round(status['held_source_ms']*self.fps/1000) if source_time_ms is None else None) if status.get('observation_held') else source_frame_id
+        return image, dict(status, face_detected=self.worker.last_landmarks is not None, rendered_source_frame_id=rendered_id,
+                           animation_time_ms=output_ms, newest_mark_ms=self.mixer.newest_ms())
+
+    def close(self):
+        self.worker.close()
+
+
+def animation_pipeline(cfg, fps, steady=False):
+    """Opt-in interpolation without the extra One-Euro articulation lag.
+
+    Mark times stay in French PCM coordinates. Future marks are buffered for
+    interpolation; no arbitrary audio/video offset is applied.
+    """
+    from .mixer import ProcessStage, Mixer
+    config = dict(cfg, interpolateMarks=True, oneEuro={}) if steady else cfg
+    return ProcessStage(config), Mixer(config, fps, 40)

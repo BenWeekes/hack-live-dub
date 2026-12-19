@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-14",
+  "scope": "Standalone extraction and channel integration; experimental mouth replacement",
+  "cpu_cores_combined": 2,
+  "gpu": "Tesla T4",
+  "python_tests_passed": 70,
+  "go_tests": "passed",
+  "wheel_outside_source": {
+    "package_outside_source": true,
+    "web_assets": true,
+    "reference_mesh": true,
+    "external_a2c": true,
+    "marks": 22
+  },
+  "gemini_live": "Existing credentials rejected as invalid; valid key required",
+  "palabra": {
+    "camera": {
+      "media_elapsed_s": 20.21,
+      "source_frames": 415,
+      "replacement_frames": 255,
+      "translated_samples": 459820,
+      "median_received_fps": 30,
+      "phases": [
+        "active",
+        "degraded",
+        "warming"
+      ],
+      "page_errors": []
+    },
+    "numeric": {
+      "media_elapsed_s": 29.57,
+      "source_frames": 379,
+      "replacement_frames": 210,
+      "translated_samples": 680600,
+      "median_received_fps": 30,
+      "phases": [
+        "active",
+        "degraded",
+        "warming"
+      ],
+      "page_errors": []
+    },
+    "string": {
+      "media_elapsed_s": 19.4,
+      "source_frames": 258,
+      "replacement_frames": 126,
+      "translated_samples": 358560,
+      "median_received_fps": 29.0,
+      "phases": [
+        "active",
+        "degraded",
+        "warming"
+      ],
+      "page_errors": []
+    }
+  }
+}

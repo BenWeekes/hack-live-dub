@@ -1,0 +1,32 @@
+# 07 Gotchas
+
+> Avoid confusing a working transport with continuous convincing mouth replacement.
+
+## Visual quality and timing
+
+- Received 30fps can include original-mouth fallback. Check replacement share, source-return runs and degraded state.
+- Warm-up needs admitted natural closed-mouth samples. Large poses, occlusions, scene changes and inadequate texture can prevent replacement.
+- The two-second delay applies to dubbed source video. Translation availability varies by provider; independent French STT and perceptual phoneme alignment remain separate checks.
+- The original preview is deliberately silent and live. Do not add its source audio to translated playback.
+
+## Audio and controls
+
+- Headphone use avoids physical speaker-to-microphone feedback. Requested browser AEC is not proof of echo-free acoustics.
+- Input mute may leave already accepted speech to finish. Playback mute changes only local listening, not generated output publication.
+- Provider backpressure can drop old unsent source audio; inspect drop/underrun counters.
+- Provider and source choices are fixed until the session ends, and so is the language in a Gemini session. A Palabra session can switch only among `SWITCH_TARGETS`; add a target there only after it passes the provider sweep in validation. Tokens must cover that session; renewal is not implemented.
+- Never send a Palabra target update while a phrase is in flight: the provider cuts that phrase off and can drop the next part. A switch selected mid-phrase stays pending until the dub has played out.
+- Palabra audio arrives in bursts up to about 90ms behind real time in every switchable target. Shrinking the 120ms continuation margin puts silence inside the first word of a phrase; some phrases already leave as little as 10ms of it spare. `audio_underruns` also counts ordinary phrase starts.
+
+## Runtime
+
+- The service handles one face/publisher at a time. Existing encrypted Agora streams needing extra media keys are unsupported.
+- A faulty EGL/driver can hang context work. Use process limits; do not repair shared GPU drivers as part of a demo change.
+- Resource admission can refuse starts while the page remains healthy. Preserve this behavior rather than disabling safeguards to remove a 503.
+- All heavy tests share the same two-core parent budget with the app.
+
+## Related Deep Dives
+
+- [Validation and quality limits](../../validation.md)
+- [Readiness and counters](../../channels.md)
+- [Operations](../../operations.md)

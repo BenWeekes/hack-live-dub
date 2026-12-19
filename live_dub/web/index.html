@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Live Dub</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<body><main><header class="hack-header"><div><p class="eyebrow">RTE · Human presence × generated speech</p><h1>Live Dub</h1></div><a class="hack-brand" href="https://hackday.agoralab.co/" target="_blank" rel="noopener"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="bm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cbfb0b"/><stop offset="1" stop-color="#3b5bff"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="9" fill="none" stroke="url(#bm)" stroke-width="2"/><path d="M8 16h2.5M12.5 11v10M16.5 8v16M20.5 12v8M24 16h0" stroke="url(#bm)" stroke-width="2.4" stroke-linecap="round"/></svg><span>Hack Day <strong>2026</strong><small>13LiveDub</small></span></a></header><p>Translate a live Agora publisher and animate its mouth from the translated audio. The original stays silent on the left; the dubbed stream plays on the right.</p>
+<div class="controls">
+<label>Source <select id="source"><option value="camera">Publish my camera and microphone</option><option value="channel">Existing Agora publisher</option></select></label>
+<label>Translation <select id="provider"><option value="palabra" selected>Palabra</option><option value="gemini">Google Gemini Live Translate</option></select></label>
+<label>Target language <select id="language"><option value="fr">French</option><option value="es">Spanish</option><option value="de">German</option><option value="it">Italian</option><option value="pt">Portuguese</option><option value="tr">Turkish</option><option value="ja">Japanese</option><option value="zh">Chinese</option></select></label>
+</div>
+<p id="language-state" role="status"></p>
+<details id="channel-details"><summary>Agora input settings</summary><fieldset id="connection"><legend>Agora input channel</legend><div class="controls">
+<label>App ID <input id="app-id" placeholder="Blank uses the server's configured app" autocomplete="off"></label>
+<label>Channel <input id="channel" placeholder="Blank creates a channel for camera publishing" autocomplete="off"></label>
+<label>UID type <select id="uid-type"><option value="number">Numeric</option><option value="string">String account</option></select></label>
+<label>Source publisher UID <input id="source-uid" value="1001" autocomplete="off"></label>
+</div><details><summary>Tokens and participant IDs</summary><p>The configured app can generate tokens server-side. For another app, provide tokens for both participants below. Never paste an app certificate here.</p>
+<div class="controls"><label>Browser UID <input id="browser-uid" placeholder="Camera: source UID; existing channel: 1004"></label><label>Backend observer UID <input id="observer-uid" value="1003"></label></div>
+<label>Browser join token <input id="browser-token" type="password" autocomplete="off" spellcheck="false"></label>
+<label>Backend observer token <input id="observer-token" type="password" autocomplete="off" spellcheck="false"></label>
+</details></fieldset></details>
+<p id="login-state"></p><div class="controls"><button id="start">Start dubbing</button><button id="stop" disabled>Stop</button><button id="reset">Reset</button><button id="mute-input" aria-pressed="false">Mute microphone</button><button id="mute-output" disabled aria-pressed="false">Mute translated audio</button><button id="unmute" disabled>Enable audio</button></div>
+<p>Choose the provider and language before starting. With Palabra, the target language can be changed during a session: the change waits for the current dubbed phrase to finish playing. Each session runs for up to three minutes including startup. Camera echo cancellation is requested; headphones help avoid acoustic feedback.</p>
+<p id="status" role="status" data-phase="idle">Ready.</p>
+<div class="comparison"><article><h2>Original · live · silent</h2><canvas id="original" width="640" height="360"></canvas></article><article><h2>Dubbed · delayed 2s · translated audio</h2><div id="generated"></div></article></div>
+<p id="capture-state"></p><p id="remaining"></p><p id="continuity"></p><p id="metrics"></p>
+<div class="captions"><div><b>Source speech</b><p id="source-caption"></p></div><div><b>Translated speech</b><p id="translation-caption"></p></div></div>
+<p class="credit">Powered by <strong>Agora RTC</strong> · Translation by Palabra or Google Gemini · Mouth animation by <strong>Trulience A2C</strong></p><p class="model-note">Prototype using an earlier Trulience A2C model. Newer licensed models can be integrated for customer deployments; quality depends on the complete pipeline.</p><p><a href="pitch.html" target="_blank" rel="noopener">Meet Live Dub · Hackathon pitch</a></p><p id="output-info"></p><p>During warm-up, face loss, unsupported pose or a missed render, the source mouth may remain visible. Active means a generated frame was submitted; it does not guarantee uninterrupted replacement. This is experimental modified video.</p>
+<video id="capture" muted playsinline hidden></video><canvas id="publish" width="640" height="360" hidden></canvas>
+</main><script src="https://download.agora.io/sdk/release/AgoraRTC_N-4.24.0.js"></script><script src="app.js"></script></body></html>

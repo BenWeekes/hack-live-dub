@@ -1,0 +1,94 @@
+# Agora channel routing and controls
+
+Input and output are separate RTC connections. The input observer subscribes only to
+the selected publisher; translated output goes into a new randomly named channel so
+it cannot be selected as its own input.
+
+## Publishing from the page
+
+Choose **Publish my camera and microphone**. A blank input channel creates a new one in
+the server's configured Agora app. The default publisher UID is1001; the browser uses
+that same UID. Backend observer UID defaults to1003 and must be different. The page
+normalizes camera video to640×360/30fps before publication. Its local preview is muted.
+Echo cancellation/noise suppression are requested for the microphone; actual AEC is
+shown when available. Use headphones if speaker output is picked up by the microphone.
+
+## Existing publishers
+
+Choose **Existing Agora publisher**, enter its app ID/channel/source UID, and select the
+appropriate numeric or string-account UID type. Numeric UIDs are1–4294967295; string
+accounts are nonempty UTF-8 strings up to128bytes. Browser viewer UID defaults to1004,
+backend observer to1003. Both must differ from the publisher and one another. Change
+these if another participant already uses them. One publisher/face is selected per session.
+
+If the input app is the server's configured app, the server can generate the required
+join tokens using its configured certificate. Viewers/observers receive subscriber-only tokens;
+the camera publisher receives publishing privileges. Otherwise provide two valid tokens: one
+for the browser viewer UID and one for the backend observer UID, each bound to the
+input app/channel and selected UID type. Never enter an app certificate into the page.
+For a certificate-disabled project, tokens can be blank. External token expiry must
+cover the session; token renewal is not implemented. The target channel must be one you
+are authorized to access.
+
+Existing-channel mode never calls getUserMedia and never plays the source audio. The
+browser subscribes to the selected publisher's video for the silent left view; the native
+observer separately subscribes to that publisher's audio/video for translation. Received
+even-sized I420 video up to4096×4096 is normalized to640×360, preserving aspect with black
+borders and applying0/90/180/270-degree rotation. Excess callback rate is capped near30fps
+before normalization. The output does not preserve the original stream resolution.
+Native subscription supports numeric UIDs and Agora string accounts. Encrypted source
+channels requiring additional media-encryption keys are not currently supported.
+
+## Translated output
+
+The left preview is live and silent, with no added app delay. The dubbed video on the
+right uses a fixed2s source delay; translation-audio latency still depends on the provider.
+
+The server publishes the generated stream as UID1002 into `live-dub-output-<random id>`
+in its configured app. The output viewer joins as1004 with its own token. These numbers
+are independent of input UIDs because the channels are distinct. The page displays the
+output app/channel/publisher UID; other authorized clients can subscribe using their own
+token. Final translated PCM16 feeds the mouth model and SDK publisher from the same
+immutable sample ledger. Opus/H.264 change received bytes; hashes verify SDK input only.
+
+## Status and mute
+
+Warm-up collects eight admitted natural closed-mouth observations, with sample count
+shown. **Generated mouth active** means a replacement frame was submitted. **Degraded**
+means the source mouth may be visible: pose, texture coverage, missing video or a render
+deadline can prevent replacement. The last90-frame replacement share and source-return
+run/longest counters distinguish this from received FPS. Losing identity or a scene cut
+clears calibration. The existing brief hold uses the current translated pose; it never
+replays an old generated pose under new audio. Large poses/occlusions remain unsupported.
+
+**Mute microphone** disables camera audio capture/publication and gates translator input.
+In existing-channel mode **Mute translation input** gates only the server input; it does
+not mute the remote publisher for other users. Palabra receives paced synthetic silence
+while muted so the provider does not close an idle stream. Already accepted translation
+may finish. **Mute translated audio** changes local playback only; mouth generation and
+RTC output continue. Camera mode does not perform physical-room echo validation.
+
+Provider and channel settings are fixed during a session: Stop or Reset, change,
+then Start. The target language is fixed as well, except as described under
+[Switching the target language](#switching-the-target-language). Sessions end within three minutes including startup. Start again creates a
+fresh session without a page reload; Reset also clears the previews/captions/counters.
+
+## Switching the target language
+
+A Palabra session started in a switchable target keeps the language selector live; the
+source language is English. The options it leaves enabled come from the session's
+`language_switch.switchable` list, which today holds all eight listed targets. Select another
+language during a pause. The selector shows it as "switching…" while the current dubbed
+phrase finishes playing and Palabra applies the change, then shows the plain language name
+with "ready" beside it. Speak the next line once it shows ready: speech Palabra has not yet
+confirmed when the change is applied is dubbed in the new language. The camera, Agora session and calibrated mouth keep running.
+
+Selecting the same language again does nothing, and selecting the active language cancels a
+switch that is still waiting. If Palabra refuses or does not confirm the change, the selector
+returns to the active language with the reason; select the language again to retry. French is
+the page default; choose another language before Start to begin in it. Gemini sessions, and
+any listed target that is not switchable, keep the selector fixed until Stop or Reset.
+
+Provider sending runs separately from video ingest, with a32-packet input queue and a2s
+send timeout. On backlog, the oldest unsent source packet is dropped and counted in
+`input_audio_drops`; this can interrupt translation and is not lossless source capture.

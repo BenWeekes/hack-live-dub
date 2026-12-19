@@ -1,0 +1,44 @@
+{
+  "entry": "13LiveDub",
+  "project_name": "Live Dub",
+  "track": "RTE+",
+  "tagline": "One live face. Many languages. Human presence, translated speech.",
+  "submitters": [
+    {
+      "name": "Ben Weekes",
+      "handle": "benweekes73"
+    },
+    {
+      "name": "Yi Zu",
+      "email": "yi.zu@agora.io"
+    }
+  ],
+  "repository": "https://github.com/BenWeekes/hack-live-dub",
+  "pitch_file": "live_dub/web/pitch.html",
+  "demo_file": "submission/yi-demo.mp4",
+  "problem": "Live translated audio can conflict with the visible source-language mouth, weakening face-to-face engagement.",
+  "solution": "Subscribe to a live Agora speaker, translate speech with Palabra or Gemini, and composite an audio-driven generated mouth over the delayed live face. Palabra targets can change at phrase boundaries without rejoining Agora or recalibrating the face.",
+  "rte_relevance": "A hybrid human/avatar media pipeline: retain the live person, expressions and scene while generating translated articulation and republishing over Agora. Applicable to multilingual customer engagement, teaching and live commerce.",
+  "components": {
+    "rtc": "Agora",
+    "translation": [
+      "Palabra",
+      "Google Gemini Live Translate"
+    ],
+    "mouth": "Trulience A2C, earlier externally supplied proprietary model"
+  },
+  "limitations": [
+    "Single mostly frontal face",
+    "Variable provider latency; dubbed source video delayed two seconds",
+    "Experimental replacement can degrade to the source mouth",
+    "Live language switching is Palabra-only",
+    "Maximum session length three minutes including startup",
+    "A2C model and credentials must be supplied separately"
+  ],
+  "provenance": "Reuses the existing authorized Live Dub engine and Yi Zu language-switching implementation. Hackathon packaging, presentation and rendering polish are separate additions. No claim that all underlying code was written during the event.",
+  "pending": [
+    "Ben recording",
+    "Internal repository destination required by published event rules",
+    "Organizer submission endpoint and final delivery confirmation"
+  ]
+}

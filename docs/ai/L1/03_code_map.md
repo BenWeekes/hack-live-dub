@@ -1,0 +1,34 @@
+# 03 Code Map
+
+> Locate the module and owning documentation for a change.
+
+## Runtime
+
+| Area | Files |
+| --- | --- |
+| HTTP entry, auth, controls | `live_dub/live_server.py` |
+| Supervision, synchronization, reports | `live_dub/live_session.py` |
+| Channel/UID/token validation | `live_dub/channel.py` |
+| Provider selection/adapters | `translation.py`, `live_translate.py`, `palabra_translate.py` |
+| Shared translated audio and A2C | `pcm_ledger.py`, `live_audio.py`, `a2c52.py` |
+| Calibration and composite | `passive_mouth.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py` |
+| Renderer and colour | `renderer.py`, `shaders.py`, `gpu_colour.py`, `colour709.py` |
+| Guards and lifetime | `live_guard.py`, `limits.py` |
+| Native connection/framing | `agora_transport.py`, `transport/agora/` |
+| Page | `live_dub/web/index.html`, `app.js`, `style.css` |
+
+Runtime module names above are relative to `live_dub/` unless a full path is shown.
+
+## Supporting files
+
+- `tests/`: Python lifecycle, HTTP, provider, geometry and synchronization checks.
+- `transport/agora/*_test.go`: native framing, normalization, rate admission and validation.
+- `scripts/`: pinned SDK setup, bridge build, public landmark download and export audit.
+- `deploy/`: service, shared resource slice and nginx templates.
+- `EXTRACTION.json`: declared source provenance and allowed reference assets.
+- `uv.lock`: independent pinned Python environment.
+
+## Related Deep Dives
+
+- [Runtime module ownership](../../design.md)
+- [Included material and exclusions](../../scope.md)

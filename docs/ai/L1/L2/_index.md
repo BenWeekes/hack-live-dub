@@ -1,0 +1,14 @@
+# Deep Dives Index
+
+Load the relevant owning project document only when its L1 summary is insufficient. These links keep specifications in one place; this index contains no development history.
+
+| Document | Summary | Load when |
+| --- | --- | --- |
+| [Runtime design](../../../design.md) | Pipeline, ownership, timing decisions and control contracts | Changing synchronization, lifecycle or interfaces |
+| [Setup](../../../setup.md) | Dependencies, private configuration and model contract | Installing or changing runtime settings |
+| [Channels](../../../channels.md) | Agora identities, tokens, readiness and mute behavior | Changing source selection or browser controls |
+| [Operations](../../../operations.md) | Login, availability and diagnostics | Deploying or diagnosing failures |
+| [Scope](../../../scope.md) | Included implementation/assets and excluded private material | Reviewing extraction or distribution |
+| [Validation](../../../validation.md) | Measured evidence and outstanding quality gates | Assessing readiness or planning a live check |
+| [Deployment](../../../../deploy/README.md) | systemd/nginx installation | Moving or configuring a deployment |
+| [Submission and recording](../../../../submission/README.md) | RTE pitch, team data and recording guide | Preparing hackathon delivery |

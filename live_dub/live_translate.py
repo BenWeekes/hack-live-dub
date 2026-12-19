@@ -1,0 +1,87 @@
+"""Gemini Live Translate adapter for the comparison page (docs/product-lab.md).
+
+API settings follow commentary/experiments/live_translate/live_session.py and its dated
+live_translate.md notes. Keys are read server-side only; no provider exception is published.
+"""
+import os
+import re
+from pathlib import Path
+
+import numpy as np
+
+MODEL = 'gemini-4-live-translate'
+LANGUAGES = {'fr': 'French', 'es': 'Spanish', 'de': 'German', 'it': 'Italian',
+             'pt': 'Portuguese', 'tr': 'Turkish', 'ja': 'Japanese', 'zh': 'Chinese'}
+
+
+def load_key(path=None):
+    key = os.environ.get('GEMINI_LIVE_KEY', '')
+    if not key and path and Path(path).is_file():
+        from dotenv import dotenv_values
+        key = dotenv_values(path).get('GEMINI_LIVE_KEY', '') or ''
+    return key
+
+
+class GeminiTranslation:
+    def __init__(self, key, language, on_audio, on_caption):
+        if language not in LANGUAGES:
+            raise ValueError('Unsupported target language')
+        self.key, self.language = key, language
+        self.on_audio, self.on_caption = on_audio, on_caption
+        self.client = self.connection = self.session = None
+
+    async def start(self):
+        from google import genai
+        from google.genai import types
+        self.client = genai.Client(api_key=self.key, http_options={'api_version': 'v1beta'})
+        config = types.LiveConnectConfig(
+            response_modalities=['AUDIO'],
+            translation_config=types.TranslationConfig(target_language_code=self.language),
+            input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig())
+        self.connection = self.client.aio.live.connect(model=os.environ.get('GEMINI_LIVE_MODEL',MODEL), config=config)
+        self.session = await self.connection.__aenter__()
+
+    async def send(self, pcm):
+        from google.genai import types
+        await self.session.send_realtime_input(
+            audio=types.Blob(data=pcm, mime_type='audio/pcm;rate=16000'))
+
+    def discard_input_buffer(self):
+        # No client-side PCM accumulation; already submitted speech can still finish.
+        pass
+
+    async def receive(self):
+        while True:
+            received = False
+            async for message in self.session.receive():
+                received = True
+                content = message.server_content
+                if content is None:
+                    continue
+                if content.model_turn:
+                    for part in content.model_turn.parts or []:
+                        inline = part.inline_data
+                        if inline and inline.data:
+                            match = re.search(r'(?:^|;)\s*rate=(\d+)', inline.mime_type or '')
+                            if not match or int(match.group(1)) != 24000:
+                                raise ValueError('Unsupported translated audio format')
+                            data = bytes(inline.data)
+                            if len(data) % 2:
+                                raise ValueError('Invalid translated audio')
+                            await self.on_audio(np.frombuffer(data, '<i2').astype(np.float32)/32768)
+                for attr, kind in (('input_transcription', 'source'),
+                                   ('output_transcription', 'translated')):
+                    transcript = getattr(content, attr, None)
+                    if transcript and transcript.text:
+                        await self.on_caption(kind, transcript.text)
+            if not received:
+                raise RuntimeError('Translation stream ended')
+
+    async def close(self):
+        try:
+            if self.connection is not None:
+                await self.connection.__aexit__(None, None, None)
+        finally:
+            if self.client is not None:
+                await self.client.aio.aclose()

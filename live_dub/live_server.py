@@ -1,0 +1,179 @@
+"""Single-session live dubbing review service, behind the existing HTTPS nginx host."""
+import argparse
+import os
+import hmac
+import logging
+import time
+from urllib.parse import urlsplit
+import asyncio
+from contextlib import suppress
+from pathlib import Path
+
+from aiohttp import web
+from .live_guard import busy_reason, snapshot, watchdog
+from .live_session import LiveSession
+from .live_translate import LANGUAGES
+from .channel import select_channel
+
+WEB=Path(__file__).with_name('web')
+
+
+def create_app(args):
+    if urlsplit(args.public_origin).hostname not in ('localhost','127.0.0.1','::1') and not (getattr(args,'access_token','') or getattr(args,'trust_proxy_auth',False)):
+        raise ValueError('A non-local deployment requires LIVE_DUB_ACCESS_TOKEN')
+    app=web.Application(client_max_size=16384)
+    state={'session':None,'starting':False}
+
+    def proxy_authenticated(request):
+        return bool(getattr(args,'trust_proxy_auth',False) and request.remote in ('127.0.0.1','::1')
+                    and request.headers.get('X-Live-Dub-User'))
+
+    def authorize(request):
+        if proxy_authenticated(request):return
+        token=request.headers.get('X-Live-Dub-Token')
+        if token is None:
+            value=request.headers.get('Authorization','')
+            token=value[7:] if value.startswith('Bearer ') else ''
+        required=getattr(args,'access_token','')
+        if required and not hmac.compare_digest(token.encode(),required.encode()):
+            raise web.HTTPUnauthorized(text='Site login or access token required')
+        if getattr(args,'trust_proxy_auth',False) and not required:
+            raise web.HTTPUnauthorized(text='Site login required')
+
+    def origin(request):
+        authorize(request)
+        if request.headers.get('Origin')!=args.public_origin:raise web.HTTPForbidden(text='Origin refused')
+
+    async def start(request):
+        origin(request)
+        try:data=await request.json()
+        except ValueError:raise web.HTTPBadRequest(text='Invalid settings JSON')
+        if not isinstance(data,dict):raise web.HTTPBadRequest(text='Expected settings object')
+        provider=data.get('provider');language=data.get('language');source_kind=data.get('source','camera')
+        # Reserve after the last request-body await, before any startup await.
+        if state['starting'] or (state['session'] and not state['session'].finished):
+            raise web.HTTPConflict(text='One live session is already running')
+        if not isinstance(provider,str) or not isinstance(language,str) or provider not in ('gemini','palabra') or language not in LANGUAGES:
+            raise web.HTTPBadRequest(text='Unsupported provider or language')
+        if not isinstance(source_kind,str) or source_kind not in ('camera','channel'):
+            raise web.HTTPBadRequest(text='Unsupported source')
+        try:incoming=select_channel(data,args,source_kind)
+        except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
+        try:host=snapshot()
+        except (OSError,ValueError,KeyError):raise web.HTTPServiceUnavailable(text='Host pressure monitor unavailable') from None
+        reason=busy_reason(host,admission=True)
+        if reason:raise web.HTTPServiceUnavailable(text=reason)
+        state['starting']=True;s=None
+        try:
+            s=LiveSession(args,provider,language,source_kind,incoming);state['session']=s
+            startup=asyncio.create_task(s.start())
+            result=await asyncio.wait_for(startup,65)
+            return web.json_response(result)
+        except BaseException as error:
+            if s:await s.close()
+            if isinstance(error,asyncio.CancelledError) and asyncio.current_task().cancelling():raise
+            code=getattr(error,'code',None)
+            logging.getLogger(__name__).warning('Session startup failed (%s, code=%s)',type(error).__name__,code if isinstance(code,int) else None)
+            if type(error) is ValueError and str(error) in ('External A2C model is not configured','Face landmark model is not configured'):
+                raise web.HTTPServiceUnavailable(text=str(error)) from None
+            # Provider exception strings may contain URLs/tokens.
+            raise web.HTTPServiceUnavailable(text='Session startup failed ('+type(error).__name__+')') from None
+        finally:state['starting']=False
+
+    def session(request):
+        s=state['session']
+        if s is None or request.match_info['id']!=s.id:raise web.HTTPNotFound()
+        return s
+
+    async def status(request):
+        authorize(request);s=session(request);s.last_poll=time.monotonic();s.viewer_seen=True;return web.json_response(s.report())
+
+    async def config(request):
+        authorize(request);return web.json_response(dict(app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,login_mode='site' if proxy_authenticated(request) else 'code'))
+    async def stop(request):
+        origin(request);s=session(request);await s.close();return web.json_response(s.report())
+
+    async def input_state(request):
+        origin(request);s=session(request)
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        try:data=await request.json()
+        except ValueError:raise web.HTTPBadRequest(text='Invalid input settings')
+        if not isinstance(data,dict) or type(data.get('muted')) is not bool:
+            raise web.HTTPBadRequest(text='A boolean muted setting is required')
+        echo=data.get('echo_cancellation')
+        if echo is not None and type(echo) is not bool:
+            raise web.HTTPBadRequest(text='Invalid echo cancellation setting')
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        s.set_input_state(data['muted'],echo)
+        return web.json_response(dict(input_muted=s.input_muted,capture_echo_cancellation=s.capture_echo_cancellation))
+
+    async def language(request):
+        origin(request);s=session(request)
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        try:data=await request.json()
+        except ValueError:raise web.HTTPBadRequest(text='Invalid language settings')
+        if not isinstance(data,dict) or not isinstance(data.get('language'),str):
+            raise web.HTTPBadRequest(text='A target language is required')
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        # The session applies the change at the next phrase boundary; this returns its state now.
+        try:return web.json_response(s.request_language(data['language']))
+        except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
+
+    async def static(request):
+        name=request.match_info.get('name','index.html')
+        if name not in ('index.html','app.js','style.css','pitch.html'):raise web.HTTPNotFound()
+        return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
+
+    async def lifetime(app):
+        args.work.mkdir(parents=True,exist_ok=True,mode=0o700)
+        async def pressure(reason):
+            s=state['session']
+            if s and not s.closed:
+                s.error='HostResourcePressure';s.end_reason='host_pressure'
+                await s.close()
+        guard=asyncio.create_task(watchdog(pressure))
+        yield
+        guard.cancel();await asyncio.gather(guard,return_exceptions=True)
+        if state['session']:await state['session'].close()
+
+    app.cleanup_ctx.append(lifetime)
+    app.router.add_get('/api/config',config)
+    app.router.add_post('/api/start',start);app.router.add_get('/api/session/{id}',status)
+    app.router.add_post('/api/session/{id}/stop',stop)
+    app.router.add_post('/api/session/{id}/input',input_state)
+    app.router.add_post('/api/session/{id}/language',language)
+    app.router.add_get('/',static);app.router.add_get('/{name}',static)
+    return app
+
+
+def arguments():
+    from dotenv import load_dotenv
+    pre=argparse.ArgumentParser(add_help=False);pre.add_argument('--env',type=Path,default=Path('.env'))
+    loaded,_=pre.parse_known_args();load_dotenv(loaded.env)
+    p=argparse.ArgumentParser(description=__doc__,parents=[pre])
+    p.add_argument('--port',type=int,default=int(os.getenv('PORT','8878')))
+    p.add_argument('--public-origin',default=os.getenv('PUBLIC_ORIGIN','http://localhost:8878'))
+    p.add_argument('--work',type=Path,default=Path('.run/sessions'))
+    p.add_argument('--model',type=Path,default=os.getenv('A2C_MODEL_PATH'))
+    p.add_argument('--landmarks',type=Path,default=os.getenv('FACE_LANDMARKER_PATH','.models/face_landmarker.task'))
+    p.add_argument('--binary',type=Path,default=Path(os.getenv('AGORA_BRIDGE_BINARY','.build/agora-bridge')).resolve())
+    p.add_argument('--sdk-lib',type=Path,default=os.getenv('AGORA_SDK_LIB','.deps/agora-sdk/agora_sdk'))
+    p.add_argument('--landmark-delegate',choices=['cpu','gpu'],default='cpu')
+    p.add_argument('--gpu-colour',action='store_true')
+    p.add_argument('--render-headroom-ms',type=int,choices=[160,240],default=240)
+    p.add_argument('--adaptive-mouth-mask',action='store_true')
+    p.add_argument('--deferred-calibration',action='store_true')
+    args=p.parse_args();args.app_id=os.getenv('AGORA_APP_ID','');args.certificate=os.getenv('AGORA_APP_CERTIFICATE','')
+    args.access_token=os.getenv('LIVE_DUB_ACCESS_TOKEN','')
+    args.trust_proxy_auth=os.getenv('TRUST_PROXY_AUTH','').lower() in ('1','true','yes')
+    args.app_id=args.app_id.lower()
+    import re
+    if not re.fullmatch(r'[a-fA-F0-9]{32}',args.app_id):p.error('Configure AGORA_APP_ID in the environment or --env file')
+    if args.certificate and not re.fullmatch(r'[a-fA-F0-9]{32}',args.certificate):p.error('Invalid AGORA_APP_CERTIFICATE format')
+    return args
+
+
+def main():
+    args=arguments();web.run_app(create_app(args),host='127.0.0.1',port=args.port,access_log=None)
+
+if __name__=='__main__':main()

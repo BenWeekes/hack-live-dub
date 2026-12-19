@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-14",
+  "scope": "Immediate original preview, fixed2s dubbed video,30fps input/output check",
+  "combined_cpu_cores": 2,
+  "gpu": "Tesla T4",
+  "camera_capture_fps_median": 30,
+  "camera_send_fps_median": 30,
+  "output_receive_fps_median": 30,
+  "native_source_interval_fps": 29.6,
+  "page_errors": [],
+  "python_checks": 78,
+  "provider_probe": {
+    "error": {
+      "provider": "palabra",
+      "category": "provider_error",
+      "code": 202103
+    },
+    "elapsed_s": 60.85,
+    "provider_ended": true,
+    "audio_samples": 0
+  },
+  "limitations": [
+    "FPS measures transport/capture, not uninterrupted successful mouth replacement.",
+    "Prior failed user session stored only RuntimeError; exact old cause cannot be recovered.",
+    "A fresh provider test independently reproduced Palabra202103session_revoked around61s; account/session status needs checking."
+  ]
+}

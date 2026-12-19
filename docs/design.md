@@ -1,0 +1,81 @@
+# Runtime design
+
+This document describes the current live dubbing pipeline and the decisions that constrain changes. Setup and channel controls are documented separately.
+
+## Media flow
+
+The browser either publishes its camera/microphone or silently views a selected existing Agora publisher. A native Go subscriber receives that publisher's media. Video is normalized to 640×360 with rotation and aspect-preserving letterboxing; timestamp-based admission bounds input near 30fps without discarding small decode bursts.
+
+Source audio goes through the selected Gemini or Palabra adapter. Final translated PCM is resampled into a bounded immutable 48kHz PCM16 mono ledger. Independent publisher and model readers consume the same committed samples; hash checkpoints compare equal sample positions. This prevents the mouth model from using source speech or a different translated-audio revision.
+
+The local, separately supplied A2C model produces mouth coefficients from translated speech; [presentation timing](#presentation-timing) describes how far ahead it reads. Passive face tracking collects eight admitted closed-mouth observations, then fits appearance and composites the generated mouth onto delayed source frames. The renderer uses EGL/ModernGL; GPU landmarks and colour conversion are independent options. The live original remains silent and has no added preview delay. The dubbed source video has a fixed two-second delay; provider speech latency is variable, so this is not a universal translation-latency guarantee.
+
+## Presentation timing
+
+Audio and video share one clock. Ledger sample *s* is published *s*/48000 seconds after the session epoch, and a frame's mouth is sampled at that frame's presentation time. Rendering starts one render headroom (`--render-headroom-ms`, 240ms by default) before presentation, and by then both poses the mixer blends must exist: the mark at or before the presentation time and the mark after it.
+
+Marks are 40ms apart. A mark needs 136ms of audio past its own time (`LOOKAHEAD_MS`). The model reads the ledger in whole 40ms steps through a resampler that holds about 12ms and releases it in blocks, so a mark exists at most 200ms after its time (`MARK_READY_MS`). Adding the following mark gives a 240ms pose lead (`POSE_LEAD_MS`). The model therefore reads through now + headroom + 240ms, committing silence where no translated audio has arrived.
+
+A new phrase is placed one continuation margin past that read, so a late chunk appends to the phrase instead of landing behind committed silence. The margin is 120ms and is measured, not derived: Palabra delivers 20ms chunks in real time on average but in bursts that fall up to about 90ms behind, and the 24kHz to 48kHz resampler releases its output in blocks. A smaller margin inserts silence into the first word of most phrases. Three 40ms reads is the smallest margin that keeps the recorded pacing contiguous with a further 25ms of lateness; a fourth would tolerate 60ms for 40ms more delay. The bursts are the same in every switchable target, so the margin is not set per language. How much of the margin a phrase leaves spare depends on where its late chunk meets the resampler's output blocks and varies from phrase to phrase.
+
+The 24kHz to 48kHz stream resampler withholds up to 35ms of what it was last given. It is flushed at the provider's last chunk and replaced on a target change, so a phrase ends in the ledger complete and the next phrase never begins with the previous one's ending.
+
+The pose lead has no spare for frames that fall just after a mark: a model read that runs a few milliseconds late leaves such a frame holding the earlier pose for one frame. `pose_late_frames` counts them.
+
+The first chunk of a phrase is published headroom + 360ms after it arrives: 600ms at the default headroom and 520ms at 160ms. Agora transport is additional. `tests/test_live_lifecycle.py` checks pose availability, the recorded Palabra pacing and the delay figures against these constants.
+
+## Live target switching
+
+A Palabra session that starts in a switchable target can change to any other switchable target. `SWITCH_TARGETS` in `palabra_translate.py` is the only list: `LiveSession.switch_languages` offers it, the language route refuses anything outside it with 400, and the page enables the options the session reports in `language_switch.switchable`. A target belongs in it only after Palabra has accepted it from English, tagged its audio with that code and delivered it without mid-phrase gaps at the continuation margin; all eight listed targets currently qualify ([validation](validation.md#target-language-sweep)). A listed target outside the set, and every Gemini session, keeps the target chosen at Start. One target is active at a time and its PCM is the only stream written to the ledger, so playback and the mouth stay on one timeline through a switch. The camera, Agora connections, calibration and renderer are not touched.
+
+POST `/api/session/{id}/language` records the wanted target and returns at once. `LiveSession.language_pump` waits for a phrase boundary and the adapter then sends `set_task` on the existing connection. Every `set_task` replaces the whole task, so the update is the complete current task with only the target changed. Palabra answers each `set_task` in order with `task_status` or `error`. The receive loop applies the acknowledgement at its position in the message stream: audio before it belongs to the previous target, audio after it to the new one.
+
+The boundary matters because Palabra truncates a phrase whose audio is still being delivered when an update arrives, and renders speech it has not yet confirmed in the new target. A phrase counts as open from its first partial transcription until the audio chunk marked `last_chunk`, or until three seconds pass with no message for it. The local queue is checked separately, because the provider's last chunk is not the end of playback: the update waits until the publisher reader has passed the last translated sample. Audio already handed to Agora still has network and jitter-buffer delay that the server cannot observe.
+
+Only the current segment's audio is admitted. A chunk tagged with another target is dropped and counted. After a return trip the tag cannot tell old audio from new, so each transcription id is bound to the segment in which it first appeared, and a chunk whose phrase began under an earlier segment with the same target is dropped. Audio in a language that was never requested still ends the stream.
+
+A refused update (`VALIDATION_ERROR` or `RATE_LIMIT_EXCEEDED`), a failed send, or no acknowledgement within five seconds leaves the previous target active and the session running; selecting the target again retries. An acknowledgement that arrives after its wait was abandoned still applies. Commands are spaced 1.1s apart to stay inside Palabra's limit of five per five seconds. Selecting the active target cancels a switch that has not been sent.
+
+## Readiness and quality
+
+Warm-up, active replacement and degraded output are distinct states. A scene cut or identity loss invalidates calibration. Pose, occlusion, insufficient texture or missed deadlines may reveal the original mouth. Output can arrive at 30fps while fewer frames contain a generated mouth: inspect replacement share and source-return counters independently. The app remains experimental for arbitrary speakers; there is no claim of continuous replacement or perceptually verified lip sync.
+
+## Ownership and lifetime
+
+`LiveSession` owns the input/output transports, provider, audio ledger, render work and cleanup. The controller admits one session at a time. The three-minute lifetime starts at session construction, including setup. Native workers and Palabra have their own three-minute bounds; short-lived RTC tokens expire after four minutes. Browser polling acts as a heartbeat, with startup grace and a shorter timeout after the first poll.
+
+Provider sending is separate from video ingest. A bounded queue drops the oldest unsent audio when backlogged; counters expose that loss. Closing a session cancels tasks and closes native connections. Host pressure stops media and refuses new starts while preserving the HTTP controller, avoiding page outages during resource pressure.
+
+## Code ownership
+
+| Concern | Owner |
+| --- | --- |
+| HTTP admission/authentication, arguments | `live_dub/live_server.py` |
+| Session supervision, media timeline, reports | `live_dub/live_session.py` |
+| Source app/channel/UID validation and tokens | `live_dub/channel.py` |
+| Provider factory and adapters | `translation.py`, `live_translate.py`, `palabra_translate.py` |
+| Committed translated audio / inference | `pcm_ledger.py`, `live_audio.py`, `a2c52.py` |
+| Face calibration and replacement | `passive_mouth.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py` |
+| Mesh drawing and conversion | `renderer.py`, `shaders.py`, `gpu_colour.py`, `colour709.py` |
+| Process framing / native Agora | `agora_transport.py`, `transport/agora/` |
+| Resource monitoring / duration policy | `live_guard.py`, `limits.py` |
+| Browser controls and rendering | `live_dub/web/` |
+
+## Control interface
+
+Routes below are backend-relative; nginx strips the public `/live-dub/` prefix. All API calls require configured authorization; mutations additionally require the exact configured Origin. The service has no database and no public media websocket: Agora carries browser media.
+
+| Method and route | Contract |
+| --- | --- |
+| GET `/api/config` | App ID, provider/language choices and login mode; no provider secrets. |
+| POST `/api/start` | Provider, language, camera/channel source and channel/token settings; returns a fresh session and join configuration. Rejects invalid input, concurrent starts and host pressure. |
+| GET `/api/session/{id}` | Status, captions, timing, remaining lifetime, FPS, replacement diagnostics and `language_switch` state; refreshes heartbeat. |
+| POST `/api/session/{id}/input` | Boolean `muted`, optional boolean `echo_cancellation`; gates translator input. |
+| POST `/api/session/{id}/language` | String `language`; asks a session that supports it to change target at the next phrase boundary and returns the `language_switch` state: switchable targets, active and pending targets, phase (`draining` or `applying`), last failure and counters. A target outside `switchable` is refused with 400. |
+| POST `/api/session/{id}/stop` | Closes the session and returns its final report. |
+
+`channel.py` owns accepted channel field validation; `LiveSession.report()` owns report fields; `web/app.js` is their browser consumer. Read these together when changing a contract. Provider errors expose component names and allowlisted numeric/category metadata, never raw provider exception text. Native transport uses bounded binary audio/video packets with capture/presentation timestamps over inherited descriptors; its private configuration file is removed on readiness or failure cleanup.
+
+## Live mouth appearance
+
+The passive renderer uses unlit reference mouth-interior textures, so the lit renderer's teeth tint does not apply. The live path sets `render.mouthHighlightGain` to a slightly warm BGR linear-light gain. Only bright mouth-interior texels are attenuated through a smooth highlight gate; captured skin and lip textures are untouched. Other renderer callers default to unit gain and preserve their existing path. This addresses overly bright reference teeth, not identity-specific tooth geometry. Do not fix lip softness by blending original articulation back into the opaque mouth core.

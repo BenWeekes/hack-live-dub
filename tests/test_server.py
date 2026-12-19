@@ -1,0 +1,114 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from aiohttp.test_utils import TestClient,TestServer
+from live_dub.live_server import create_app
+from live_dub.live_session import LiveSession
+from live_dub.palabra_translate import SWITCH_TARGETS
+
+class HttpChecks(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.sessions=[];test=self
+        class Session:
+            def __init__(self,args,provider,language,source,incoming):
+                self.id='test';self.closed=False;self.finished=False;self.incoming=incoming;self.input_muted=False;self.capture_echo_cancellation=None;test.sessions.append(self)
+            async def start(self):return {'id':self.id}
+            async def close(self):self.closed=True;self.finished=True
+            def report(self):return {'id':self.id,'closed':self.closed}
+            def set_input_state(self,m,e):self.input_muted=m;self.capture_echo_cancellation=e
+            def request_language(self,language):
+                if language not in SWITCH_TARGETS:raise ValueError('This session cannot switch to that language')
+                self.wanted=language;return {'active':'it','pending':language if language!='it' else None}
+        args=SimpleNamespace(work=Path(self.temp.name),app_id='a'*32,certificate='',public_origin='http://localhost',access_token='test-access')
+        self.patches=[patch('live_dub.live_server.LiveSession',Session),patch('live_dub.live_server.snapshot',return_value={}),patch('live_dub.live_server.busy_reason',return_value=None)]
+        for p in self.patches:p.start()
+        self.args=args
+        self.client=TestClient(TestServer(create_app(args)));await self.client.start_server()
+        self.headers={'Origin':'http://localhost','Authorization':'Bearer test-access'}
+    async def asyncTearDown(self):
+        await self.client.close()
+        for p in self.patches:p.stop()
+        self.temp.cleanup()
+    async def test_site_login_headers_are_explicitly_trusted(self):
+        self.assertEqual((await self.client.get('/api/config',headers={'X-Live-Dub-User':'tester'})).status,401)
+        self.args.trust_proxy_auth=True
+        r=await self.client.get('/api/config',headers={'X-Live-Dub-User':'tester','Authorization':'Basic site-login'})
+        self.assertEqual(r.status,200);self.assertEqual((await r.json())['login_mode'],'site')
+        self.assertEqual((await self.client.get('/api/config',headers={'Authorization':'Basic site-login'})).status,401)
+
+    async def test_app_token_does_not_overwrite_basic_login(self):
+        r=await self.client.get('/api/config',headers={'Authorization':'Basic site-login','X-Live-Dub-Token':'test-access'})
+        self.assertEqual(r.status,200)
+
+    async def test_pressure_rejects_media_but_keeps_page_available(self):
+        with patch('live_dub.live_server.busy_reason',return_value='Host disk I/O pressure is high'):
+            r=await self.client.post('/api/start',json={'provider':'palabra','language':'fr'},headers=self.headers)
+        self.assertEqual(r.status,503);self.assertFalse(self.sessions)
+        self.assertEqual((await self.client.get('/')).status,200)
+
+    async def test_public_origin_requires_access_token(self):
+        args=SimpleNamespace(public_origin='https://demo.example',access_token='')
+        with self.assertRaisesRegex(ValueError,'requires LIVE_DUB_ACCESS_TOKEN'):create_app(args)
+
+    async def test_auth_origin_validation_and_one_session(self):
+        body={'provider':'gemini','language':'fr','source':'channel','input':{'channel':'demo','source_uid':'12345'}}
+        self.assertEqual((await self.client.post('/api/start',json=body)).status,401)
+        self.assertEqual((await self.client.post('/api/start',json=body,headers={'Authorization':'Bearer test-access'})).status,403)
+        self.assertEqual((await self.client.post('/api/start',json=body,headers=self.headers)).status,200)
+        self.assertEqual(self.sessions[0].incoming.source_uid,'12345')
+        self.assertEqual((await self.client.get('/api/session/test')).status,401)
+        self.assertEqual((await self.client.post('/api/start',json=body,headers=self.headers)).status,409)
+    async def test_no_native_start_for_invalid_settings(self):
+        for body in [[],{'provider':'bad','language':'fr'}, {'provider':'gemini','language':'fr','source':'channel','input':{'channel':'demo','source_uid':'1003'}}]:
+            self.assertEqual((await self.client.post('/api/start',json=body,headers=self.headers)).status,400)
+        self.assertFalse(self.sessions)
+    async def test_input_gate_types_identity_and_closed(self):
+        await self.client.post('/api/start',json={'provider':'palabra','language':'fr'},headers=self.headers)
+        path='/api/session/test/input'
+        for bad in [[],{}, {'muted':'false'},{'muted':1},{'muted':True,'echo_cancellation':'yes'}]:
+            self.assertEqual((await self.client.post(path,json=bad,headers=self.headers)).status,400)
+        r=await self.client.post(path,json={'muted':True,'echo_cancellation':True},headers=self.headers)
+        self.assertTrue((await r.json())['input_muted'])
+        self.assertEqual((await self.client.post('/api/session/wrong/input',json={'muted':True},headers=self.headers)).status,404)
+        await self.client.post('/api/session/test/stop',json={},headers=self.headers)
+        self.assertEqual((await self.client.post(path,json={'muted':False},headers=self.headers)).status,409)
+    async def test_language_switch_requires_origin_a_target_and_an_open_session(self):
+        await self.client.post('/api/start',json={'provider':'palabra','language':'it'},headers=self.headers)
+        path='/api/session/test/language'
+        self.assertEqual((await self.client.post(path,json={'language':'fr'})).status,401)
+        self.assertEqual((await self.client.post(path,json={'language':'fr'},headers={'Authorization':'Bearer test-access'})).status,403)
+        for bad in [[],{},{'language':1},{'language':'ko'}]:
+            self.assertEqual((await self.client.post(path,json=bad,headers=self.headers)).status,400)
+        self.assertFalse(hasattr(self.sessions[0],'wanted'))
+        r=await self.client.post(path,json={'language':'fr'},headers=self.headers)
+        self.assertEqual(r.status,200);self.assertEqual(await r.json(),{'active':'it','pending':'fr'})
+        self.assertEqual(self.sessions[0].wanted,'fr')
+        self.assertEqual((await self.client.post('/api/session/wrong/language',json={'language':'fr'},headers=self.headers)).status,404)
+        await self.client.post('/api/session/test/stop',json={},headers=self.headers)
+        self.assertEqual((await self.client.post(path,json={'language':'it'},headers=self.headers)).status,409)
+
+    async def test_language_route_refuses_targets_the_session_cannot_switch_to(self):
+        test=self
+        class Session(LiveSession):
+            """The real switching rules, without media, provider or renderer."""
+            def __init__(self,*args):
+                super().__init__(*args);self.translator=SimpleNamespace(phrase_open=lambda:False)
+                test.sessions.append(self)
+            async def start(self):return {'id':self.id,'language_switch':self.language_state()}
+        async def attempt(provider,language,target):
+            r=await self.client.post('/api/start',json={'provider':provider,'language':language},headers=self.headers)
+            self.assertEqual(r.status,200);started=await r.json()
+            r=await self.client.post(f"/api/session/{started['id']}/language",json={'language':target},headers=self.headers)
+            result=(r.status,(await r.json())['pending'] if r.status==200 else await r.text())
+            await self.client.post(f"/api/session/{started['id']}/stop",json={},headers=self.headers)
+            return started['language_switch']['switchable'],result
+        with patch('live_dub.live_server.LiveSession',Session):
+            self.assertEqual(await attempt('palabra','ja','de'),(list(SWITCH_TARGETS),(200,'de')))
+            self.assertEqual(await attempt('palabra','ja','ko'),(list(SWITCH_TARGETS),(400,'This session cannot switch to that language')))
+            self.assertEqual((await attempt('gemini','es','fr'))[1][0],400)
+            # A listed target outside the validated set stays fixed for its session.
+            with patch('live_dub.live_session.SWITCH_TARGETS',('it','fr')):
+                self.assertEqual(await attempt('palabra','es','fr'),([],(400,'This session cannot switch to that language')))

@@ -1,0 +1,33 @@
+# 05 Workflows
+
+> Make a change, validate it and operate the deployed demo.
+
+## Development checks
+
+1. Read L0 and all L1 summaries, then relevant owning docs.
+2. Update the owning module, meaningful checks and its document together.
+3. Run relevant checks using the independent locked environment.
+
+```bash
+uv run python -m unittest discover -s tests -q
+bash scripts/build_transport.sh
+uv run python scripts/audit_export.py
+```
+
+The export audit examines tracked/staged files; stage only intended files before the final audit. Native build runs its Go checks. Documentation-only edits need link and content checks rather than a live media run.
+
+## Shared host
+
+All heavy workers, including compiler, source publisher and Chrome, must join the existing `mouth-live.slice`. Its combined two-core limit is the parent budget, not two cores per child. Keep live tests short; do not reboot or alter GPU drivers/global libraries.
+
+## Deploy and diagnose
+
+Use the service and nginx templates with private paths/settings. For the installed host, check `systemctl status live-dub.service` and its journal; private session diagnostics are in ignored `.run/sessions/`. Check controller availability, admission pressure and named failing components before starting another run. Keep tokens/captions out of shared output.
+
+In the page, Stop or Reset before changing provider/language/source. The exception is the target of a Palabra session: select another language during a pause and wait for the selector to show it ready before speaking. Expiry enables Start again; Reset also clears previews and counters while retaining settings. Never use an unattended session to bypass the three-minute cap.
+
+## Related Deep Dives
+
+- [Setup](../../setup.md)
+- [Deployment](../../../deploy/README.md)
+- [Operations](../../operations.md)

@@ -1,0 +1,413 @@
+{
+ "_about": "Self-contained config for a2c5_render.py. Values captured off a live engine session (A2C.5 / BSMixer) plus the settled OneEuro and MaxVelocity choices.",
+ "render": {
+  "width": 448,
+  "height": 768,
+  "fov_deg": 15.0,
+  "supersample": 3,
+  "background": 40,
+  "rvec": [
+   3.21263723,
+   -0.00159868,
+   0.05722873
+  ],
+  "tvec": [
+   -0.0244473,
+   -0.15936267,
+   12.32570402
+  ],
+  "_frameRef": "Neutral bbox of the face primitives of the rig rvec/tvec were measured on (assets/, Sasha). Another avatar's bundle is reframed against this so the pose carries across; a mesh matching it is left exactly alone.",
+  "frameRef": {
+   "center": [
+    0.00203502,
+    -0.21834618,
+    -0.09682548
+   ],
+   "height": 2.98942518
+  }
+ },
+ "output_fps": 60.0,
+ "bsMultiplier": 1.0,
+ "frameFadeIn": 0.0,
+ "bsOrder": [
+  "lipsBothNarrow",
+  "lipsBothUpTurned",
+  "lipsBothMoveUp",
+  "lipsBothCenterPart",
+  "lipsBothQuarterPart",
+  "lipsTopCenterOuterFlat",
+  "lipsTopQuarterOuterUp",
+  "lipsBottomQuarterOuterWide",
+  "lipsBottomOuterDown",
+  "lipsBottomQuarterOuterDown",
+  "lipsJawDown"
+ ],
+ "resultOrder": [
+  "lipsBothNarrow",
+  "lipsBothUpTurned",
+  "lipsBothMoveUp",
+  "lipsBothCenterPart",
+  "lipsBothQuarterPart",
+  "lipsTopCenterOuterFlat",
+  "lipsTopQuarterOuterUp",
+  "lipsBottomQuarterOuterWide",
+  "lipsBottomOuterDown",
+  "lipsBottomQuarterOuterDown",
+  "lipsJawDown",
+  "lipsCheekRaise",
+  "wmPurse",
+  "wmFunnel",
+  "wmWiden"
+ ],
+ "oneEuro": {
+  "lipsBothNarrow": {
+   "minCutoff": 0.8,
+   "beta": 100,
+   "dCutoff": 0.2,
+   "te": 0.04
+  },
+  "lipsBothUpTurned": {
+   "minCutoff": 1,
+   "beta": 150,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "lipsBothMoveUp": {
+   "minCutoff": 0.3,
+   "dCutoff": 0.3,
+   "beta": 5,
+   "te": 0.04
+  },
+  "lipsBothCenterPart": {
+   "minCutoff": 0.15,
+   "dCutoff": 0.1,
+   "beta": 25,
+   "te": 0.04
+  },
+  "lipsBothQuarterPart": {
+   "minCutoff": 0.2,
+   "dCutoff": 0.15,
+   "beta": 60,
+   "te": 0.04
+  },
+  "lipsTopCenterOuterFlat": {
+   "minCutoff": 1,
+   "beta": 150,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "lipsTopQuarterOuterUp": {
+   "minCutoff": 1,
+   "beta": 150,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "lipsBottomQuarterOuterWide": {
+   "minCutoff": 1,
+   "beta": 150,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "lipsBottomOuterDown": {
+   "minCutoff": 1,
+   "beta": 150,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "lipsBottomQuarterOuterDown": {
+   "minCutoff": 1,
+   "beta": 150,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "lipsJawDown": {
+   "minCutoff": 1,
+   "beta": 200,
+   "dCutoff": 0.3,
+   "te": 0.04
+  }
+ },
+ "driverFilters": {
+  "lipsCheekRaise": {
+   "minCutoff": 1,
+   "beta": 20,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "wmPurse": {
+   "minCutoff": 1,
+   "beta": 20,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "wmFunnel": {
+   "minCutoff": 1,
+   "beta": 20,
+   "dCutoff": 0.3,
+   "te": 0.04
+  },
+  "wmWiden": {
+   "minCutoff": 1,
+   "beta": 20,
+   "dCutoff": 0.3,
+   "te": 0.04
+  }
+ },
+ "closureGate": {
+  "bs": "lipsBothCenterPart",
+  "threshold": 0.2,
+  "gamma": 2
+ },
+ "multiplierKeys": {
+  "lipsBothNarrow": "LipsBothNarrowMultiplier",
+  "lipsBothUpTurned": "LipsBothUpTurnedMultiplier",
+  "lipsBothMoveUp": "LipsBothMoveUpMultiplier",
+  "lipsBothCenterPart": "LipsBothCenterPartMultiplier",
+  "lipsBothQuarterPart": "LipsBothQuarterPartMultiplier",
+  "lipsTopCenterOuterFlat": "LipsTopCenterOuterFlatMultiplier",
+  "lipsTopQuarterOuterUp": "LipsTopQuarterOuterUpMultiplier",
+  "lipsBottomQuarterOuterWide": "LipsBottomQuarterOuterWideMultiplier",
+  "lipsBottomOuterDown": "LipsBottomOuterDownMultiplier",
+  "lipsBottomQuarterOuterDown": "LipsBottomQuarterOuterDownMultiplier",
+  "lipsJawDown": "LipsJawDownMultiplier"
+ },
+ "minKeys": {
+  "lipsBothNarrow": "LipsBothNarrowMin",
+  "lipsBothUpTurned": "LipsBothUpTurnedMin",
+  "lipsBothMoveUp": "LipsBothMoveUpMin",
+  "lipsBothCenterPart": "LipsBothCenterPartMin",
+  "lipsBothQuarterPart": "LipsBothQuarterPartMin",
+  "lipsTopCenterOuterFlat": "LipsTopCenterOuterFlatMin",
+  "lipsTopQuarterOuterUp": "LipsTopQuarterOuterUpMin",
+  "lipsBottomQuarterOuterWide": "LipsBottomQuarterOuterWideMin",
+  "lipsBottomOuterDown": "LipsBottomOuterDownMin",
+  "lipsBottomQuarterOuterDown": "LipsBottomQuarterOuterDownMin",
+  "lipsJawDown": "LipsJawDownMin"
+ },
+ "maxKeys": {
+  "lipsBothNarrow": "LipsBothNarrowMax",
+  "lipsBothUpTurned": "LipsBothUpTurnedMax",
+  "lipsBothMoveUp": "LipsBothMoveUpMax",
+  "lipsBothCenterPart": "LipsBothCenterPartMax",
+  "lipsBothQuarterPart": "LipsBothQuarterPartMax",
+  "lipsTopCenterOuterFlat": "LipsTopCenterOuterFlatMax",
+  "lipsTopQuarterOuterUp": "LipsTopQuarterOuterUpMax",
+  "lipsBottomQuarterOuterWide": "LipsBottomQuarterOuterWideMax",
+  "lipsBottomOuterDown": "LipsBottomOuterDownMax",
+  "lipsBottomQuarterOuterDown": "LipsBottomQuarterOuterDownMax",
+  "lipsJawDown": "LipsJawDownMax"
+ },
+ "speechStyleParams": {
+  "LipsJawDownMultiplier": 1,
+  "SmileTopThinRate": 0.5,
+  "SmileBottomThinRate": 1.5,
+  "LipsTopThinMaxVelocity": 0.2,
+  "LipsBottomThinMaxVelocity": 0.2,
+  "LipsJawDownMaxVelocity": 0.11033,
+  "MouthSmileLeftMaxVelocity": 0.01,
+  "MouthSmileRightMaxVelocity": 0.01,
+  "SmileLipsWideMaxVelocity": 0.01,
+  "SmileLipsCornerUpMaxVelocity": 0.024,
+  "SmileLipsTopThickMaxVelocity": 0.008,
+  "SmileLipsBottomThickMaxVelocity": 0.008,
+  "SmileCheekRaiseMaxVelocity": 0.028,
+  "SmileLipsRaiseMaxVelocity": 0.016,
+  "SmileLipsBottomDownMaxVelocity": 0.03,
+  "WmCheekMaxVelocity": 0.04,
+  "AltTexSmileMaxVelocity": 0.01,
+  "LipsBothNarrowMultiplier": 1,
+  "LipsBothUpTurnedMultiplier": 1,
+  "LipsBothMoveUpMultiplier": 1,
+  "LipsBothCenterPartMultiplier": 1,
+  "LipsBothQuarterPartMultiplier": 1,
+  "LipsTopCenterOuterFlatMultiplier": 1,
+  "LipsTopQuarterOuterUpMultiplier": 1,
+  "LipsBottomQuarterOuterWideMultiplier": 1,
+  "LipsBottomOuterDownMultiplier": 1,
+  "LipsBottomQuarterOuterDownMultiplier": 1,
+  "LipsJawDownMax": 2,
+  "LipsBothNarrowMax": 2,
+  "LipsBothNarrowMin": -2,
+  "LipsBothNarrowMaxVelocity": 0.08404,
+  "LipsBothUpTurnedMaxVelocity": 0.1302,
+  "LipsBothMoveUpMaxVelocity": 0.05943,
+  "LipsBothCenterPartMaxVelocity": 0.1562,
+  "LipsBothQuarterPartMaxVelocity": 0.15635,
+  "LipsTopCenterOuterFlatMaxVelocity": 0.1823,
+  "LipsTopQuarterOuterUpMaxVelocity": 0.1823,
+  "LipsBottomQuarterOuterWideMaxVelocity": 0.1562,
+  "LipsBottomOuterDownMaxVelocity": 0.1042,
+  "LipsBottomQuarterOuterDownMaxVelocity": 0.1042,
+  "LipsCheekRaiseMaxVelocity": 0.0625,
+  "WmPurseMultiplier": 1,
+  "WmFunnelMultiplier": 1,
+  "WmWidenMultiplier": 1,
+  "WmPurseMaxVelocity": 0.06,
+  "WmFunnelMaxVelocity": 0.06,
+  "WmWidenMaxVelocity": 0.05,
+  "OneEuroConfig": {
+   "fps": 25,
+   "default": {
+    "minCutoff": 1,
+    "beta": 150,
+    "dCutoff": 0.3
+   },
+   "lipsBothCenterPart": {
+    "minCutoff": 0.3,
+    "beta": 300,
+    "dCutoff": 0.1
+   },
+   "lipsBothQuarterPart": {
+    "minCutoff": 0.5,
+    "beta": 300,
+    "dCutoff": 0.15
+   },
+   "lipsBothNarrow": {
+    "minCutoff": 0.8,
+    "beta": 100,
+    "dCutoff": 0.2
+   },
+   "lipsJawDown": {
+    "minCutoff": 1,
+    "beta": 200,
+    "dCutoff": 0.3
+   }
+  },
+  "ClosureGate": {
+   "bs": "lipsBothCenterPart",
+   "threshold": 0.2,
+   "gamma": 2
+  },
+  "WmBands": {
+   "purseStart": 0.55,
+   "purseFull": 0.92,
+   "purseHeightStart": 0.03,
+   "purseHeightFull": 0.06,
+   "sealStart": 0.3,
+   "sealFull": 0.44,
+   "funnelHeightStart": 0.032,
+   "funnelHeightFull": 0.085,
+   "widenStart": 0,
+   "widenFull": 0.15
+  }
+ },
+ "skinDrivers": [
+  {
+   "name": "lipsCheekRaise",
+   "lo": -0.1209,
+   "hi": 1.322918,
+   "dir": [
+    -0.696536,
+    -0.375508,
+    0.507975,
+    0.041697,
+    0.087745,
+    0.090724,
+    -0.251736,
+    0.053282,
+    -0.177594,
+    -0.019346
+   ]
+  }
+ ],
+ "wmDrivers": [
+  "wmPurse",
+  "wmFunnel",
+  "wmWiden"
+ ],
+ "wmHeightParams": {
+  "lipsBothCenterPart": 0.16163,
+  "lipsBothQuarterPart": -0.01543
+ },
+ "wrinkleMaps": {
+  "_about": "Scenes.<s>.Face.WrinkleMaps from sasha-a2c5. Texture file names are fixed (WM_Diffuse_Set<set>.jpg, <mask>.png beside the .gltf); only the values live here.",
+  "Type": "custom",
+  "Masks": {
+   "purseMask": {
+    "mask": "WM_Mask",
+    "channel": "r"
+   },
+   "funnelMask": {
+    "mask": "WM_Mask",
+    "channel": "g"
+   },
+   "widenMask": {
+    "mask": "WM_Mask",
+    "channel": "b"
+   }
+  },
+  "Maps": [
+   {
+    "name": "wmPurse",
+    "mask": "purseMask",
+    "side": "both",
+    "set": 1,
+    "multiplier": 1,
+    "residual": 0,
+    "max": 1
+   },
+   {
+    "name": "wmFunnel",
+    "mask": "funnelMask",
+    "side": "both",
+    "set": 2,
+    "multiplier": 1,
+    "residual": 0,
+    "max": 1
+   },
+   {
+    "name": "wmWiden",
+    "mask": "widenMask",
+    "side": "both",
+    "set": 3,
+    "multiplier": 1,
+    "residual": 0,
+    "max": 1
+   }
+  ]
+ },
+ "lighting": {
+  "_about": "Used with --light. `lights` are Scenes.<s>.Lights[] verbatim, in the ENGINE's world frame (three.js camera: +Y up, looking down -Z, head ~26 units away). `engineHeadPose` is the Jnt_Root matrix (media-server trans) at the frame they were measured against; each light is carried engine world -> head -> this renderer's camera through it, so its angle to the face survives. Values from vba-mouth-lighting-calibration.md (Sasha A2C.5.2, pyjama_idle frame 98).",
+  "lights": [
+   {
+    "id": "KeyDirectionalLight",
+    "position": {"x": -0.05, "y": 0.25, "z": 0.6},
+    "light": {"type": "directional", "color": "#e9efff", "intensity": 3.7}
+   },
+   {
+    "id": "HemiLight",
+    "position": {"x": 0, "y": 1, "z": 0},
+    "light": {"type": "hemisphere", "color": "#beebfe", "groundColor": "#feba95", "intensity": 1}
+   }
+  ],
+  "engineHeadPose": [
+   [0.9991, -0.0214, 0.0357, 0.0837],
+   [0.0252, 0.9935, -0.1107, 1.821],
+   [-0.0331, 0.1115, 0.9932, -26.2182],
+   [0, 0, 0, 1]
+  ],
+  "legacyLights": false,
+  "teeth": {
+   "TeethColorOpen": [1, 1, 1],
+   "TeethColorClose": [0.2, 0.15, 0.05],
+   "MouthColourSlope": 9,
+   "MinMouthOpenDist": 0,
+   "MaxMouthOpenDist": 0.01,
+   "MeanMouthOpenDist": 0.005,
+   "TeethUpdateMouthOpenDiff": 0.01,
+   "mouthOpenWeights": {"lipsBothCenterPart": 0.01652, "lipsBothQuarterPart": -0.001577, "smileLipsBottomDown": 0.01471}
+  }
+ },
+ "lipModes": [
+  "lipsBothNarrow",
+  "lipsBothUpTurned",
+  "lipsBothMoveUp",
+  "lipsBothCenterPart",
+  "lipsBothQuarterPart",
+  "lipsTopCenterOuterFlat",
+  "lipsTopQuarterOuterUp",
+  "lipsBottomQuarterOuterWide",
+  "lipsBottomOuterDown",
+  "lipsBottomQuarterOuterDown"
+ ]
+}

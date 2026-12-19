@@ -1,0 +1,10 @@
+[Unit]
+Description=Combined live dubbing resource budget
+[Slice]
+CPUQuota=200%
+CPUQuotaPeriodSec=100ms
+MemoryHigh=2560M
+MemoryMax=3G
+MemorySwapMax=0
+TasksMax=384
+IOWeight=10

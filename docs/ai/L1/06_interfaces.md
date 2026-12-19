@@ -1,0 +1,34 @@
+# 06 Interfaces
+
+> Identify the HTTP, Agora, provider and external-model boundaries.
+
+## Control API
+
+Paths are backend-relative; the public prefix is `/live-dub/`.
+
+| Method/path | Purpose |
+| --- | --- |
+| GET `/api/config` | Public app settings and provider/language choices after authorization |
+| POST `/api/start` | Select provider/language/source and create a session |
+| GET `/api/session/{id}` | Report status and refresh heartbeat |
+| POST `/api/session/{id}/input` | Set translator input mute and optional AEC telemetry |
+| POST `/api/session/{id}/language` | Ask a Palabra session to change to another switchable target at the next phrase boundary; 400 outside `switchable` |
+| POST `/api/session/{id}/stop` | Close current media work |
+
+Mutations require the exact configured Origin. The server accepts one session globally. Start settings are validated in `channel.py`; reports are defined by `LiveSession.report()` and consumed by `web/app.js`.
+
+## Media and inference
+
+- Agora carries browser media directly; HTTP carries controls and diagnostics.
+- Input supports numeric UIDs or string accounts and a selected publisher only. Other apps require caller-supplied viewer and observer tokens.
+- Input video normalizes to 640×360 at up to 30fps. The output publisher has a distinct randomly named channel.
+- The PCM ledger uses 48kHz mono PCM16; model and publisher have independent sample-index readers.
+- Palabra receives English as 16kHz PCM and returns 24kHz PCM tagged with language, transcription id and `last_chunk`. `set_task` is acknowledged with `task_status` or refused with `error`; the adapter matches answers to commands in order.
+- A2C is a local external ORT file with the shape contract in setup; no remote A2C service or weights are distributed.
+- Native Python/Go communication uses bounded binary packets and private configuration, not a public API socket.
+
+## Related Deep Dives
+
+- [Control and native contracts](../../design.md)
+- [Agora tokens, routing and mute behavior](../../channels.md)
+- [External model contract](../../setup.md)
