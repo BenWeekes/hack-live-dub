@@ -40,5 +40,6 @@
     "Ben recording",
     "Internal repository destination required by published event rules",
     "Organizer submission endpoint and final delivery confirmation"
-  ]
+  ],
+  "portable_pitch": "Build with python3 scripts/build_pitch.py; output .build/submission/live-dub.html embeds the reviewed demo."
 }

@@ -2,10 +2,10 @@
 .env.*
 !.env.example
 .venv
-.deps/
-.models/
-.run/
-.build/
+.deps
+.models
+.run
+.build
 __pycache__/
 *.py[cod]
 *.egg-info/

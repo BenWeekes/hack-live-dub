@@ -26,6 +26,8 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 - `scripts/`: pinned SDK setup, bridge build, public landmark download and export audit.
 - `deploy/`: service, shared resource slice and nginx templates.
 - `EXTRACTION.json`: declared source provenance and allowed reference assets.
+- `submission/`: team fields, recording guide and explicitly reviewed demo.
+- `scripts/build_pitch.py`: portable single-file HTML presentation export.
 - `uv.lock`: independent pinned Python environment.
 
 ## Related Deep Dives

@@ -124,6 +124,12 @@ def create_app(args):
         if name not in ('index.html','app.js','style.css','pitch.html'):raise web.HTTPNotFound()
         return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
 
+    async def demo(request):
+        # One explicitly reviewed team recording; no arbitrary file access.
+        path=WEB.parents[1]/'submission'/'yi-demo.mp4'
+        if path.is_file():return web.FileResponse(path,headers={'Cache-Control':'no-store'})
+        raise web.HTTPFound('https://raw.githubusercontent.com/BenWeekes/hack-live-dub/main/submission/yi-demo.mp4')
+
     async def lifetime(app):
         args.work.mkdir(parents=True,exist_ok=True,mode=0o700)
         async def pressure(reason):
@@ -142,6 +148,7 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/stop',stop)
     app.router.add_post('/api/session/{id}/input',input_state)
     app.router.add_post('/api/session/{id}/language',language)
+    app.router.add_get('/yi-demo.mp4',demo)
     app.router.add_get('/',static);app.router.add_get('/{name}',static)
     return app
 

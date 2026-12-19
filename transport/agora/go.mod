@@ -1,4 +1,4 @@
-module github.com/BenWeekes/live-dub/transport/agora
+module github.com/BenWeekes/hack-live-dub/transport/agora
 
 go 1.21
 

@@ -32,6 +32,16 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         for p in self.patches:p.stop()
         self.temp.cleanup()
+    async def test_pitch_and_reviewed_demo_do_not_start_media(self):
+        pitch=await self.client.get('/pitch.html')
+        self.assertEqual(pitch.status,200)
+        self.assertIn('13LiveDub',await pitch.text())
+        demo=await self.client.get('/yi-demo.mp4',headers={'Range':'bytes=0-31'})
+        self.assertEqual(demo.status,206)
+        self.assertEqual(demo.content_type,'video/mp4')
+        self.assertEqual((await self.client.get('/../.env')).status,404)
+        self.assertFalse(self.sessions)
+
     async def test_site_login_headers_are_explicitly_trusted(self):
         self.assertEqual((await self.client.get('/api/config',headers={'X-Live-Dub-User':'tester'})).status,401)
         self.args.trust_proxy_auth=True

@@ -26,8 +26,13 @@ Use the service and nginx templates with private paths/settings. For the install
 
 In the page, Stop or Reset before changing provider/language/source. The exception is the target of a Palabra session: select another language during a pause and wait for the selector to show it ready before speaking. Expiry enables Start again; Reset also clears previews and counters while retaining settings. Never use an unattended session to bypass the three-minute cap.
 
+## Hackathon delivery
+
+Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the submission package for team fields and recording guidance. The supplied recording is hash-checked; no private settings or weights belong in delivery artifacts.
+
 ## Related Deep Dives
 
 - [Setup](../../setup.md)
 - [Deployment](../../../deploy/README.md)
 - [Operations](../../operations.md)
+- [Submission and recording](../../../submission/README.md)

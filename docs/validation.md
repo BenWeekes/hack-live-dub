@@ -43,7 +43,7 @@ by the operator; this project does not train or distribute it. GPU context start
 can still hang in a faulty driver. Systemd process/resource/runtime limits bound deployment;
 that is not a driver repair. Provider input drops and output underruns remain counted.
 
-Raw private evidence is under ignored `.run/`. The checked code was externally reviewed
+Raw private evidence is under ignored `.run/`. The base extraction was externally reviewed
 using the requested `claude-fable-5-2` model; the security/routing findings and dispositions
 are in [review.md](review.md). Sanitized aggregate results: [validation.json](validation.json).
 
@@ -98,10 +98,16 @@ Not checked: the audible handoff between targets, the generated mouth in each la
 
 ## Hackathon build checks
 
-The current language-switching code passes 111 Python checks. An additional opt-in EGL rendering check verifies that mouth highlight shading dims the reference mouth interior without changing the surrounding image. The paired 512×512 reference render changed 407 pixels; their mean channel value fell from 148.05 to 128.60, and every other pixel stayed identical. This is a controlled reference-mesh check, not a claim of improved phoneme prediction or personalized tooth geometry.
+The current suite runs 113 checks: 112 pass and the opt-in EGL check is skipped by default; that EGL check also passes when enabled. An additional opt-in EGL rendering check verifies that mouth highlight shading dims the reference mouth interior without changing the surrounding image. The paired 512×512 reference render changed 407 pixels; their mean channel value fell from 148.05 to 128.60, and every other pixel stayed identical. This is a controlled reference-mesh check, not a claim of improved phoneme prediction or personalized tooth geometry.
 
 The public package includes Yi's supplied 35.8-second recording, transcoded to 30fps for presentation. It demonstrates the existing switching build before the new teeth shading. Visual inspection sampled the French and Spanish talking sections and the language changes; audio accuracy and exact lip sync were not independently established from those frames.
 
 A new full Chrome/Agora candidate run was attempted but refused by the host's disk-headroom safeguard before media startup. It is not counted as a passing end-to-end test. Keep the 5 GiB threshold enabled and repeat a short live check once disk space is available.
 
 A real headless Chrome UI check with mocked RTC/control responses passed Palabra target selection, fixed Gemini target, input mute, Reset/restart, desktop/mobile layout and the pitch page without page errors. This checks browser behavior, not provider media. The opt-in EGL shading regression passed.
+
+A short real Chrome/Agora/Palabra session reached a French-to-Spanish change on the same session: requested at 11.641s, applied at 12.941s and ready at 13.071s (130ms acknowledgement). It produced 255,360 translated 48kHz samples. The open-mouth still used in that first fixture admitted zero calibration samples, and browser/source delivery then stalled; it is not a passing visual or performance test. A corrected closed-mouth browser rerun was refused under shared-host CPU admission pressure. These limits are recorded rather than hidden by relaxing safeguards.
+
+The corrected Yi face was also checked directly through the GPU passive compositor: eight accepted samples, successful replacement and 100% generated-mouth coverage for a controlled open pose. Before/after inspection confirms the tooth-highlight change while preserving the same skin calibration. This isolates appearance and geometry from browser/provider scheduling and does not verify live phoneme sync. Native Go checks pass in the hackathon module.
+
+The deployed pitch and reviewed recording are protected by the existing site login. Browser checks confirm the recording loads and plays from the local route. The portable HTML builder embeds the hash-checked recording for offline review.

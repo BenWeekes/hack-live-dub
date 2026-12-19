@@ -11,3 +11,5 @@ This directory holds the submission data and recording guidance. Team: Ben Weeke
 The published event schedule is kickoff December 20, 2026 at 10:00 Beijing, final code/materials due December 21 at 12:00 Beijing, and presentations December 22. It asks for code in an internal repository and an HTML pitch. This GitHub package is preparation, not proof of final submission or eligibility. Preserve the real provenance and commit times; a fresh repository does not make earlier work newly authored. Source: https://hackday.agoralab.co/.
 
 Outstanding delivery details: organizer/internal repository destination, Ben's recording and confirmation that the materials were accepted. No site login, provider credentials, model weights or private runtime logs belong in this package.
+
+For a single-file offline presentation, run `python3 scripts/build_pitch.py`. It verifies the reviewed video hash and writes `.build/submission/live-dub.html` with inline styles, the event mark and the embedded demo. That file can be opened without this server, GitHub access or a network connection; external links remain optional.
