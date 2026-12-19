@@ -473,7 +473,7 @@ class PresentationTimingChecks(unittest.IsolatedAsyncioTestCase):
             session=self.make_session();session.now_sample=lambda:0
             session.epoch=time.monotonic()-3      # the two-second delayed source frame already exists
             session.video.append((0.,0,bytes([16])*(640*360)+bytes([128])*(640*360//2)))
-            def render(bgr,frame_id,ms,source_time_ms=None,behind=behind):
+            def render(bgr,frame_id,ms,source_time_ms=None,behind=behind,speech_active=True):
                 return bgr,{'state':'engineering_preview','mouth_replaced':True,'newest_mark_ms':ms+behind}
             session.visual=SimpleNamespace(push_marks=lambda batch:None,render=render,close=lambda:None)
             task=asyncio.create_task(session.video_render())

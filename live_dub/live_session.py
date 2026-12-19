@@ -18,6 +18,7 @@ from .a2c52 import FPS as MARK_FPS, LOOKAHEAD_MS
 from .agora_transport import AgoraTransport
 from .live_audio import LiveAudio
 from .pcm_ledger import PcmLedger, RATE
+from .continuity import SpeechActivity, ClosedMouthVideo
 from .passive_mouth import PassiveCompositor
 from .colour709 import decode_i420_fast, encode_i420_fast
 from .translation import make_translation
@@ -77,7 +78,8 @@ class LiveSession:
         self.audio_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='live-A2C')
         self.visual=self.audio=self.translator=self.colour=None
         self.input_audio=asyncio.Queue(maxsize=32);self.viewer_seen=False
-        self.transports=[];self.tasks=[];self.video=deque(maxlen=100);self.fallback_video=deque(maxlen=100);self.frames={}
+        self.transports=[];self.tasks=[];self.video=deque(maxlen=100);self.frames={}
+        self.activity=SpeechActivity();self.continuity=None;self.neutral_revision=-1
         self.pending_marks=[];self.ledger=PcmLedger();self.captions=deque(maxlen=20)
         self.counts=Counter();self.timings=deque(maxlen=300);self.stage_timings=deque(maxlen=300);self.states=Counter();self.render_reasons=Counter();self.published_reasons=Counter();self.replacement_window=deque(maxlen=3*self.fps);self.events=deque(maxlen=128);self.last_event=None;self.first_replacement_ms=None;self.last_render_state={}
         self.source_audio_rms=0.0;self.source_run=0;self.last_source_return=None;self.last_input_video=None;self.last_poll=time.monotonic()
@@ -179,6 +181,7 @@ class LiveSession:
             start=max(self.ledger.tail,phrase_start(self.now_sample(),self.headroom_ms))
             if self.audio_tail is not None:self.counts['audio_underruns']+=1
         self.ledger.append(pcm,start)
+        self.activity.append(pcm,start)
         self.audio_tail=start+len(pcm)//2
         self.counts['translated_samples']+=len(samples)
 
@@ -313,7 +316,7 @@ class LiveSession:
                 self.last_input_video=time.monotonic()
                 now=(self.last_input_video-self.epoch)*1000
                 item=(now,self.counts['source_frames'],data)
-                self.video.append(item);self.fallback_video.append(item)
+                self.video.append(item)
                 self.counts['source_frames']+=1
 
     def model_read_until(self):
@@ -353,20 +356,31 @@ class LiveSession:
             while self.video and self.video[0][0]<=ms-2000:
                 last_source_ms,last_id,last=self.video.popleft()
             batch,self.pending_marks=self.pending_marks,[]
+            speaking=self.activity.active(round(ms*RATE/1000))
             def render():
                 t=time.perf_counter();self.visual.push_marks(batch)
-                if last is None:return blank,{'state':'warming'},(time.perf_counter()-t)*1000,None
+                if last is None:return blank,{'state':'warming'},(time.perf_counter()-t)*1000,None,None,None
                 bgr=(self.colour.decode(last) if self.colour else decode_i420_fast(last,self.width,self.height));t1=time.perf_counter()
-                frame,state=self.visual.render(bgr,last_id,ms,source_time_ms=last_source_ms);t2=time.perf_counter()
+                frame,state=self.visual.render(bgr,last_id,ms,source_time_ms=last_source_ms,speech_active=speaking);t2=time.perf_counter()
                 encoded=self.colour.encode(frame) if self.colour else encode_i420_fast(frame);t3=time.perf_counter()
                 stages=dict(decode=(t1-t)*1000,visual=(t2-t1)*1000,encode=(t3-t2)*1000)
-                return encoded,state,(t3-t)*1000,stages
-            frame,state,elapsed,stages=await self.owner(render)
+                neutral=None
+                revision=getattr(self.visual,'neutral_revision',0)
+                if revision!=self.neutral_revision:
+                    image=getattr(self.visual,'neutral_frame',None)
+                    if image is not None:neutral=self.colour.encode(image) if self.colour else encode_i420_fast(image)
+                    self.neutral_revision=revision
+                return encoded,state,(time.perf_counter()-t)*1000,stages,neutral,getattr(self.visual,'identity_revision',0)
+            frame,state,elapsed,stages,neutral,identity=await self.owner(render)
+            if identity is not None:
+                if self.continuity is None:self.continuity=ClosedMouthVideo(blank)
+                self.continuity.update_neutral(neutral,identity)
             if stages:
                 self.stage_timings.append(stages)
                 # The mixer held an earlier pose because the mark after this frame had not arrived.
                 newest=state.get('newest_mark_ms')
                 if newest is None or newest<ms:self.counts['pose_late_frames']+=1
+            state=dict(state,identity_revision=identity)
             self.frames[index]=(frame,state);self.timings.append(elapsed)
             self.last_render_state=state
             self.render_reasons[state.get('reason') or state['state']]+=1
@@ -377,25 +391,19 @@ class LiveSession:
             index+=1
 
     async def video_publish(self):
-        index=0;last=None
+        index=0
         blank=bytes([16])*(self.width*self.height)+bytes([128])*(self.width*self.height//2)
         while True:
             current=int((time.monotonic()-self.epoch)*self.fps)
             if current>index:self.counts['missed_video_deadlines']+=current-index;index=current
             await asyncio.sleep(max(0,self.epoch+index/self.fps-time.monotonic()))
             ms=index*1000/self.fps
-            while self.fallback_video and self.fallback_video[0][0]<=ms-2000:
-                _,_,last=self.fallback_video.popleft()
             frame,state=self.frames.pop(index,(None,None))
-            if frame is None:
-                # Never replay a stale French mouth under newer PCM. The original
-                # delayed source is an explicit failure fallback at this deadline.
-                frame=last or blank
-                state=dict(state='degraded' if last else 'warming',reason='render_deadline_missed',mouth_replaced=False,samples=self.last_render_state.get('samples',0))
-                self.counts['render_fallback_frames']+=1
-            if self.last_input_video is not None and time.monotonic()-self.last_input_video>2:
-                frame=last or blank
-                state=dict(state='degraded',reason='source_video_stalled',mouth_replaced=False,samples=state.get('samples',0))
+            if frame is None:self.counts['render_fallback_frames']+=1
+            if self.continuity is None:self.continuity=ClosedMouthVideo(blank)
+            stalled=self.last_input_video is not None and time.monotonic()-self.last_input_video>2
+            frame,state=self.continuity.choose(frame,state,ms,stalled=stalled)
+            if state.get('neutral_hold'):self.counts['neutral_hold_frames']+=1
             stamp=self.epoch_ms+round(ms)
             await self.output.send(2,frame,stamp,stamp,self.width,self.height)
             self.record_frame(state,ms)
@@ -413,7 +421,7 @@ class LiveSession:
         if self.first_replacement_ms is not None:
             self.counts['post_activation_frames']+=1
             self.counts['post_activation_replacements']+=replaced
-        if self.first_replacement_ms is not None and not replaced:
+        if self.first_replacement_ms is not None and not replaced and not state.get('mouth_hidden'):
             if self.source_run==0:self.counts['source_return_runs']+=1
             self.source_run+=1
             self.counts['longest_source_return_frames']=max(self.counts['longest_source_return_frames'],self.source_run)

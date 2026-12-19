@@ -38,7 +38,7 @@ A refused update (`VALIDATION_ERROR` or `RATE_LIMIT_EXCEEDED`), a failed send, o
 
 ## Readiness and quality
 
-Warm-up, active replacement and degraded output are distinct states. A scene cut or identity loss invalidates calibration. Pose, occlusion, insufficient texture or missed deadlines may reveal the original mouth. Output can arrive at 30fps while fewer frames contain a generated mouth: inspect replacement share and source-return counters independently. The app remains experimental for arbitrary speakers; there is no claim of continuous replacement or perceptually verified lip sync.
+Warm-up, active replacement and degraded output are distinct states. A scene cut or identity loss invalidates calibration. Pose, occlusion, insufficient texture or missed deadlines pause the dubbed view on a validated whole-frame closed-mouth snapshot; before calibration or after identity reset the view is blank. Output can arrive at 30fps while fewer frames contain a generated mouth: inspect replacement share and source-return counters independently. The app remains experimental for arbitrary speakers; there is no claim of continuous replacement or perceptually verified lip sync.
 
 ## Ownership and lifetime
 
@@ -79,3 +79,11 @@ Routes below are backend-relative; nginx strips the public `/live-dub/` prefix. 
 ## Live mouth appearance
 
 The passive renderer uses unlit reference mouth-interior textures, so the lit renderer's teeth tint does not apply. The live path sets `render.mouthHighlightGain` to a slightly warm BGR linear-light gain. Only bright mouth-interior texels are attenuated through a smooth highlight gate; captured skin and lip textures are untouched. Other renderer callers default to unit gain and preserve their existing path. This addresses overly bright reference teeth, not identity-specific tooth geometry. Do not fix lip softness by blending original articulation back into the opaque mouth core.
+
+## Closed-mouth continuity and silence
+
+`continuity.py` owns the publication decision, translated-PCM activity intervals, visual silence settling and calibrated mouth-size hysteresis. The session's render worker generates a neutral snapshot once calibration is valid. Successful silent frames refresh that snapshot at most twice per second without an additional render. If speech starts before the first snapshot, the worker attempts one extra neutral render from the same validated observation. Snapshot encoding stays on the GL owner; the event-loop publisher receives immutable bytes.
+
+`ClosedMouthVideo` admits current successful generated frames, a validated closed-mouth snapshot or blank. Missing renders, failed registration/coverage and a stalled source never select raw source video. A hold freezes the whole snapshot, preserving its coordinates/identity. It latches for at least 100ms and until three good frames arrive; snapshot refresh cannot make an ongoing hold jump. Identity revisions invalidate the old neutral frame and reject generated frames still queued from the previous identity. The previous current-source fallback queue is removed.
+
+`SpeechActivity` reads the same final PCM16 appended to the immutable ledger. It ignores digital silence/dither and retains 60ms pre-roll and 140ms tail around audible translated samples. `SilencePose` ignores new model drift while quiet and settles the last audible pose to neutral over 100ms. It does not mute output or stop animation merely because the source speaker stopped talking. A closed-mouth hold can deliberately sacrifice motion/lip sync during degradation; report it as a pause, not successful articulation.

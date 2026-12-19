@@ -31,8 +31,9 @@ Caption/audio packets and the shared PCM ledger verify the integration, not mout
 ## Limitations
 
 Single publisher/single face, mostly frontal pose, passive closed-mouth warm-up. Tracking,
-coverage, pose and missed deadlines can reveal the original mouth. Source loss is explicitly
-degraded and can show frozen source video. Token renewal and end-to-end media encryption
+coverage, pose and missed deadlines pause publication on a validated closed-mouth frame.
+Before calibration or after an identity reset, the dubbed view waits blank. Source loss is explicitly
+degraded and freezes the validated closed-mouth snapshot. Token renewal and end-to-end media encryption
 keys are not implemented. Every listed target has passed provider-only checks; camera, Agora and
 renderer runs have used French only.
 An external input app requires appropriately scoped caller-supplied tokens; testing used
@@ -113,3 +114,11 @@ The corrected Yi face was also checked directly through the GPU passive composit
 The deployed pitch and reviewed recording are protected by the existing site login. Browser checks confirm the recording loads and plays from the local route. The portable HTML builder embeds the hash-checked recording for offline review.
 
 The compact studio layout passed the Chrome control-flow and desktop/mobile checks with no page errors. Selectors, microphone mute and language handoff remain above the videos; advanced connection/audio settings and diagnostics are collapsible below them.
+
+## Closed-mouth continuity checks
+
+The current Python suite runs 124 checks: 123 pass and the optional EGL shading check is skipped. Regression coverage includes failed registration, missed render deadlines, stalled input, snapshot refresh during a hold, queued frames from a previous identity, recovery hysteresis, translated-PCM silence and idle model drift. An actual publisher check verifies that missing/failed frames publish a closed-mouth snapshot and do not increment original-mouth return counters. Native Go checks/build and the export audit pass.
+
+A separate short Tesla T4 GPU compositor check admitted eight calibration samples, generated a closed-mouth snapshot, hid the original lips during an injected registration failure, and discarded the snapshot after an identity reset. It used the installed NVIDIA 580.196.07 runtime, without the obsolete private library overrides. No driver or global GPU library was changed.
+
+A 24-second browser observation on the deployed service used a stationary closed-mouth camera fixture and synthetic English speech through Agora, Palabra and the external A2C model. Chrome and the app shared the existing two-core slice. It published 746 output frames: 392 generated frames and 224 closed-mouth hold frames, with the remaining frames waiting blank for readiness. The session produced 282,360 translated samples, observed both active speech and silence-gated poses, and recorded zero original-mouth returns and no page errors. Final output receive rate was 30fps; rendering median/p95 was 42.4/55.1ms. These holds are protective freezes, not successful articulation. The fixture does not establish stability for a moving face, acoustic translation quality or perceptual lip sync. Private evidence is in `.run/flicker-check.json`.

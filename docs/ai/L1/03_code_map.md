@@ -13,6 +13,7 @@
 | Shared translated audio and A2C | `pcm_ledger.py`, `live_audio.py`, `a2c52.py` |
 | Calibration and composite | `passive_mouth.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py` |
 | Renderer and colour | `renderer.py`, `shaders.py`, `gpu_colour.py`, `colour709.py` |
+| Closed-mouth holds and silence gating | `continuity.py` |
 | Guards and lifetime | `live_guard.py`, `limits.py` |
 | Native connection/framing | `agora_transport.py`, `transport/agora/` |
 | Page | `live_dub/web/index.html`, `app.js`, `style.css` |

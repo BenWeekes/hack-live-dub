@@ -4,8 +4,8 @@
 
 ## Visual quality and timing
 
-- Received 30fps can include original-mouth fallback. Check replacement share, source-return runs and degraded state.
-- Warm-up needs admitted natural closed-mouth samples. Large poses, occlusions, scene changes and inadequate texture can prevent replacement.
+- Received 30fps can include closed-mouth snapshot holds. Check generated share, neutral-hold frames and degraded state; holds are not successful articulation. The short continuity trial used a stationary face; moving-face visual quality remains unverified.
+- Warm-up needs admitted natural closed-mouth samples. Large poses, occlusions, scene changes and inadequate texture can prevent replacement. These pause the dubbed view closed or blank rather than revealing source articulation.
 - The two-second delay applies to dubbed source video. Translation availability varies by provider; independent French STT and perceptual phoneme alignment remain separate checks.
 - The original preview is deliberately silent and live. Do not add its source audio to translated playback.
 

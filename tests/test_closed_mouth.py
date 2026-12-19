@@ -1,0 +1,128 @@
+"""Do not expose source lips on render failure, tracking loss or silent output."""
+import asyncio
+from pathlib import Path
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+import numpy as np
+from live_dub.continuity import ClosedMouthVideo, SpeechActivity, SilencePose, minimum_mouth_width
+from live_dub.live_session import LiveSession
+
+
+class ClosedMouthChecks(unittest.TestCase):
+    def video(self):
+        v=ClosedMouthVideo(b'blank')
+        v.update_neutral(b'closed',0)
+        return v
+
+    def test_no_failed_source_frame_can_be_published(self):
+        for state in [None,{'state':'warming'},{'mouth_replaced':False,'reason':'frontal_registration_required'},
+                      {'mouth_replaced':False,'reason':'source_mouth_exceeds_opaque_region'}]:
+            v=self.video()
+            frame,status=v.choose(b'original-english-mouth',state,0)
+            self.assertEqual(frame,b'closed')
+            self.assertTrue(status['neutral_hold']);self.assertTrue(status['mouth_hidden'])
+            self.assertFalse(status['mouth_replaced'])
+
+    def test_deadline_and_stalled_source_use_closed_not_old_open_pose(self):
+        for stalled in [False,True]:
+            v=self.video();v.choose(b'generated-open',{'mouth_replaced':True},0)
+            frame,status=v.choose(None if not stalled else b'generated-open',{'mouth_replaced':True},33,stalled=stalled)
+            self.assertEqual(frame,b'closed')
+            self.assertTrue(status['neutral_hold'])
+
+    def test_warmup_is_blank_and_scene_reset_cannot_reuse_old_identity(self):
+        v=ClosedMouthVideo(b'blank')
+        self.assertEqual(v.choose(b'source',{'mouth_replaced':False},0)[0],b'blank')
+        v.update_neutral(b'old-person-closed',0)
+        v.update_neutral(None,1)
+        self.assertEqual(v.choose(b'new-person-source',{},100)[0],b'blank')
+        v.update_neutral(b'new-person-closed',1)
+        self.assertEqual(v.choose(None,None,133)[0],b'new-person-closed')
+
+    def test_rendered_frames_queued_before_identity_reset_are_rejected(self):
+        v=self.video()
+        old=dict(state='active',mouth_replaced=True,identity_revision=0)
+        self.assertEqual(v.choose(b'old-person-generated',old,0)[0],b'old-person-generated')
+        # Rendering runs ahead of publication; old generated frames can still be queued.
+        v.update_neutral(None,1)
+        frame,status=v.choose(b'old-person-generated',old,33)
+        self.assertEqual(frame,b'blank')
+        self.assertFalse(status['mouth_replaced'])
+        v.update_neutral(b'new-person-closed',1)
+        frame,status=v.choose(b'old-person-generated',old,66)
+        self.assertEqual(frame,b'new-person-closed')
+        self.assertEqual(status['reason'],'identity_changed')
+
+    def test_recovery_requires_stable_frames_and_minimum_hold(self):
+        v=self.video();v.choose(b'generated',{'mouth_replaced':True},0)
+        v.choose(None,None,33)
+        for stamp in [66,99,132]:
+            self.assertEqual(v.choose(b'generated',{'mouth_replaced':True},stamp)[0],b'closed')
+        self.assertEqual(v.choose(b'generated',{'mouth_replaced':True},165)[0],b'generated')
+        v.choose(None,None,198)
+        v.choose(b'generated',{'mouth_replaced':True},231)
+        v.choose(None,None,264)
+        self.assertEqual(v.choose(b'generated',{'mouth_replaced':True},297)[0],b'closed')
+
+    def test_neutral_refresh_does_not_make_a_hold_jump(self):
+        v=self.video();v.choose(b'generated',{'mouth_replaced':True},0)
+        v.choose(None,None,33)
+        v.update_neutral(b'newer-closed',0)
+        self.assertEqual(v.choose(None,None,66)[0],b'closed')
+
+    def test_microphone_silence_does_not_cancel_queued_translation(self):
+        a=SpeechActivity();start=48000
+        a.append(np.full(480,1200,'<i2').tobytes(),start)
+        self.assertFalse(a.active(0))
+        self.assertTrue(a.active(start))
+        self.assertTrue(a.active(start+4800))
+        self.assertFalse(a.active(start+12000))
+        self.assertLessEqual(len(a.intervals),2048)
+
+    def test_digital_silence_and_dither_cannot_drive_idle_animation(self):
+        a=SpeechActivity()
+        a.append(bytes(48000*2),0)
+        a.append(np.full(48000,2,'<i2').tobytes(),48000)
+        self.assertFalse(a.active(1000));self.assertFalse(a.active(50000))
+        gate=SilencePose()
+        for stamp in range(0,1000,33):
+            np.testing.assert_array_equal(gate.apply([.4,.2],stamp,False),[0,0])
+
+    def test_silence_closure_uses_last_pose_not_new_model_drift(self):
+        gate=SilencePose()
+        gate.apply([.8,.4],0,True)
+        np.testing.assert_allclose(gate.apply([.9,.9],33,False),[.8,.4])
+        np.testing.assert_allclose(gate.apply([.9,.9],83,False),[.4,.2])
+        np.testing.assert_array_equal(gate.apply([.9,.9],133,False),[0,0])
+        np.testing.assert_array_equal(gate.apply([.9,.9],1000,False),[0,0])
+        np.testing.assert_allclose(gate.apply([.2,.1],1033,True),[.2,.1])
+
+    def test_size_hysteresis_preserves_calibrated_29px_face(self):
+        self.assertLess(29,minimum_mouth_width(7))
+        self.assertGreater(29,minimum_mouth_width(8))
+        self.assertGreaterEqual(minimum_mouth_width(8),24)
+
+
+class PublishedMouthChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_actual_publisher_never_uses_failed_source_or_missing_render(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','fr')
+            s.epoch=time.monotonic()+.01;s.epoch_ms=1000;s.last_input_video=time.monotonic()
+            s.continuity=ClosedMouthVideo(b'blank');s.continuity.update_neutral(b'closed',0)
+            s.frames[0]=(b'original-english',{'state':'degraded','mouth_replaced':False})
+            sent=[];done=asyncio.Event()
+            async def send(kind,data,*args):
+                sent.append(data)
+                if len(sent)>=3:done.set()
+            s.output=SimpleNamespace(send=send)
+            task=asyncio.create_task(s.video_publish())
+            try:
+                await asyncio.wait_for(done.wait(),1)
+                self.assertEqual(sent,[b'closed']*3)
+                self.assertEqual(s.counts['neutral_hold_frames'],3)
+                self.assertEqual(s.counts['source_return_runs'],0)
+            finally:
+                task.cancel();await asyncio.gather(task,return_exceptions=True)
+                await s.close()

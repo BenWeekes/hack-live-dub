@@ -27,7 +27,7 @@ The live unlit mouth attenuates bright interior highlights separately from the c
 
 ## Lifetime and readiness
 
-One controller admits one session. Its lifetime includes startup and is capped at three minutes. Warm-up, replacement active and degraded states describe visual readiness separately from output FPS. Pressure closes media and blocks new starts while leaving the HTTP controller available. Provider sending has a bounded queue independent of video ingest.
+One controller admits one session. Its lifetime includes startup and is capped at three minutes. Warm-up, replacement active and degraded states describe visual readiness separately from output FPS. Degraded publication freezes a validated closed-mouth frame; unknown identity waits blank. Translated-PCM activity gates idle poses to neutral, independently of the microphone. Pressure closes media and blocks new starts while leaving the HTTP controller available. Provider sending has a bounded queue independent of video ingest.
 
 ## Related Deep Dives
 

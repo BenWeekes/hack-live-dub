@@ -55,6 +55,7 @@
   ],
   "new_modules": [
     "channel",
+    "continuity",
     "limits"
   ],
   "reference_asset_count": 8,

@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from .face_reference import LandmarkMap, uv_screen_table
+from .continuity import SilencePose, minimum_mouth_width
 
 # Rigid registration excludes all source lip/jaw landmarks.
 ANCHORS = np.array([33, 133, 362, 263, 168, 6, 197, 195, 5, 4, 1, 98, 327])
@@ -99,6 +100,7 @@ class PassiveMouth:
         self.analytic_jaw = analytic_jaw
         self.landmark_delegate = landmark_delegate
         self.last_good = None
+        self.identity_revision = 0
         self.reset_counts = {}
         self.jaw_correction = jaw_correction
         self.owner = threading.get_ident()
@@ -235,6 +237,7 @@ class PassiveMouth:
             raise RuntimeError('Passive mouth/GL used outside its owner thread')
 
     def reset(self, reason='manual'):
+        self.identity_revision = getattr(self, 'identity_revision', 0)+1
         if hasattr(self,'reset_counts') and (self.samples or self.patch is not None or self.last_good is not None):
             self.reset_counts[reason]=self.reset_counts.get(reason,0)+1
         if getattr(self,'crop_landmark_model',None) and self.detector is not None:
@@ -249,12 +252,12 @@ class PassiveMouth:
         self.patch = None
         self.shapes = []
 
-    def render(self, frame, values, source_ms, output_ms=None):
+    def render(self, frame, values, source_ms, output_ms=None, allow_hold=True):
         clock = source_ms if output_ms is None else output_ms
         output, status = self._render(frame, values, source_ms)
         if getattr(self,"deferred_calibration",False):
             status=dict(status,reset_counts=dict(getattr(self,"reset_counts",{})))
-        if not self.steady:
+        if not self.steady or not allow_hold:
             return output, status
         if status.get('mouth_replaced'):
             if self.last_good is None or self.last_good[1] != source_ms:
@@ -321,7 +324,7 @@ class PassiveMouth:
         # Frontal-only gate; explicitly fails rather than using source lip motion.
         eye_axis = landmarks[263]-landmarks[33]
         nose_fraction = np.dot(landmarks[1]-landmarks[33], eye_axis)/max(np.dot(eye_axis, eye_axis), 1)
-        if mouth_width < 30 or not .3 < nose_fraction < .7 or np.percentile(residual, 90) > (8 if self.samples >= 3 else 12):
+        if mouth_width < minimum_mouth_width(self.samples) or not .3 < nose_fraction < .7 or np.percentile(residual, 90) > (8 if self.samples >= 3 else 12):
             return frame.copy(), {'state':'degraded', 'reason':'frontal_registration_required', 'samples':self.samples,
                                   'mouth_width':float(mouth_width), 'nose_fraction':float(nose_fraction),
                                   'registration_p90':float(np.percentile(residual,90))}
@@ -470,6 +473,11 @@ class PassiveCompositor:
         try:
             self.width, self.height, self.fps = width, height, fps
             self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)
+            self.silence_pose = SilencePose()
+            self.neutral_frame = None
+            self.neutral_revision = 0
+            self.neutral_time = -1000
+            self.identity_revision = self.worker.identity_revision
         except BaseException:
             self.worker.close()
             raise
@@ -482,17 +490,34 @@ class PassiveCompositor:
         if newest is not None:
             self.mixer.discard_before(newest-2000)
 
-    def render(self, bgr, source_frame_id, output_ms, source_time_ms=None):
+    def render(self, bgr, source_frame_id, output_ms, source_time_ms=None, speech_active=True):
         self.worker._owner()
         if bgr.shape != (self.height, self.width, 3):
             raise ValueError('Resolution change requires passive compositor reset')
         self.mixer.discard_before(output_ms-1000)
-        values = self.mixer.tick(output_ms)
+        values = self.silence_pose.apply(self.mixer.tick(output_ms), output_ms, speech_active)
         # This clock is only the monotonic tracking observation clock. Audio poses
         # use output_ms, not this source observation ID.
-        image, status = self.worker.render(bgr, values, round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms), output_ms=output_ms)
+        image, status = self.worker.render(bgr, values, round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms), output_ms=output_ms, allow_hold=False)
+        if self.identity_revision != self.worker.identity_revision:
+            self.identity_revision = self.worker.identity_revision
+            self.neutral_frame = None
+            self.neutral_revision += 1
+            self.silence_pose = SilencePose()
+        if status.get('mouth_replaced') and not status.get('observation_held'):
+            if not np.any(values) and output_ms-self.neutral_time >= 500:
+                self.neutral_frame = image
+                self.neutral_time = output_ms
+                self.neutral_revision += 1
+            elif self.neutral_frame is None:
+                stamp=round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms)
+                neutral, neutral_state=self.worker.render(bgr,np.zeros_like(values),stamp,output_ms=output_ms,allow_hold=False)
+                if neutral_state.get('mouth_replaced'):
+                    self.neutral_frame=neutral
+                    self.neutral_time=output_ms
+                    self.neutral_revision+=1
         rendered_id = (round(status['held_source_ms']*self.fps/1000) if source_time_ms is None else None) if status.get('observation_held') else source_frame_id
-        return image, dict(status, face_detected=self.worker.last_landmarks is not None, rendered_source_frame_id=rendered_id,
+        return image, dict(status, speech_active=bool(speech_active), face_detected=self.worker.last_landmarks is not None, rendered_source_frame_id=rendered_id,
                            animation_time_ms=output_ms, newest_mark_ms=self.mixer.newest_ms())
 
     def close(self):

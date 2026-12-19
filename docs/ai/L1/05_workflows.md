@@ -22,7 +22,7 @@ All heavy workers, including compiler, source publisher and Chrome, must join th
 
 ## Deploy and diagnose
 
-Use the service and nginx templates with private paths/settings. For the installed host, check `systemctl status live-dub.service` and its journal; private session diagnostics are in ignored `.run/sessions/`. Check controller availability, admission pressure and named failing components before starting another run. Keep tokens/captions out of shared output.
+Use the service and nginx templates with private paths/settings. For the installed host, check `systemctl status live-dub.service` and its journal; private session diagnostics are in ignored `.run/sessions/`. Check controller availability, admission pressure and named failing components before starting another run. After a reboot, verify EGL uses the installed driver rather than stale private compatibility overrides; see operations. Keep tokens/captions out of shared output.
 
 The compact toolbar keeps language and microphone controls visible; expand Audio & Agora settings below the videos for connection/playback options and Session details for diagnostics.
 

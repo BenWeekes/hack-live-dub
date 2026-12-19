@@ -53,13 +53,13 @@ immutable sample ledger. Opus/H.264 change received bytes; hashes verify SDK inp
 
 ## Status and mute
 
-Warm-up collects eight admitted natural closed-mouth observations, with sample count
-shown. **Generated mouth active** means a replacement frame was submitted. **Degraded**
-means the source mouth may be visible: pose, texture coverage, missing video or a render
-deadline can prevent replacement. The last90-frame replacement share and source-return
-run/longest counters distinguish this from received FPS. Losing identity or a scene cut
-clears calibration. The existing brief hold uses the current translated pose; it never
-replays an old generated pose under new audio. Large poses/occlusions remain unsupported.
+Warm-up collects eight admitted natural closed-mouth observations, with sample count shown. The dubbed view stays blank until a valid generated frame and closed-mouth snapshot exist. **Generated mouth active** means a replacement frame was submitted. **Dubbing ready · translated audio silent** means the translated PCM is quiet and the mouth has settled to neutral.
+
+**Dubbing paused · holding closed mouth** means tracking, coverage or a render deadline was uncertain. The publisher freezes a validated whole-frame closed-mouth snapshot; it does not show current source articulation or overlay an old patch at new coordinates. Recovery requires three good rendered frames and at least 100ms of hold to avoid rapid switching. Neutral snapshots cannot change mid-hold. A scene/identity reset discards the old snapshot and returns the dubbed view to waiting. Large poses and occlusion remain unsupported; this policy is a controlled pause, not a claim of continuous lip sync.
+
+Initial acquisition requires a 30px mouth width; an already calibrated identity remains accepted down to 24px, with pose/registration/opacity checks unchanged. This hysteresis avoids repeated rejection around the acquisition boundary. Speech activity is measured from committed translated PCM, independent of the microphone. After the output becomes quiet, the last pose settles to zero over 100ms rather than following idle model fluctuations. A short activity tail preserves word endings.
+
+The last 90-frame generated share and closed-mouth hold count distinguish delivery FPS, generated motion and protective pauses. Original-mouth return counters exclude protected neutral holds. Losing identity or a scene cut clears calibration. No deadline fallback publishes the original delayed video.
 
 **Mute microphone** disables camera audio capture/publication and gates translator input.
 In existing-channel mode **Mute translation input** gates only the server input; it does
