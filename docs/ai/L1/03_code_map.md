@@ -11,7 +11,7 @@
 | Channel/UID/token validation | `live_dub/channel.py` |
 | Provider selection/adapters | `translation.py`, `live_translate.py`, `palabra_translate.py` |
 | Shared translated audio and A2C | `pcm_ledger.py`, `live_audio.py`, `a2c52.py` |
-| Calibration and composite | `passive_mouth.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py` |
+| Calibration and composite | `passive_mouth.py`, `face_warp.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py`, `analytic_jaw.py` |
 | Renderer and colour | `renderer.py`, `shaders.py`, `gpu_colour.py`, `colour709.py` |
 | Closed-mouth holds and silence gating | `continuity.py` |
 | Guards and lifetime | `live_guard.py`, `limits.py` |

@@ -96,3 +96,8 @@ send timeout. On backlog, the oldest unsent source packet is dropped and counted
 ## Compact studio layout
 
 The main toolbar keeps source, provider, target language, Start/Stop/Reset and microphone mute above the videos. Session status and language handoff stay visible. Expand Audio & Agora settings below the videos for playback controls and connection details; choosing an existing publisher opens those settings automatically. Session details contains counters and diagnostics. The event mark stays prominent in the header for recordings.
+
+
+## Source muscle motion
+
+The live composite uses a calibrated lower-face patch from left cheek to right cheek and down to the chin. Its opaque interior hides source cheek/chin changes as well as source lips; translated PCM controls the generated mouth and silence returns it to neutral. The upper face and head pose remain live. The contour feather and changed silhouettes can still expose differences, so mostly frontal pose and a stable, unobstructed camera view remain important. Use Clear scene for a new speaker/reference rather than expecting an automatic reset.

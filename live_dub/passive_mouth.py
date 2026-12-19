@@ -84,13 +84,14 @@ class Landmarks:
 
 
 class PassiveMouth:
-    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True):
+    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True, lower_face=False):
         if landmark_delegate not in ("cpu","gpu") or (crop_landmark_model and landmark_delegate=="gpu"):
             raise ValueError("GPU delegate requires the original task model")
         if deferred_calibration and not steady:
             raise ValueError("Deferred calibration requires steady mouth mode")
         if adaptive_mouth_mask and not (jaw_correction and steady and local_mouth_skin and direct_mouth_sampling):
             raise ValueError("Adaptive mouth mask requires jaw correction and steady localized direct mouth")
+        self.lower_face = lower_face
         self.automatic_scene_reset = automatic_scene_reset
         self.adaptive_mouth_mask=adaptive_mouth_mask
         self.deferred_calibration = deferred_calibration
@@ -159,12 +160,14 @@ class PassiveMouth:
         centre = (self.reference[0]+self.reference[17])/2
         width = np.linalg.norm(self.reference[61]-self.reference[291])
         keep = (abs(screen-centre) < width*1.4).all(1)
+        if self.lower_face:
+            keep = screen[:,1] >= min(self.reference[234,1],self.reference[454,1])-width*.15
         self.ys, self.xs, screen = self.ys[keep], self.xs[keep], screen[keep]
         if len(screen) < 100:
             raise ValueError('Insufficient visible reference mouth texels')
         self.atlas_map = LandmarkMap(self.reference, screen)
         from .face_warp import ReferenceDomain
-        self.reference_domain = ReferenceDomain(self.reference)
+        self.reference_domain = ReferenceDomain(self.reference,lower_face=self.lower_face)
         self.texture = original.astype(np.float32)
         self.original_texture = self.texture.copy()
         self.count = np.zeros((self.atlas_size, self.atlas_size), np.int32)
@@ -370,7 +373,7 @@ class PassiveMouth:
             publish_calibration = not getattr(self,"deferred_calibration",False) or self.samples==8
             if self.samples >= 3 and self.samples <= 8 and publish_calibration:
                 from .face_warp import IdentityPatch
-                self.patch = IdentityPatch(self.reference, self.shape, self.reference_domain, compact=self.jaw_correction, localized=self.local_mouth_skin,direct=self.direct_mouth_sampling,adaptive_mask=self.adaptive_mouth_mask)
+                self.patch = IdentityPatch(self.reference, self.shape, self.reference_domain, compact=self.jaw_correction, localized=self.local_mouth_skin,direct=self.direct_mouth_sampling,adaptive_mask=self.adaptive_mouth_mask,lower_face=self.lower_face)
             if publish_calibration:
                 texture = np.uint8(np.clip(self.texture, 0, 255))
                 for primitive in self.renderer.face_prims:
@@ -472,7 +475,7 @@ class PassiveCompositor:
     """Same owner-thread interface as CalibratedCompositor, engineering use only."""
 
     def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False):
-        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False)
+        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False,lower_face=True)
         try:
             self.width, self.height, self.fps = width, height, fps
             self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)

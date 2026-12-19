@@ -55,7 +55,7 @@ Provider sending is separate from video ingest. A bounded queue drops the oldest
 | Source app/channel/UID validation and tokens | `live_dub/channel.py` |
 | Provider factory and adapters | `translation.py`, `live_translate.py`, `palabra_translate.py` |
 | Committed translated audio / inference | `pcm_ledger.py`, `live_audio.py`, `a2c52.py` |
-| Face calibration and replacement | `passive_mouth.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py` |
+| Face calibration and replacement | `passive_mouth.py`, `face_warp.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py`, `analytic_jaw.py` |
 | Mesh drawing and conversion | `renderer.py`, `shaders.py`, `gpu_colour.py`, `colour709.py` |
 | Process framing / native Agora | `agora_transport.py`, `transport/agora/` |
 | Resource monitoring / duration policy | `live_guard.py`, `limits.py` |
@@ -72,6 +72,7 @@ Routes below are backend-relative; nginx strips the public `/live-dub/` prefix. 
 | GET `/api/session/{id}` | Status, captions, timing, remaining lifetime, FPS, replacement diagnostics and `language_switch` state; refreshes heartbeat. |
 | POST `/api/session/{id}/input` | Boolean `muted`, optional boolean `echo_cancellation`; gates translator input. |
 | POST `/api/session/{id}/language` | String `language`; asks a session that supports it to change target at the next phrase boundary and returns the `language_switch` state: switchable targets, active and pending targets, phase (`draining` or `applying`), last failure and counters. A target outside `switchable` is refused with 400. |
+| POST `/api/session/{id}/scene` | Explicitly replace the face calibration on the GL owner while translation continues. Holds the last closed whole frame during reacquisition. |
 | POST `/api/session/{id}/stop` | Closes the session and returns its final report. |
 
 `channel.py` owns accepted channel field validation; `LiveSession.report()` owns report fields; `web/app.js` is their browser consumer. Read these together when changing a contract. Provider errors expose component names and allowlisted numeric/category metadata, never raw provider exception text. Native transport uses bounded binary audio/video packets with capture/presentation timestamps over inherited descriptors; its private configuration file is removed on readiness or failure cleanup.
@@ -92,3 +93,10 @@ The passive renderer uses unlit reference mouth-interior textures, so the lit re
 ## Manual scene control
 
 `POST /api/session/{id}/scene` requires the same authenticated origin as other controls. The page enables Clear scene only in an active session. It queues `PassiveCompositor.clear_scene()` on the GL owner, clears identity samples, texture/shape and the current neutral snapshot, and increments the identity revision without interrupting the translator, PCM ledger or RTC clients. Video publication holds the previous closed whole frame until the new calibration is ready. The live worker disables automatic scene-cut and tracking-timeout calibration resets; observation, pose and coverage failures still pause replacement. A different speaker needs an explicit Clear scene or a new session.
+
+
+## Lower-face coverage
+
+The live `PassiveCompositor` enables `lower_face` on the passive worker and identity patch. Closed-mouth calibration captures visible skin from the cheek line through the chin, rather than only the region near the lips. The immutable reference domain spans the face so both cheeks have valid inverse mappings. A lower-face oval boundary defines the patch; its interior is opaque, with a short inward feather at the contour and invalid mapping cells. The adaptive guard still checks the full source-mouth mask and generated lip contour, but does not shrink this broader skin patch back to the union of the two mouths.
+
+The current generated rig and calibrated neutral skin therefore replace source cheek and chin changes inside that opaque area during both translated speech and silence. The mapping uses the calibrated neutral shape and rigid non-mouth anchors, not current source lip/muscle positions. Upper-face expression, rigid pose, background and boundary feather remain sourced from the input. This is broader lower-face control, not full-head expression synthesis or a guarantee against every silhouette/occlusion artifact. Invalid registration or coverage still selects the protected closed whole frame. `lower_face_replaced` in render state identifies this path.

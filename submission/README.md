@@ -8,9 +8,7 @@ This directory holds the submission data and recording guidance. Team: Ben Weeke
 - `yi-demo.mp4`: supplied recording, transcoded for presentation; it demonstrates the existing switching version, before this submission's teeth shading change.
 - [Component credits](../NOTICE.md): Trulience A2C and external-model licensing boundary.
 
-The published event schedule is kickoff December 20, 2026 at 10:00 Beijing, final code/materials due December 21 at 12:00 Beijing, and presentations December 22. It asks for code in an internal repository and an HTML pitch. This GitHub package is preparation, not proof of final submission or eligibility. Preserve the real provenance and commit times; a fresh repository does not make earlier work newly authored. Source: https://hackday.agoralab.co/.
-
-Outstanding delivery details: organizer/internal repository destination, Ben's recording and confirmation that the materials were accepted. No site login, provider credentials, model weights or private runtime logs belong in this package.
+[Event requirements and remaining actions](event-requirements.md) is the owner for dates, repository access, presentation format and voting. The website permits prerecorded demos; the December 19 organizer huddle confirms a 10-minute presentation plus 5-minute Q&A, recommends a short demo video with narration, and accepts GitHub when Tomas can access the code. Final code/materials are due December 21 at noon Beijing; presentations are December 22.
 
 For a single-file offline presentation, run `python3 scripts/build_pitch.py`. It verifies the reviewed video hash and writes `.build/submission/live-dub.html` with inline styles, the event mark and the embedded demo. That file can be opened without this server, GitHub access or a network connection; external links remain optional.
 

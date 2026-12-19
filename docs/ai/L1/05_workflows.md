@@ -32,7 +32,7 @@ In the page, Stop or Reset before changing provider/language/source. The excepti
 
 ## Hackathon delivery
 
-Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the submission package for team fields and recording guidance. The supplied recording is hash-checked; no private settings or weights belong in delivery artifacts.
+Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the submission package for team fields and recording guidance. The supplied recording is hash-checked; no private settings or weights belong in delivery artifacts. Overseas participants may use a prerecorded demo with remote Q&A. Deliver the HTML pitch and code by the event deadline. Organizer huddle guidance accepts GitHub when Tomas can access it; dates, presentation format and remaining actions are owned by `submission/event-requirements.md`.
 
 ## Related Deep Dives
 

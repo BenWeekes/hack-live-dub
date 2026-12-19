@@ -136,6 +136,34 @@ class PassiveGeometryChecks(unittest.TestCase):
         self.assertEqual(state['reason'],'mouth_region_exceeds_valid_texture')
         np.testing.assert_array_equal(failed,frame)
 
+    def test_lower_face_replacement_hides_both_cheeks_and_chin_motion(self):
+        patch=self.patch();patch.localized=patch.direct=patch.adaptive_mask=patch.lower_face=True
+        yy,xx=np.mgrid[:64,:64]
+        patch.mapx,patch.mapy=xx.astype('f4'),yy.astype('f4')
+        patch.mapping_support=np.ones((64,64),np.float32)
+        patch.support_alpha=np.zeros((64,64),np.float32)
+        patch.support_alpha[12:60,6:58]=1
+        patch.alpha=patch.support_alpha.copy()
+        patch.weighted_mapx=patch.mapx.copy();patch.weighted_mapy=patch.mapy.copy()
+        frame=np.full((64,64,3),50,np.uint8)
+        generated=np.dstack((xx+70,yy+80,xx+yy+40)).astype('u1')
+        landmarks=np.full((468,2),32,np.float32)
+        source=np.zeros((64,64),np.uint8);source[29:36,27:37]=255
+        contour=np.array([[28,30],[36,30],[36,36],[28,36]],np.float32)
+        transform=np.array([[1.,0,0],[0,1.,0]])
+        baseline,state=patch.composite(frame,generated,transform,landmarks,source_mask=source,generated_points=contour)
+        self.assertTrue(state['lower_face_replaced'])
+        changed=frame.copy()
+        regions=[np.s_[20:26,10:18],np.s_[20:26,46:54],np.s_[49:55,25:39]]
+        for region in regions:changed[region]=[0,255,0]
+        output,state=patch.composite(changed,generated,transform,landmarks,source_mask=source,generated_points=contour)
+        self.assertTrue(state['mouth_replaced'])
+        for region in regions:
+            np.testing.assert_array_equal(output[region],baseline[region])
+            np.testing.assert_array_equal(output[region],generated[region])
+        np.testing.assert_array_equal(output[:10],frame[:10])
+        np.testing.assert_array_equal(output[:,60:],frame[:,60:])
+
     def test_generated_geometry_must_also_fit_patch(self):
         patch=self.patch()
         yy,xx=np.mgrid[:8,:8]

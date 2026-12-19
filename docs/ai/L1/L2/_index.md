@@ -12,3 +12,5 @@ Load the relevant owning project document only when its L1 summary is insufficie
 | [Validation](../../../validation.md) | Measured evidence and outstanding quality gates | Assessing readiness or planning a live check |
 | [Deployment](../../../../deploy/README.md) | systemd/nginx installation | Moving or configuring a deployment |
 | [Submission and recording](../../../../submission/README.md) | RTE pitch, team data and recording guide | Preparing hackathon delivery |
+
+[Event delivery requirements](../../../../submission/event-requirements.md) owns the verified schedule, organizer clarifications, presentation format and remaining actions.

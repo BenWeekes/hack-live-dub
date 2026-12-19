@@ -5,16 +5,22 @@ import numpy as np
 from .face_reference import LandmarkMap
 
 
+LOWER_FACE = [234,93,132,58,172,136,150,149,176,148,152,377,400,378,379,365,397,288,361,323,454]
+
+
 class ReferenceDomain:
     """Immutable reference-only mapping, shared by all captured shape updates."""
 
-    def __init__(self, reference):
+    def __init__(self, reference, lower_face=False):
         self.reference = np.array(reference, copy=True)
         self.reference.setflags(write=False)
         width = np.linalg.norm(reference[61]-reference[291])
         centre = (reference[0]+reference[17])/2
         low = np.maximum(np.floor(centre-width*1.3), 0).astype(int)
         high = np.minimum(np.ceil(centre+width*1.3), 512).astype(int)
+        if lower_face:
+            low = np.maximum(np.floor(reference.min(0)-8), 0).astype(int)
+            high = np.minimum(np.ceil(reference.max(0)+8), 512).astype(int)
         self.origin = low
         self.origin.setflags(write=False)
         ry, rx = np.mgrid[low[1]:high[1], low[0]:high[0]]
@@ -25,9 +31,10 @@ class ReferenceDomain:
 
 
 class IdentityPatch:
-    def __init__(self, reference, shape, domain=None, compact=False, localized=False, direct=False, adaptive_mask=False):
+    def __init__(self, reference, shape, domain=None, compact=False, localized=False, direct=False, adaptive_mask=False, lower_face=False):
         if adaptive_mask and not (localized and direct):
             raise ValueError("Adaptive mouth mask requires localized direct sampling")
+        self.lower_face = lower_face
         self.adaptive_mask=adaptive_mask
         width = np.linalg.norm(shape[61]-shape[291])
         centre = (shape[0]+shape[17])/2
@@ -36,6 +43,10 @@ class IdentityPatch:
         self.compact = compact
         lower = np.floor(centre-[width*1.08, width*1.03]).astype(int)
         upper = np.ceil(centre+[width*1.08, width*1.03]).astype(int)
+        if lower_face:
+            outline = np.asarray(shape)[LOWER_FACE]
+            lower = np.floor(outline.min(0)-8).astype(int)
+            upper = np.ceil(outline.max(0)+8).astype(int)
         lower = np.maximum(lower, 0)
         upper = np.minimum(upper, 512)
         self.x0, self.y0 = lower
@@ -49,6 +60,12 @@ class IdentityPatch:
         self.localized = localized
         self.direct = direct
         self.alpha = np.clip((1-radius)/(.15 if compact else .20), 0, 1).astype('f4')
+        if lower_face:
+            # Cover the neutral cheeks and chin, with a feather only at the face boundary.
+            mask = np.zeros(xx.shape, np.uint8)
+            cv2.fillConvexPoly(mask, cv2.convexHull(np.rint(outline-lower).astype(np.int32)), 1)
+            distance = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+            self.alpha = np.clip(distance/max(3.,width*.08), 0, 1).astype('f4')
         self.alpha *= mapping.valid.reshape(xx.shape)
         self.mapping_support=mapping.valid.reshape(xx.shape).astype("f4") if adaptive_mask else self.alpha
         if adaptive_mask:
@@ -56,6 +73,7 @@ class IdentityPatch:
             padded=cv2.copyMakeBorder(self.mapping_support.astype('u1'),1,1,1,1,cv2.BORDER_CONSTANT,value=0)
             distance=cv2.distanceTransform(padded,cv2.DIST_L2,5)[1:-1,1:-1]
             self.support_alpha=np.clip(distance/max(3.,width*.08),0,1).astype('f4')
+            if lower_face:self.support_alpha=np.minimum(self.support_alpha,self.alpha)
         if direct:
             if adaptive_mask:
                 self.weighted_mapx=np.where(self.mapping_support>0,self.mapx,0).astype('f4')
@@ -63,7 +81,7 @@ class IdentityPatch:
             else:
                 self.weighted_mapx=self.mapx*self.alpha
                 self.weighted_mapy=self.mapy*self.alpha
-        domain = ReferenceDomain(reference) if domain is None else domain
+        domain = ReferenceDomain(reference,lower_face=lower_face) if domain is None else domain
         if not np.array_equal(reference, domain.reference):
             raise ValueError('Cached reference domain belongs to another mesh reference')
         self.ref_origin = domain.origin
@@ -106,8 +124,8 @@ class IdentityPatch:
         if getattr(self,'localized',False) and generated_points is not None and source_mask is not None:
             if source_mask.shape != (h,w):
                 raise ValueError('Source mouth mask shape mismatch')
-            # Limit generated skin to the union of the real source mouth and
-            # animated mouth, rather than covering the surrounding cheek crease.
+            # The localized path limits skin to the two mouths. The lower-face
+            # path retains calibrated skin across the cheeks and chin instead.
             core = (source_mask > 0).astype(np.uint8)
             # Retain the existing conservative pre-warp lip coverage guard too.
             source_ids=[61,40,37,0,267,270,291,321,314,17,84,91,13,14]
@@ -132,6 +150,7 @@ class IdentityPatch:
             distance=cv2.distanceTransform(1-core[region],cv2.DIST_L2,5)
             alpha=np.zeros_like(original_alpha)
             alpha[region]=np.minimum(original_alpha[region],np.clip(1-distance/feather,0,1))
+            if getattr(self,'lower_face',False):alpha=original_alpha
             if getattr(self,'adaptive_mask',False) and float(alpha[core>0].min()) < .98:
                 return frame.copy(),dict(mouth_replaced=False,reason='mouth_region_exceeds_valid_texture')
             if float(alpha[points[:,1],points[:,0]].min()) < .98:
@@ -156,7 +175,7 @@ class IdentityPatch:
             if output is None:
                 return frame.copy(),dict(coverage=coverage,mouth_replaced=False,reason='direct_sampling_unsupported')
             return output,dict(coverage=coverage,mouth_replaced=True,direct_sampling=True,
-                identity_lock_validated=False,occlusion_gate_validated=False)
+                identity_lock_validated=False,occlusion_gate_validated=False,lower_face_replaced=bool(getattr(self,'lower_face',False)))
         # Warp premultiplied colour to avoid dark fringes at the patch boundary.
         colour = cv2.warpAffine(patch.astype('f4')*self.alpha[:, :, None], local_to_frame, (w, h))
         if getattr(self,'localized',False) and generated_points is not None and source_mask is not None:

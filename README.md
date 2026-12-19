@@ -1,62 +1,55 @@
 # Live Dub · 13LiveDub
 
-An RTE hybrid human/avatar prototype by Ben Weekes and Yi Zu.
+An RTE+ hackathon prototype by **Ben Weekes and Yi Zu**: translate a live Agora speaker while a generated lower face follows the translated audio.
 
-[Hackathon pitch](live_dub/web/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md)
+[Live demo](https://sa-dev.agora.io/live-dub/) · [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md)
 
-A standalone web app that publishes a camera into Agora or subscribes to an existing
-publisher, translates its speech with Google Gemini Live Translate or Palabra, and
-renders a generated mouth from the translated audio. Warm-up, active dubbing and degraded
-tracking are shown separately. Mouth replacement is experimental. Uncertain output pauses on a validated closed-mouth snapshot; only initial calibration waits blank. Use Clear scene to collect a new face reference; head movement and tracking loss do not clear it automatically.
+The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi demo recording](submission/yi-demo.mp4) shows language switching before the latest face-coverage and continuity changes. Overseas participants can submit a prerecorded demo and take Q&A remotely under the [event rules](https://hackday.agoralab.co/#rules).
 
-## Run
+## Try the demo
 
-Linux x86-64, Python3.12, Go1.21+ and an EGL/OpenGL3.3 context are required. A GPU is
-recommended. Install the OS libraries and obtain your separately supplied A2C model as
-described in [setup](docs/setup.md).
+1. Choose your camera/microphone or an existing Agora publisher, a translation provider, and a target language. Opening the page starts no media.
+2. Press **Start dubbing**. Face forward and close your mouth naturally while eight accepted observations establish the reference.
+3. Compare the live, silent original with the dubbed output. Generated skin covers the lower face from cheek to cheek and down to the chin, with mouth motion driven by translated audio. Head pose and the upper face remain live.
+4. With Palabra, choose another language during a pause. The switch waits for the current translated phrase to finish; Gemini keeps its starting language.
+5. Use **Clear scene** when changing speaker or camera setup. Translation continues while a new reference is collected. Motion and tracking loss do not clear calibration automatically. **Reset** stops the whole session and clears the previews.
+
+The dubbed source video has a fixed **two-second delay**. Translation and network latency are additional and variable. On uncertain tracking or missed rendering deadlines, output holds a closed-mouth whole frame. Only the first calibration waits blank. Sessions last at most three minutes including startup.
+
+This is an experimental, mostly frontal, single-face prototype. Broader coverage suppresses source muscle changes inside the opaque lower-face region; boundary blending, large poses, occlusion, identity matching and perceptual lip sync still need broader evaluation. Received FPS includes protective freezes and does not establish continuous generated articulation. See [validation and limitations](docs/validation.md).
+
+## Run locally
+
+Linux x86-64, Python 3.12, Go 1.21+, and EGL/OpenGL 3.3 are required; a GPU is recommended. **A separately supplied Trulience A2C model is required.** The repository includes inference/rendering code and authorized reference assets, but no A2C weights or training data.
 
 ```bash
 uv sync --frozen
 cp .env.example .env
-# Fill in Agora/provider credentials and the external A2C_MODEL_PATH.
+# Privately configure Agora, a translation provider and external A2C_MODEL_PATH.
 bash scripts/prepare_sdk.sh
 bash scripts/build_transport.sh
 uv run python scripts/fetch_landmarks.py
 uv run live-dub --deferred-calibration --adaptive-mouth-mask
 ```
 
-Open **http://localhost:8878/**. For GPU landmarks and colour conversion, add
-`--landmark-delegate gpu --gpu-colour`. Browser camera access requires localhost or HTTPS.
-For an HTTPS deployment, configure `PUBLIC_ORIGIN` and use the provided
-[deployment templates](deploy/).
+Open **http://localhost:8878/**. On a healthy GPU host add `--landmark-delegate gpu --gpu-colour`. Camera access requires localhost or HTTPS. The model runs locally; there is no bundled model download or remote A2C service. [Setup](docs/setup.md) covers the model contract, credentials and native dependencies; [deployment](deploy/README.md) covers HTTPS and authentication.
 
-Choose camera publishing or an existing channel, select a provider/language, and Start.
-With Palabra, the target language can be changed during a session; the change waits for the current dubbed phrase.
-The original view is live and silent with no added preview delay. The dubbed video
-on the right is delayed2s, with translated audio and the experimental mouth. Output is published into its own Agora channel.
-[Channel/token details](docs/channels.md) explain existing publishers, separate app IDs,
-numeric/string UIDs and input/output routing.
+## How it works
 
-**No A2C trained model or training data is included.** The A2C model runs locally from
-`A2C_MODEL_PATH`; it is not an external A2C service. The app does include its inference
-front end and the reference mesh/textures needed for rendering. See
-[included/excluded material](docs/scope.md).
+Camera or a selected Agora publisher supplies source media. Palabra or Google Gemini Live Translate produces translated speech. The publisher and A2C inference read the same committed translated PCM samples; the model drives the generated mouth, and a calibrated GPU composite replaces the lower face. Dubbed audio/video are published to a separate Agora channel. [Architecture](docs/design.md) and [channel/token details](docs/channels.md) describe routing, timing and existing publishers.
 
-[Documentation index](docs/ai/L0_repo_card.md) · [Checks and limitations](docs/validation.md) · [Development guidance](AGENTS.md)
+Provider credentials stay on the server. The shared demo admits one session and refuses new media work under resource pressure while keeping the controller available. See [operations](docs/operations.md).
 
-## Development-host preview
+## Development and provenance
 
-The extracted app is also running at [sa-dev.agora.io/live-dub/](https://sa-dev.agora.io/live-dub/).
-Use the existing sa-dev web login; this deployment needs no separate page access code.
-Palabra is the default for testing. Sessions are capped at three minutes including
-startup; use Start again or Reset to run another session. Provider credentials remain
-server-side. Updated Gemini and Palabra credentials have both been verified with translated
-audio; Palabra stayed connected beyond the previous one-minute cutoff.
+Read [AGENTS.md](AGENTS.md), the [repo card](docs/ai/L0_repo_card.md) and its eight L1 summaries before changes. Run the Python checks, native build/checks when applicable, and export audit:
 
-The controller remains available during host pressure. New media sessions are refused
-while resources are constrained; active sessions may be stopped without taking down the
-page. See [operations and login](docs/operations.md).
+```bash
+uv run python -m unittest discover -s tests -q
+bash scripts/build_transport.sh
+uv run python scripts/audit_export.py
+```
 
-## Licensing and model credit
+This entry reuses the authorized Live Dub engine and Yi's language-switching implementation. Hackathon changes include studio controls, manual calibration, continuity handling, rendering coverage/shading and presentation materials. [Submission notes](submission/README.md) cover the prerecorded demo, HTML pitch export and remaining organizer delivery details. Original commit dates and component provenance are retained.
 
-Project source code uses the [MIT license](LICENSE), subject to the [component exclusions and credits](NOTICE.md). Trulience A2C weights and training data are not included. The prototype uses an earlier externally supplied A2C model; customer deployments can integrate newer licensed models after validating the complete pipeline. Commercial A2C use requires an appropriate agreement with Trulience.
+Project source uses the [MIT license](LICENSE), subject to [component exclusions and credits](NOTICE.md). Reference rendering assets and the supplied recording have separate permissions. A2C weights remain proprietary and external; commercial use requires an appropriate agreement with Trulience. See [included/excluded material](docs/scope.md).

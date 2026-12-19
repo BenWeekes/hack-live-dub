@@ -31,17 +31,18 @@
   "limitations": [
     "Single mostly frontal face",
     "Variable provider latency; dubbed source video delayed two seconds",
-    "Experimental replacement can degrade to the source mouth",
+    "Experimental lower-face replacement can pause on a validated closed-mouth snapshot; Clear scene recalibrates manually without blacking out established output",
     "Live language switching is Palabra-only",
     "Maximum session length three minutes including startup",
     "A2C model and credentials must be supplied separately"
   ],
   "provenance": "Reuses the existing authorized Live Dub engine and Yi Zu language-switching implementation. Hackathon packaging, presentation and rendering polish are separate additions. No claim that all underlying code was written during the event.",
   "pending": [
-    "Ben recording",
-    "Internal repository destination required by published event rules",
-    "Organizer submission endpoint and final delivery confirmation"
+    "Ben recording and final short demo edit",
+    "Tomas Liu repository access confirmation",
+    "Organizer hand-in location, presentation slot and final delivery confirmation"
   ],
   "portable_pitch": "Build with python3 scripts/build_pitch.py; output .build/submission/live-dub.html embeds the reviewed demo.",
-  "reuse_status": "Reuse of the existing engine and teammate implementation is accepted, as confirmed by Ben Weekes."
+  "reuse_status": "Reuse of the existing engine and teammate implementation is accepted, as confirmed by Ben Weekes.",
+  "event_requirements": "submission/event-requirements.md"
 }

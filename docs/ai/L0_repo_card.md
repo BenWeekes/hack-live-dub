@@ -1,6 +1,6 @@
 # Live Dub — Repo Card
 
-> Translate an Agora speaker and drive an experimental generated mouth from the translated audio.
+> Translate an Agora speaker and drive an experimental generated lower face from the translated audio.
 
 ## Identity
 
@@ -10,7 +10,7 @@
 | Type | api-service with browser application |
 | Language | Python 3.12 / aiohttp, JavaScript, Go / Agora, OpenGL |
 | Deploy Target | Linux GPU host; systemd and nginx at `https://sa-dev.agora.io/live-dub/` |
-| Owner | Ben Weekes |
+| Team | Ben Weekes and Yi Zu · 13LiveDub · RTE+ |
 | Last Reviewed | 2026-12-19 |
 
 ## L1 — Summaries

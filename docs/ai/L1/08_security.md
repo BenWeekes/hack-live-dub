@@ -6,7 +6,7 @@
 
 - Keep provider keys and Agora certificates only in a private ignored environment file, preferably mode 0600. An ignored file alone cannot guarantee no leak: code, logs, proxy configuration and deployment permissions must preserve this boundary.
 - The browser needs short-lived RTC tokens, never provider keys or the app certificate.
-- Never commit `.env`, `.models`, `.deps`, `.run`, `.build`, trained weights, datasets, logs or captured media. Run the export audit before publication.
+- Never commit `.env`, `.models`, `.deps`, `.run`, `.build`, trained weights, datasets, logs or arbitrary captured media. The only recording exception is the reviewed submission demo listed by hash in `submission/media-manifest.json`. Run the export audit before publication.
 - Keep A2C weights outside the checkout. Included reference geometry/textures and inference/rendering implementation retain their provenance; code and reference assets have separate terms in NOTICE.md.
 
 ## Web trust

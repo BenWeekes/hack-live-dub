@@ -19,9 +19,11 @@ Composite + translated audio -> separate Agora output -> browser
 - Publisher and model readers consume the same committed translated samples; hashes compare equal sample positions.
 - The model reads the ledger through render headroom + 240ms so both poses around a frame's presentation time exist when rendering starts. A new phrase begins a measured 120ms beyond that read; the first chunk plays 600ms after arrival at the default headroom.
 - A Palabra session changes between switchable targets (`SWITCH_TARGETS`, all eight listed) with `set_task` on the existing connection, only at a phrase boundary: Palabra truncates a phrase that is still in flight. Acknowledgement position and per-phrase segment binding decide which audio reaches the ledger.
-- Passive closed-mouth observations adapt the reference mouth to a live speaker without a prepared presenter asset.
+- Passive closed-mouth observations adapt the reference lower face to a live speaker without a prepared presenter asset.
 - Original preview is live and silent. Dubbed video has a fixed two-second source delay; provider translation latency varies.
 - EGL rendering, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.
+
+The live composite covers calibrated skin across both cheeks and the chin, with a feather only at the lower-face boundary. Source muscle motion inside that opaque region is replaced; upper-face expression and rigid head pose remain live.
 
 The live unlit mouth attenuates bright interior highlights and gently lifts cavity shadows separately from the captured skin atlas; tooth shading is a rendering concern independent of A2C coefficients.
 
