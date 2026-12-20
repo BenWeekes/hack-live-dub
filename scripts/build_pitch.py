@@ -22,7 +22,7 @@ if count != 1:
     raise SystemExit('Expected exactly one demo video element.')
 def embed(match):
     attribute, name = match.groups()
-    if not re.fullmatch(r'review/ben2-20261219/(?:source|stable-v4-gemini-de|stable-v5-gemini-fr|stable-v1-palabra-es)\.(?:jpg|mp4)', name):
+    if not re.fullmatch(r'review/ben2-20261219/(?:source|freeze-v1-palabra-de-6s|buffer6-fit15-palabra-fr|stable-v1-palabra-es)\.(?:jpg|mp4)', name):
         raise SystemExit('Unexpected pitch media reference: ' + name)
     path = root / '.run/reviews' / name.removeprefix('review/')
     mime = 'video/mp4' if path.suffix == '.mp4' else 'image/jpeg'

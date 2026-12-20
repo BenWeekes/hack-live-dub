@@ -3,6 +3,16 @@
 These checks describe the standalone runtime and its current verification scope. They separate package and
 channel functionality from continuous mouth quality. No A2C model/data is part of the export.
 
+## German-first ten-minute presentation
+
+The second edited walkthrough is 600.016 seconds at 1280×720. It opens directly on the accepted German Palabra take, follows with the Slick / ElevenLabs v4 narrated deck, then plays original English, accepted French, accepted Spanish and Yi last. Yi uses the supplied recording from 8.0 seconds through its ending. No narration overlaps demonstration audio, and demonstration playback remains at normal speed.
+
+Actual final-movie clip starts are 0.000s (German), 466.333s (English), 501.366s (French), 536.365s (Spanish), and 571.732s (Yi). Encoded parts total 599.532s; the remaining fraction holds Yi's final image without cutting its ending. The builder reserves muxing headroom and refuses an overlong assembly rather than truncating the last demo. Versioned working parts avoid first-edit cache collisions.
+
+Independent Soniox STT was run on all five demonstration segments extracted from the FINISHED movie. The German, English, French and Spanish core messages and closings are recovered, as is Yi's final Chinese mug request. Proper-name spelling remains an ASR adjudication limit, not a new translation guarantee. Browser checks pass passive load, version-2 selection, seeking through all demonstrations and the final Yi frame, full 1280×720 framing, first-edit link and mobile layout. The HTML deck retains ten slides, five passive players, available media, single-player audio and mobile layout. The standalone HTML export embeds all five recordings/posters in 12,845,895 bytes.
+
+SHA-256 checks confirm original English, accepted German/French/Spanish, supplied Yi and the first narrated MP4 remain byte-identical after the edit. Generated movie, speech, transcripts and plans remain private/ignored. The first edit remains linked separately. The owning narration source and exact delivery sequence are in `submission/demo-script.md` and `submission/README.md`; generated JSON retains subsecond timings.
+
 ## Accepted German rerun and recovery controls
 
 The accepted Palabra gallery now keeps the original English, `stable-v1-palabra-es` Spanish and `buffer6-fit15-palabra-fr` French player/media references unchanged, and selects `freeze-v1-palabra-de-6s` for German. The user accepted the replacement. It retains a 6000ms fixed delay and 1000ms render headroom, reaches 99.89% fresh replacement after activation, and uses freeze-on-gap mode. Its one 34ms hold occurred at session 8.203s during warm-up, before the exported source-content window (~16s). Full content scanning found zero grey-cover/black frames; independent Soniox STT recovers the core message and closing. Proper-name spelling still needs human listening adjudication. Prior takes remain available.

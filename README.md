@@ -2,7 +2,7 @@
 
 An RTE+ hackathon prototype by **Ben Weekes and Yi Zu**: translate a live Agora speaker while a generated lower face follows the translated audio.
 
-[Live demo](https://sa-dev.agora.io/live-dub/) · [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md) · [10-minute script](submission/demo-script.md) · [Selected clips + original English](https://sa-dev.agora.io/live-dub/review/ben2-selected-20261219/) · [All language comparisons](https://sa-dev.agora.io/live-dub/review/ben2-20261219/) · [Independent recording checks](https://sa-dev.agora.io/live-dub/review/ben2-quality-20261220/)
+[Live demo](https://sa-dev.agora.io/live-dub/) · [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md) · [10-minute script](submission/demo-script.md) · [Selected clips + original English](https://sa-dev.agora.io/live-dub/review/ben2-palabra-selected-20261220/) · [10-minute walkthrough](https://sa-dev.agora.io/live-dub/review/ben2-presentation-20261220/) · [All language comparisons](https://sa-dev.agora.io/live-dub/review/ben2-20261219/) · [Independent recording checks](https://sa-dev.agora.io/live-dub/review/ben2-quality-20261220/)
 
 The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi demo recording](submission/yi-demo.mp4) shows language switching before the latest face-coverage and continuity changes. Overseas participants can submit a prerecorded demo and take Q&A remotely under the [event rules](https://hackday.agoralab.co/#rules).
 
