@@ -31,7 +31,7 @@ The live unlit mouth attenuates bright interior highlights and gently lifts cavi
 
 ## Lifetime and readiness
 
-One controller admits one session for at most three minutes including startup. Calibration clears only through Clear scene. Current delayed source video continues at up to 30fps; failed/missing face replacement leaves that exact original frame visible. No synthetic cover or old whole-frame snapshot is published. Canonical rig pose refresh is bounded separately, with current-frame registration and jaw warp. Speech activity follows committed translated PCM. Pressure stops media while keeping the controller available.
+One controller admits one session for at most three minutes including startup. Calibration clears only through Clear scene. Current delayed source video continues at up to 30fps; failed/missing face replacement leaves that exact original frame visible by default. Explicit optional modes hold the last face overlay or freeze the last complete frame while audio continues. No synthetic cover is generated. Canonical rig pose refresh is bounded separately, with current-frame registration and jaw warp. Speech activity follows committed translated PCM. Pressure stops media while keeping the controller available.
 
 ## Related Deep Dives
 
@@ -54,12 +54,12 @@ Source frame + original PTS
          no  -> track up to 3 full detections onto this current image
                 forward/backward checks + same rigid/frontal gates
        valid composite + matching source/identity -> publish generated result
-       otherwise -> exact current original, no overlay; count degraded
+       otherwise -> selected original/held-overlay/frozen-frame mode; count degraded
 ```
 
 Full detections own the reference store. Flow estimates are used for their current frame only and are never chained into future references. Future source observations may already be buffered, but their image pixels never become current output skin/body pixels. Only the calibrated generated atlas/rig supplies replacement colour. The internal focused region is restored by a support matte into the complete original frame; the page layout and display framing are independent of tracking resolution.
 
-The current original is always the base image. An unavailable, invalid or stale overlay is omitted, leaving original mouth motion visible; no dark rectangle is synthesized. `source_passthrough_frames` and source-return runs measure this degraded state separately from generated replacement. Recover a transient observation failure using another independently verified current-frame registration; do not freeze a whole frame, relax frontal/coverage gates, or shift the audio clock to conceal it. See [runtime design](../../design.md) for ownership and [validation](../../validation.md) for measured limits.
+The current original is the base image for original and held-overlay modes; an explicitly selected full-frame hold repeats the last valid complete composite. By default an unavailable, invalid or stale overlay is omitted, leaving original mouth motion visible; no dark rectangle is synthesized. Held images are scoped to the last published valid source/identity and cleared on scene change. `source_passthrough_frames` and source-return runs measure this degraded state separately from generated replacement. Recover a transient observation failure using another independently verified current-frame registration; do not freeze a whole frame, relax frontal/coverage gates, or shift the audio clock to conceal it. See [runtime design](../../design.md) for ownership and [validation](../../validation.md) for measured limits.
 
 Calibration and its eight admitted closed-mouth samples persist through transient render/tracking failures. Readiness is scoped to the identity revision; a scene-generation boundary guards queued/in-flight rendering before and after owner work. Rejected direct poses must agree with recovery geometry, and neighbour crops are lazy. Clear scene explicitly invalidates the identity. Prepared output is admitted only for its matching source frame and current identity revision. The shared two-core budget bounds tracking/render/native work; transport FPS alone is not generated-face continuity.
 

@@ -1,5 +1,7 @@
 # 06 Interfaces
 
+`POST /api/start` accepts optional `video_recovery: original|hold_overlay|freeze_frame` (default original). Change it live through authenticated, same-origin `POST /api/session/{id}/recovery` with `{mode}`. `/api/config` lists modes; Start/status return the active mode. Invalid settings fail before provider startup. Closed sessions refuse changes. [Runtime design](../../design.md) owns the image/clock/cache contract.
+
 > Identify the HTTP, Agora, provider and external-model boundaries.
 
 ## Control API

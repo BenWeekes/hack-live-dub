@@ -20,6 +20,7 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             def report(self):return {'id':self.id,'closed':self.closed}
             async def clear_scene(self):
                 self.scene_cleared=True;return {'cleared':True}
+            def set_video_recovery(self,mode):self.recovery_mode=mode;return {'mode':mode}
             def set_input_state(self,m,e):self.input_muted=m;self.capture_echo_cancellation=e
             def request_language(self,language):
                 if language not in SWITCH_TARGETS:raise ValueError('This session cannot switch to that language')
@@ -107,6 +108,23 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         for body in [[],{'provider':'bad','language':'fr'}, {'provider':'gemini','language':'fr','source':'channel','input':{'channel':'demo','source_uid':'1003'}}]:
             self.assertEqual((await self.client.post('/api/start',json=body,headers=self.headers)).status,400)
         self.assertFalse(self.sessions)
+
+    async def test_visual_recovery_requires_valid_settings_auth_origin_and_open_session(self):
+        body={'provider':'palabra','language':'fr','video_recovery':'cover'}
+        self.assertEqual((await self.client.post('/api/start',json=body,headers=self.headers)).status,400)
+        self.assertFalse(self.sessions)
+        body['video_recovery']='hold_overlay'
+        self.assertEqual((await self.client.post('/api/start',json=body,headers=self.headers)).status,200)
+        self.assertEqual(self.sessions[0].recovery_mode,'hold_overlay')
+        path='/api/session/test/recovery'
+        self.assertEqual((await self.client.post(path,json={'mode':'freeze_frame'})).status,401)
+        self.assertEqual((await self.client.post(path,json={'mode':'freeze_frame'},headers={'Authorization':'Bearer test-access'})).status,403)
+        for value in [[],{}, {'mode':'cover'}, {'mode':None},{'mode':'original','extra':1}]:
+            self.assertEqual((await self.client.post(path,json=value,headers=self.headers)).status,400)
+        response=await self.client.post(path,json={'mode':'freeze_frame'},headers=self.headers)
+        self.assertEqual(await response.json(),{'mode':'freeze_frame'})
+        await self.client.post('/api/session/test/stop',json={},headers=self.headers)
+        self.assertEqual((await self.client.post(path,json={'mode':'original'},headers=self.headers)).status,409)
     async def test_input_gate_types_identity_and_closed(self):
         await self.client.post('/api/start',json={'provider':'palabra','language':'fr'},headers=self.headers)
         path='/api/session/test/input'

@@ -16,6 +16,7 @@ from .live_session import LiveSession
 from .live_translate import LANGUAGES
 from .palabra_translate import DELTA2_TARGETS
 from .channel import select_channel
+from .video_recovery import MODES,validate_mode
 
 WEB=Path(__file__).with_name('web')
 
@@ -63,6 +64,7 @@ def create_app(args):
             raise web.HTTPBadRequest(text='Delta2 supports French, Spanish and German in this deployment')
         from .source_slots import validate_source_window
         try:
+            recovery=validate_mode(data.get('video_recovery','original'))
             source_window=validate_source_window(data.get('source_window'),source_kind)
             incoming=select_channel(data,args,source_kind)
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
@@ -73,6 +75,7 @@ def create_app(args):
         state['starting']=True;s=None
         try:
             s=LiveSession(args,provider,language,source_kind,incoming);s.source_window=source_window;state['session']=s
+            s.set_video_recovery(recovery)
             startup=asyncio.create_task(s.start())
             result=await asyncio.wait_for(startup,65)
             return web.json_response(result)
@@ -105,7 +108,7 @@ def create_app(args):
         authorize(request);s=session(request);s.last_poll=time.monotonic();s.viewer_seen=True;return web.json_response(s.report())
 
     async def config(request):
-        authorize(request);return web.json_response(dict(app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,provider_languages={'palabra':list(DELTA2_TARGETS) if getattr(args,'palabra_model','standard')=='delta2' else list(LANGUAGES),'gemini':list(LANGUAGES)},palabra_model=getattr(args,'palabra_model','standard'),login_mode='site' if proxy_authenticated(request) else 'code'))
+        authorize(request);return web.json_response(dict(video_recovery_modes=list(MODES),app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,provider_languages={'palabra':list(DELTA2_TARGETS) if getattr(args,'palabra_model','standard')=='delta2' else list(LANGUAGES),'gemini':list(LANGUAGES)},palabra_model=getattr(args,'palabra_model','standard'),login_mode='site' if proxy_authenticated(request) else 'code'))
     async def stop(request):
         origin(request);s=session(request);await s.close();return web.json_response(s.report())
 
@@ -140,6 +143,17 @@ def create_app(args):
         if s.closed:raise web.HTTPConflict(text='Session is closed')
         try:return web.json_response(await s.clear_scene())
         except ValueError as error:raise web.HTTPConflict(text=str(error)) from None
+
+    async def video_recovery(request):
+        origin(request);s=session(request)
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        try:
+            data=await request.json()
+            if not isinstance(data,dict) or set(data)!={'mode'}:raise ValueError('A video recovery mode is required')
+            mode=validate_mode(data['mode'])
+        except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        return web.json_response(s.set_video_recovery(mode))
 
     async def static(request):
         name=request.match_info.get('name','index.html')
@@ -184,6 +198,7 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/input',input_state)
     app.router.add_post('/api/session/{id}/language',language)
     app.router.add_post('/api/session/{id}/scene',clear_scene)
+    app.router.add_post('/api/session/{id}/recovery',video_recovery)
     app.router.add_post('/api/session/{id}/source-window',bind_source_window)
     app.router.add_get('/review/{batch}/',review)
     app.router.add_get('/review/{batch}/{file}',review)
@@ -212,11 +227,11 @@ def arguments():
     p.add_argument('--render-fps',type=int,choices=[20,25,30],default=int(os.getenv('LIVE_DUB_RENDER_FPS','30')))
     from .focused_compositor import processing_region
     p.add_argument('--processing-region',type=processing_region,default=os.getenv('LIVE_DUB_PROCESSING_REGION') or None)
-    p.add_argument('--render-headroom-ms',type=int,choices=[160,240,500,1000],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
+    p.add_argument('--render-headroom-ms',type=int,choices=[160,240,500,1000,1500,2000],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
     p.add_argument('--gemini-max-speech-rate',type=float,choices=[1.,1.25,1.5,1.6,1.8,2.,2.5],default=float(os.getenv('GEMINI_MAX_SPEECH_RATE','1')))
     p.add_argument('--palabra-max-speech-rate',type=float,choices=[1.,1.1,1.2,1.3,1.5],default=float(os.getenv('PALABRA_MAX_SPEECH_RATE','1')))
-    p.add_argument('--palabra-source-delay-ms',type=int,choices=[4500,5000,5500,6000],default=int(os.getenv('PALABRA_SOURCE_DELAY_MS','4500')))
-    p.add_argument('--gemini-source-delay-ms',type=int,choices=[4500,5000,5500,6000],default=int(os.getenv('GEMINI_SOURCE_DELAY_MS','4500')))
+    p.add_argument('--palabra-source-delay-ms',type=int,choices=[4500,5000,5500,6000,6500,7000,8000],default=int(os.getenv('PALABRA_SOURCE_DELAY_MS','4500')))
+    p.add_argument('--gemini-source-delay-ms',type=int,choices=[4500,5000,5500,6000,6500,7000,8000],default=int(os.getenv('GEMINI_SOURCE_DELAY_MS','4500')))
     p.add_argument('--adaptive-mouth-mask',action='store_true')
     p.add_argument('--deferred-calibration',action='store_true')
     args=p.parse_args();args.app_id=os.getenv('AGORA_APP_ID','');args.certificate=os.getenv('AGORA_APP_CERTIFICATE','')

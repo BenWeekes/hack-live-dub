@@ -41,7 +41,7 @@ class SourceSlots:
     All positions count 48kHz samples on the same delayed source clock as video.
     """
     def __init__(self,max_rate=1.,base_rate=1.,delay_ms=SOURCE_VIDEO_DELAY_MS):
-        if type(delay_ms) is not int or not 1000<=delay_ms<=6000:raise ValueError("Invalid source delay")
+        if type(delay_ms) is not int or not 1000<=delay_ms<=8000:raise ValueError("Invalid source delay")
         self.delay=RATE*delay_ms//1000
         if not 1<=base_rate<=max_rate<=2.5:raise ValueError('Invalid speech rate limits')
         if max_rate>1:

@@ -3,6 +3,16 @@
 These checks describe the standalone runtime and its current verification scope. They separate package and
 channel functionality from continuous mouth quality. No A2C model/data is part of the export.
 
+## Accepted German rerun and recovery controls
+
+The accepted Palabra gallery now keeps the original English, `stable-v1-palabra-es` Spanish and `buffer6-fit15-palabra-fr` French player/media references unchanged, and selects `freeze-v1-palabra-de-6s` for German. The user accepted the replacement. It retains a 6000ms fixed delay and 1000ms render headroom, reaches 99.89% fresh replacement after activation, and uses freeze-on-gap mode. Its one 34ms hold occurred at session 8.203s during warm-up, before the exported source-content window (~16s). Full content scanning found zero grey-cover/black frames; independent Soniox STT recovers the core message and closing. Proper-name spelling still needs human listening adjudication. Prior takes remain available.
+
+The alternate `hold-v1-palabra-de-6s` uses the same fixed timing with 89.01% fresh replacement and 105 separately counted held-overlay frames; longest hold was 766ms. A held patch preserves its previous position and mouth pose while body/background/audio continue. The [recovery gallery](https://sa-dev.agora.io/live-dub/review/ben2-recovery-options-20261220/) exposes both options beside original-on-gap and English. These are different provider runs; coverage differences cannot be attributed to recovery mode. The cleaner freeze-mode run barely needed recovery.
+
+Live controls support all three modes and can change without resetting translation or its audio ledger. Unit checks cover current-background feathering, exact frame holds, identity/scene invalidation, no future-frame reuse, invalid settings, and authenticated same-origin mode changes. Current verification runs 217 Python checks with one opt-in GPU check skipped. Native transport code is unchanged in this iteration.
+
+The additional Gemini trial with 1500ms headroom and 6500ms source delay still had signed render completion p95 +43.6ms. Its combined two-core slice was throttled in 1112/1944 scheduling periods (57.2%) during 38.869s of media work, using 64.97 CPU-seconds. This measures service, sender and receiver together, not renderer CPU alone. Extra headroom did not eliminate stalls; the established Palabra timing was retained. A later interrupted experimental freeze capture is not a completed quality pass.
+
 ## Original-frame fallback and independent final-recording checks
 
 The live publisher now uses the exact current original I420 frame when the generated overlay is missing, invalid, has no state, belongs to another source frame, or has an old identity. No grey processing-region rectangle or full-frame cover is generated. Original mouth motion is visible on these degraded frames and is counted as `source_passthrough_frames`, not replacement. A publisher regression injects all failure cases, a valid overlay and a subsequent failure, checking unchanged bytes, current-frame ordering and source-return diagnostics.

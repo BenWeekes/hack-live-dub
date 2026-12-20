@@ -30,6 +30,16 @@ FRAME_BYTES = WIDTH * HEIGHT * 3 // 2
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def slice_cpu():
+    try:
+        group=Path('/proc/self/cgroup').read_text().split('::',1)[1].strip()
+        group=group.split('mouth-live.slice',1)[0]+'mouth-live.slice'
+        path=Path('/sys/fs/cgroup')/group.lstrip('/')/'cpu.stat'
+        return {key:int(value) for key,value in (line.split() for line in path.read_text().splitlines())
+            if key in ('usage_usec','nr_periods','nr_throttled','throttled_usec')}
+    except (OSError,ValueError,IndexError):return {}
+
+
 def energetic_onset(pcm, threshold=160, minimum_ms=20):
     """First sustained 10ms-block energy onset; this is not a speech recognizer."""
     samples=np.frombuffer(pcm,'<i2').astype(np.float32)
@@ -181,7 +191,7 @@ async def trial(args):
                   recording_clock='received audio sample clock and received video metadata',
                   bitrate_kbps=1200,
                   status='failed')
-    body = dict(provider=args.provider,language=args.language,source='channel',
+    body = dict(provider=args.provider,language=args.language,source='channel',video_recovery=args.video_recovery,
                 input=dict(channel=channel,source_uid='1101',browser_uid='1104',observer_uid='1103'))
     if args.source_window:
         fixture=ROOT/'.run'/('ben2-wide' if args.framing=='wide' else 'ben2-framed' if args.framing=='face' else 'ben2-fixture')
@@ -278,6 +288,7 @@ async def trial(args):
                 result['source_phase_seconds']=round(phase,3)
                 result['source_content_seconds']=round(duration*len(sequence),3)
                 epoch=time.monotonic()+.1
+                cpu_started=slice_cpu();cpu_wall=time.monotonic()
                 epoch_ms=int(time.time()*1000)+100
                 result['source_epoch_ms']=epoch_ms
                 if args.source_window:
@@ -326,6 +337,10 @@ async def trial(args):
                 for task in done:
                     if task.exception():raise task.exception()
                 await asyncio.gather(*send_tasks)
+                cpu_finished=slice_cpu()
+                result['shared_slice_cpu']=dict(wall_seconds=round(time.monotonic()-cpu_wall,3),
+                    deltas={key:cpu_finished[key]-value for key,value in cpu_started.items() if key in cpu_finished},
+                    scope='Combined two-core slice: service, provider work and native sender/receiver; not renderer CPU alone')
                 video.close()
             report=await api('/api/session/'+session_id)
             for task in tasks:task.cancel()
@@ -333,7 +348,7 @@ async def trial(args):
             await api('/api/session/'+session_id+'/stop',{})
             session_id=None
             result.update({k:report.get(k) for k in ['counts','render_median_ms','render_p95_ms',
-                'post_activation_replacement_pct','latency','render_reasons','published_reasons','reset_counts','ledger','audio_delivery','source_timing','source_clock_fallbacks','source_publish_offset_ms','source_clock','video_fps','render_fps']})
+                'post_activation_replacement_pct','latency','render_reasons','published_reasons','reset_counts','ledger','audio_delivery','source_timing','source_clock_fallbacks','source_publish_offset_ms','source_clock','video_fps','render_fps','video_recovery','render_finish_lateness_p95_ms']})
             result['captions']=caption_events or report.get('captions',[])
             result['switch_checks']=switches
             result['language_switch']=report.get('language_switch')
@@ -423,6 +438,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--provider',choices=['palabra','gemini'],required=True)
     p.add_argument('--language',required=True)
+    p.add_argument('--video-recovery',choices=['original','hold_overlay','freeze_frame'],default='original')
     p.add_argument('--label',required=True)
     p.add_argument('--batch',default='ben2-20261219')
     p.add_argument('--switch-to',nargs='*',default=[],help='Explicit ordered targets, replaying the source after each acknowledged switch')

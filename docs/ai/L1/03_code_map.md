@@ -23,6 +23,8 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 
 ## Supporting files
 
+- `live_dub/video_recovery.py`: identity-scoped last valid frame/face patch and selectable original/overlay/frame holds; [runtime design](../../design.md) owns policy and diagnostics.
+
 - `scripts/analyse_recording.py`: opt-in full-frame checks and independent Soniox transcription of final received audio; private reports stay beside the recording. See [validation](../../validation.md).
 
 - `live_dub/focused_compositor.py`: internal tracking-region enlargement and matte restoration to the full camera frame.

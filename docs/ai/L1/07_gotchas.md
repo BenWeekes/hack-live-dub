@@ -4,9 +4,9 @@
 
 ## Visual quality and timing
 
-- Received FPS is not generated coverage. On a missing, invalid or stale overlay, the publisher sends the exact current original frame. Inspect replacement share and `source_passthrough_frames`; original mouth motion can be visible in these frames.
+- Received FPS is not generated coverage. On a missing, invalid or stale overlay, the default sends the exact current original frame. Optional held-overlay and frozen-frame modes retain old visual content while audio continues; inspect their separate counters. Inspect replacement share and `source_passthrough_frames`; original mouth motion can be visible in these frames.
 - No synthetic grey rectangle or full-frame cover is used on live failures. Independent full-detection references and bounded current-frame retries improve overlay availability. Flow observations must never become references for later flow.
-- Warm-up needs eight natural closed-mouth observations. Tracking loss or a missed render leaves the original video visible. Only Clear scene discards calibration.
+- Warm-up needs eight natural closed-mouth observations. Before the first valid composite every mode shows original video. Later gaps follow the selected recovery mode; held face position and mouth pose can drift, while whole-frame holds pause the picture beneath continuing audio. Clear scene discards calibration and held images.
 - Source video and admitted utterance starts use the same fixed session delay: 4500ms by default, optionally longer per provider. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
 - Broader lower-face replacement suppresses source cheek/chin motion inside its opaque core. The feathered boundary, pose changes and occlusions still need evaluation; this is not full-head expression replacement.
 - The original preview is deliberately silent and live. Do not add its source audio to translated playback.

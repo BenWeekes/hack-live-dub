@@ -5,7 +5,7 @@
 ## Code and contracts
 
 - Keep HTTP controls in the server and media ownership in the session; place provider behavior in its adapter.
-- Feed A2C from the committed translated-audio ledger. Never substitute source audio or reuse an old mouth pose beneath new speech.
+- Feed A2C from the committed translated-audio ledger. Never substitute source audio. Explicit visual recovery holds can retain an old mouth pose beneath ongoing translated speech, but must be labelled and excluded from fresh replacement counts.
 - Keep queues and diagnostic windows bounded. Preserve cancellation and cleanup when adding async work.
 - Describe failures with named components and safe allowlisted metadata. Raw provider exception strings may contain secrets.
 - Keep page load passive; source capture/provider calls begin only after explicit Start.
