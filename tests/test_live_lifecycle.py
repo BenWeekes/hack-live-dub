@@ -69,8 +69,8 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
     async def test_fixed_video_delay_and_delta2_switch_targets(self):
         from live_dub.limits import SOURCE_VIDEO_DELAY_MS
         session=self.make_session('palabra','fr',palabra_model='delta2')
-        self.assertEqual(SOURCE_VIDEO_DELAY_MS,4000)
-        self.assertEqual(session.report()['source_video_delay_ms'],4000)
+        self.assertEqual(SOURCE_VIDEO_DELAY_MS,4500)
+        self.assertEqual(session.report()['source_video_delay_ms'],4500)
         self.assertEqual(tuple(session.switch_languages),('fr','es','de'))
         await session.close()
 
@@ -575,7 +575,7 @@ class PresentationTimingChecks(unittest.IsolatedAsyncioTestCase):
     async def test_frames_rendered_before_their_following_mark_are_counted(self):
         for behind,expected in ((40,0),(-40,None)):
             session=self.make_session();session.now_sample=lambda:0
-            session.epoch=time.monotonic()-3.9    # source frame is due 100ms from now
+            session.epoch=time.monotonic()-4.4    # source frame is due 100ms from now
             for i in range(4):session.video.append((i*1000/30,i,bytes([16])*(640*360)+bytes([128])*(640*360//2)))
             for i in range(4):session.observations[i]=(np.zeros((360,640,3),np.uint8),None)
             def render(bgr,frame_id,ms,source_time_ms=None,behind=behind,speech_active=True):

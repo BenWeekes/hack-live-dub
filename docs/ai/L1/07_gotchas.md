@@ -7,7 +7,7 @@
 - Received FPS is not generated coverage. The live publisher uses moving current-source covers on failures; inspect replacement share and `moving_source_cover_frames`.
 - A dark processing-region rectangle is the deliberate degraded fallback. Independent full-detection references and bounded current-frame retries reduce transient registration flashes; persistent tracking/coverage failure can still show it. Flow observations must never become references for later flow.
 - Warm-up needs eight natural closed-mouth observations. Tracking loss or a missed render covers the current processing region instead of freezing video. Only Clear scene discards calibration.
-- Source video and admitted utterance starts use +4000ms. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
+- Source video and admitted utterance starts use +4500ms. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
 - Broader lower-face replacement suppresses source cheek/chin motion inside its opaque core. The feathered boundary, pose changes and occlusions still need evaluation; this is not full-head expression replacement.
 - The original preview is deliberately silent and live. Do not add its source audio to translated playback.
 
@@ -18,7 +18,7 @@
 - Provider backpressure can drop old unsent source audio; inspect drop/underrun counters.
 - Provider and source choices are fixed until the session ends, and so is the language in a Gemini session. A Palabra session can switch only among the configured model’s targets (French/Spanish/German in Delta2 mode); add a target there only after it passes the provider sweep in validation. Tokens must cover that session; renewal is not implemented.
 - Never send a Palabra target update while a phrase is in flight: the provider cuts that phrase off and can drop the next part. A switch selected mid-phrase stays pending until the dub has played out.
-- Translated audio can arrive in bursts. The live source-slot path uses 500ms render headroom, not the older Palabra continuation reserve. Missing in-slot data produces silence; late utterances and excess tails are dropped. Historical queue measurements do not describe this path.
+- Translated audio can arrive in bursts. The live source-slot path uses 1000ms render headroom, not the older Palabra continuation reserve. Missing in-slot data produces silence; late utterances and excess tails are dropped. Historical queue measurements do not describe this path.
 
 ## Runtime
 
@@ -38,4 +38,4 @@
 
 - Keep the chin and upper neck visible during closed-mouth calibration. The seam treatment extends captured texture beneath the jaw; a neck reference outside the source frame is refused. This does not establish occlusion or profile robustness.
 
-- A fixed 4s source-video buffer is not a translation SLA. Source utterance slots enforce starts and drop late speech/tails; they can lose words and do not supply semantic word alignment. See [provider guidance](../../palabra-guidance.md).
+- A fixed 4.5s source-video buffer is not a translation SLA. Source utterance slots enforce starts and drop late speech/tails; they can lose words and do not supply semantic word alignment. See [provider guidance](../../palabra-guidance.md).

@@ -16,7 +16,7 @@ Record a short, honest demonstration of the hybrid human/avatar RTE experience. 
 
 - Capture translated system audio clearly. Verify a five-second sample locally before the full take; screen recording does not always include browser audio.
 - Avoid mixing a second copy of source audio with translated playback. Original preview is silent; do not narrate over the translation.
-- Prefer one continuous take. Disclose edits or reused recordings. Label the current source-video delay as four seconds. Unready utterances and excess tails are dropped to preserve source timing. The supplied Yi clip used two seconds.
+- Prefer one continuous take. Disclose edits or reused recordings. Label the current source-video delay as four and a half seconds. Unready utterances and excess tails are dropped to preserve source timing. The supplied Yi clip used two seconds.
 - Keep the session below three minutes. Use Reset between takes, not during the language-switch sequence.
 - A closer face improves judging visibility but also reveals artifacts. Do not describe this prototype as indistinguishable or production-ready.
 - Add the second recording to the submission only after checking it contains no private data.

@@ -1,6 +1,6 @@
 # Live Dub — ten-minute walkthrough
 
-Ben Weekes and Yi Zu · 13LiveDub · RTE+. Use the [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html). This is a timed recording script, not an already rendered narrated video. Narration is suitable for TTS. Allow natural breaths and pauses within each slot. Play media at original speed with its own audio; do not narrate over speech. The four comparison clips and Yi provide approximately two minutes of demonstration within ten minutes.
+Ben Weekes and Yi Zu · 13LiveDub · RTE+. Use the [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html). Narration uses the requested ElevenLabs Slick voice with Eleven v4. Credentials are private and excluded from the package. This script is the editable narration source; the generated recording remains under ignored review storage. Allow natural breaths and pauses within each slot. Play media at original speed with its own audio; do not narrate over speech. The four comparison clips and Yi provide approximately two minutes of demonstration within ten minutes.
 
 | Time | Screen and action |
 | --- | --- |
@@ -20,7 +20,7 @@ Ben Weekes and Yi Zu · 13LiveDub · RTE+. Use the [HTML pitch](https://sa-dev.a
 
 ## 00:00 · One creator, a larger world
 
-Welcome to Live Dub. We are Ben Weekes and Yi Zu. Our idea is simple: language should not define the size of a live creator's audience. A creator speaks naturally, and viewers receive translated speech with generated mouth motion, while keeping the real person and the live scene. Today we will show a working Agora prototype, compare the same source in three languages, and explain the improvements needed for a creator pilot.
+Live Dub. The audience expander for real-time engagement. One live moment. More people in it. We are Ben Weekes and Yi Zu, and we believe a creator's language should not set the size of their audience. A creator speaks naturally, and viewers receive translated speech with generated mouth motion, while keeping the real person and the live scene. Today we will show a working Agora prototype, compare the same source in three languages, and explain the improvements needed for a creator pilot.
 
 ## 00:40 · The problem
 
@@ -32,7 +32,7 @@ Consider a live shopping show like those on Whatnot. A seller presents a collect
 
 ## 02:25 · Creative approach
 
-Our approach combines a live human with a generated part. We preserve the camera scene, upper-face expression, body movement and product demonstration. Translated audio drives an animation model, and a calibrated composite replaces lower-face articulation. Agora carries the original input and dubbed output. The opportunity is to adapt the language without replacing the creator with a separate avatar. We are not claiming a verified world first: other products advertise real-time facial dubbing. What we can demonstrate is our hybrid pipeline, its source-clock controls, and a path toward a creator-focused product.
+Our approach combines a live human with a generated part. We preserve the camera scene, upper-face expression, body movement and product demonstration. Translated audio drives an animation model, and a calibrated composite replaces lower-face articulation. Agora carries the original input and dubbed output. The opportunity is to adapt the language without replacing the creator with a separate avatar. The breakthrough we demonstrate is a hybrid pipeline with source-clock controls, built for the realities of live media. It opens a path beyond one use case: commerce, education, gaming, events and customer conversations across Agora’s verticals. One person can connect with people who would otherwise miss the moment.
 
 ## 03:15 · Original English
 
@@ -66,7 +66,7 @@ Yi's earlier recording shows language changes during a session. It predates curr
 
 ## 06:25 · Technical breakthrough
 
-The difficult part is keeping a live system on its clock. A translation can arrive late or take longer to say than the original. If we append everything to a queue, latency keeps growing. Our current path delays source video by four seconds. Each detected speech utterance owns a source-timed audio slot. If its translation is not ready for that start, we drop the utterance. If a tail would overlap the next start, we cut it. This preserves the clock at the cost of potentially missing words. It is an explicit tradeoff, not a claim that translation latency has disappeared. The publisher and animation model consume the same committed audio, including cuts and silence. Video continues from current source frames. Tracking or rendering failures use a visible cover over the current processing region, rather than freezing an old scene. Our next goal is more usable speech inside that budget, with reliable visual replacement.
+The difficult part is keeping a live system on its clock. A translation can arrive late or take longer to say than the original. If we append everything to a queue, latency keeps growing. Our current path delays source video by four and a half seconds. Each detected speech utterance owns a source-timed audio slot. If its translation is not ready for that start, we drop the utterance. If a tail would overlap the next start, we cut it. This preserves the clock at the cost of potentially missing words. It is an explicit tradeoff, not a claim that translation latency has disappeared. The publisher and animation model consume the same committed audio, including cuts and silence. Video continues from current source frames. Tracking or rendering failures use a visible cover over the current processing region, rather than freezing an old scene. Our next goal is more usable speech inside that budget, with reliable visual replacement.
 
 ## 07:35 · User experience
 
@@ -78,7 +78,7 @@ We would begin with a small, consenting creator pilot and one target language. F
 
 ## 09:30 · Closing
 
-Live Dub asks a practical question: what if a creator's language no longer limited who could follow their live show? We have demonstrated the original, three translated outputs, and language switching. Next comes quality work and a measured creator pilot. We are Ben Weekes and Yi Zu, team 13LiveDub. If you want more creators to connect across languages, look for our project in the official website vote. Thank you.
+Live Dub. An audience expander for real-time engagement, across Agora’s verticals. More people understanding the lesson, following the show, sharing the game, or discovering the product. We have demonstrated the original, three translations and language switching. Next comes visual polish and a measured creator pilot. We are Ben Weekes and Yi Zu, team 13LiveDub. If you want more creators to connect across languages, look for our project in the official website vote. Thank you.
 
 ## Recording notes
 

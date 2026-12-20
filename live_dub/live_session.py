@@ -88,7 +88,7 @@ class LiveSession:
         self.audio_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='live-A2C')
         self.tracking_pool=ProcessPoolExecutor(max_workers=1,mp_context=multiprocessing.get_context('spawn'),
             initializer=source_tracking.initialize,initargs=(str(getattr(args,'landmarks','')),getattr(args,'landmark_delegate','cpu')))
-        self.tracker=None;self.tracking_started=False;self.calibration_ready=False;self.calibration_source_after=0;self.source_audio_cursor=None;self.video_source_anchor=None;self.video_clock_previous=None;self.video_last_sample=None;self.observations={};self.tracking_timings=deque(maxlen=180)
+        self.tracker=None;self.tracking_started=False;self.calibration_ready=False;self.calibration_revision=None;self.scene_generation=0;self.calibration_source_after=0;self.source_audio_cursor=None;self.video_source_anchor=None;self.video_clock_previous=None;self.video_last_sample=None;self.observations={};self.tracking_timings=deque(maxlen=180)
         self.visual=self.audio=self.translator=self.colour=None
         self.input_audio=asyncio.Queue(maxsize=32);self.viewer_seen=False
         self.transports=[];self.tasks=[];self.video=deque(maxlen=360);self.frames={}
@@ -541,6 +541,7 @@ class LiveSession:
             if item is None:
                 await asyncio.sleep(.002);continue
             source_ms,source_id,raw=item
+            scene_generation=self.scene_generation
             ms=source_ms+SOURCE_VIDEO_DELAY_MS
             await asyncio.sleep(max(0,self.epoch+(ms-self.headroom_ms)/1000-time.monotonic()))
             previous=source_id
@@ -556,7 +557,7 @@ class LiveSession:
                 # never overlay a neighbour's skin, jaw or background pixels.
                 times={row[1]:row[0] for row in self.video if abs(row[1]-source_id)<=6}
                 nearby=[(abs(times[key]-source_ms),key,value) for key,value in self.observations.items()
-                    if key in times and value[1] is not None and abs(times[key]-source_ms)<=150]
+                    if key in times and key>=self.calibration_source_after and value[1] is not None and abs(times[key]-source_ms)<=150]
                 references=[row[2] for row in sorted(nearby,key=lambda row:row[0]) if row[1]!=source_id][:3]
             if observation is None and not references:
                 self.counts['missed_tracking_deadlines']+=1
@@ -564,6 +565,7 @@ class LiveSession:
             batch,self.pending_marks=self.pending_marks,[]
             speaking=self.activity.active(round(ms*RATE/1000))
             def render():
+                if scene_generation!=self.scene_generation or source_id<self.calibration_source_after:return None
                 t=time.perf_counter();self.visual.push_marks(batch)
                 from .current_observation import current_landmarks
                 bgr=observation[0] if observation is not None else self.colour.decode(raw) if self.colour else decode_i420_fast(raw,self.width,self.height)
@@ -572,11 +574,11 @@ class LiveSession:
                     if not region:return image
                     x,y,w,h=region;inner=self.visual.inner
                     return cv2.resize(image[y:y+h,x:x+w],(inner.width,inner.height))
-                admit=getattr(self.visual.worker,'accepts_observation',lambda points:True)
+                admit=getattr(self.visual.worker,'accepts_observation',lambda points:True) if self.calibration_ready else lambda points:True
                 # Full detections remain authoritative. Never promote this flow
                 # result into the reference store: chained estimates drift.
                 landmarks,tracked,attempts=current_landmarks(focus(bgr),observation[1] if observation is not None else None,
-                    [(focus(before),points) for before,points in references],admit)
+                    ((focus(before),points) for before,points in references),admit)
                 self.visual.worker.prepared_observation=(round(source_id*1000/self.fps),landmarks)
                 t1=time.perf_counter()
                 frame,state=self.visual.render(bgr,source_id,ms,source_time_ms=source_id*1000/self.fps,speech_active=speaking)
@@ -584,7 +586,11 @@ class LiveSession:
                 encoded=encode_i420_composite(raw,frame,self.visual.composite_alpha) if state.get('mouth_replaced') else raw
                 t3=time.perf_counter()
                 return encoded,dict(state,identity_revision=self.visual.identity_revision,source_frame_id=source_id,tracked_from_nearby=tracked,tracking_attempts=attempts),(t3-t)*1000,dict(decode=(t1-t)*1000,visual=(t2-t1)*1000,encode=(t3-t2)*1000),tracked
-            frame,state,elapsed,stages,tracked_observation=await self.owner(render)
+            result=await self.owner(render)
+            if result is None or scene_generation!=self.scene_generation or source_id<self.calibration_source_after:
+                self.counts['stale_scene_renders_discarded']+=1
+                continue
+            frame,state,elapsed,stages,tracked_observation=result
             if tracked_observation:
                 self.counts['current_flow_render_frames']+=1
             self.counts['registration_retry_attempts']+=max(0,state.get('tracking_attempts',0)-1)
@@ -594,7 +600,9 @@ class LiveSession:
             if newest is None or newest<ms:self.counts['pose_late_frames']+=1
             self.frames[source_id]=(frame,state)
             self.timings.append(elapsed);self.last_render_state=state
-            self.calibration_ready=self.calibration_ready or state.get('samples',0)>=8
+            if self.calibration_revision!=state['identity_revision']:
+                self.calibration_revision=state['identity_revision'];self.calibration_ready=False
+            if 'samples' in state:self.calibration_ready=state['samples']>=8
             self.render_reasons[state.get('reason') or state['state']]+=1
             self.counts['rendered_frames']+=1
             for key in list(self.frames):
@@ -603,10 +611,12 @@ class LiveSession:
     async def clear_scene(self):
         if self.closed or self.visual is None:
             raise ValueError('Scene is unavailable')
+        self.scene_generation+=1
+        self.calibration_source_after=self.counts['source_frames'];self.calibration_ready=False
         revision=await self.owner(self.visual.clear_scene)
         if self.closed:raise ValueError('Session is closed')
         if self.continuity is not None:self.continuity.update_neutral(None,revision)
-        self.calibration_source_after=self.counts['source_frames'];self.calibration_ready=False
+        self.calibration_revision=revision
         self.counts['scene_clears']+=1
         return dict(cleared=True)
 

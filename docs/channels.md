@@ -42,7 +42,7 @@ channels requiring additional media-encryption keys are not currently supported.
 ## Translated output
 
 The left preview is live and silent, with no added app delay. The dubbed video on the
-right uses a fixed 4s source clock. Admitted translated utterances start on that clock; unavailable starts and excess tails are discarded instead of accumulating delay.
+right uses a fixed 4.5s source clock. Admitted translated utterances start on that clock; unavailable starts and excess tails are discarded instead of accumulating delay.
 
 The server publishes the generated stream as UID1002 into `live-dub-output-<random id>`
 in its configured app. The output viewer joins as1004 with its own token. These numbers
@@ -59,7 +59,7 @@ Tracking/coverage failure or a missed render covers the region on the CURRENT so
 
 Initial acquisition requires a 30px mouth width; an already calibrated identity remains accepted down to 24px, with pose/registration/opacity checks unchanged. This hysteresis avoids repeated rejection around the acquisition boundary. Speech activity is measured from committed translated PCM, independent of the microphone. After the output becomes quiet, the last pose settles to zero over 100ms rather than following idle model fluctuations. A short activity tail preserves word endings.
 
-Generated share, moving-cover counts and fixed-slot drop counters distinguish delivered video from generated articulation and complete speech. Source SDK frames are published once each at their own timestamps +4000ms; they are not resampled onto another FPS grid.
+Generated share, moving-cover counts and fixed-slot drop counters distinguish delivered video from generated articulation and complete speech. Source SDK frames are published once each at their own timestamps +4500ms; they are not resampled onto another FPS grid.
 
 **Mute microphone** disables camera audio capture/publication and gates translator input.
 In existing-channel mode **Mute translation input** gates only the server input; it does

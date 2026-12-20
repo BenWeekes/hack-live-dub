@@ -1,0 +1,84 @@
+"""Render the narrated walkthrough from private speech, slide images and trial clips.
+
+Run inside mouth-live.slice. This performs no provider calls; the plan points to
+cached, approved narration. All generated media stays under ignored runtime paths.
+"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import html
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+def run(args):
+    subprocess.run(args,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+
+
+def seconds(path):
+    return float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(path)],text=True))
+
+
+def build(plan_path,out):
+    if 'mouth-live.slice' not in Path('/proc/self/cgroup').read_text():
+        raise SystemExit('Run inside the existing mouth-live.slice')
+    out=out.resolve()
+    if ROOT/'.run/reviews' not in out.parents:raise SystemExit('Keep generated presentation media under .run/reviews')
+    out.mkdir(parents=True,exist_ok=True,mode=0o700)
+    plan=json.loads(plan_path.read_text())
+    # Use whole video frames; steal only spare slide time if a narration needs
+    # slightly more than its planned slot. Never truncate speech or speed a clip.
+    for row in plan:
+        row['clip_path']=str(ROOT/'submission/yi-demo.mp4') if row.get('clip')=='yi-demo' else str(ROOT/'.run/reviews/ben2-20261219'/(row['clip']+'.mp4')) if row.get('clip') else None
+        row['clip_frames']=round(seconds(row['clip_path'])*30) if row['clip_path'] else 0
+        row['minimum_frames']=round((row['audio_seconds']+.6)*30)+row['clip_frames']
+        row['frames']=max(round(row['planned_seconds']*30),row['minimum_frames'])
+    debt=sum(x['frames'] for x in plan)-18000
+    for row in sorted(plan,key=lambda x:x['frames']-x['minimum_frames'],reverse=True):
+        take=min(debt,max(0,row['frames']-row['minimum_frames']))
+        row['frames']-=take;debt-=take
+        if debt<=0:break
+    if debt:raise SystemExit('Narration and footage exceed ten minutes; revise the script instead of truncating speech.')
+    pieces=[];clock=0;chapters=[]
+    common=['-c:v','libx264','-threads','1','-preset','ultrafast','-crf','18','-pix_fmt','yuv420p','-r','30','-video_track_timescale','90000','-c:a','aac','-b:a','160k','-ar','48000','-ac','2','-movflags','+faststart']
+    for row in plan:
+        i=row['index'];clip_frames=row['clip_frames'];card_frames=row['frames']-clip_frames
+        duration=card_frames/30;card=out/f'part-{i:02}-intro.mp4'
+        slide=ROOT/'.run/voiceover/slides'/f"{row['slide']:02}.png"
+        if row['audio_seconds']>duration:raise SystemExit('Narration does not fit its slide')
+        run(['ffmpeg','-hide_banner','-loglevel','error','-y','-loop','1','-framerate','30','-i',str(slide),'-i',row['audio'],
+             '-vf','scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1',
+             '-af',f'loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=duration={duration:.9f}',
+             '-t',f'{duration:.9f}',*common,str(card)])
+        chapters.append(dict(start_seconds=clock/30,title=row['title'],slide=row['slide'],narration_seconds=row['audio_seconds']))
+        pieces.append(card);clock+=card_frames
+        if clip_frames:
+            clip=out/f'part-{i:02}-demo.mp4'
+            title=row['title'].replace(':',' ').replace("'",'')
+            filters=f"fps=30,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop_duration=0.1,drawtext=text='{title}':x=20:y=18:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=8"
+            run(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',row['clip_path'],'-vf',filters,
+                 '-af',f'loudnorm=I=-16:TP=-1.5:LRA=11,apad,atrim=duration={clip_frames/30:.9f}',
+                 '-t',f'{clip_frames/30:.9f}',*common,str(clip)])
+            pieces.append(clip);clock+=clip_frames
+        print('Rendered',i,row['title'],flush=True)
+    listing=out/'concat.txt';listing.write_text(''.join("file '"+p.name+"'\n" for p in pieces))
+    target=out/'live-dub-demo-v1.mp4'
+    run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',str(listing),'-c:v','copy',
+         '-af','apad,atrim=duration=600','-c:a','aac','-b:a','160k','-t','600','-movflags','+faststart',str(target)])
+    run(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',str(target),'-frames:v','1',str(out/'poster.jpg')])
+    measured=seconds(target)
+    if abs(measured-600)>.04:raise SystemExit('Final duration is outside one-frame tolerance')
+    summary=dict(duration_seconds=measured,voice='Slick',voice_id=plan[0]['voice'],model=plan[0]['model'],chapters=chapters,
+                 clips=[dict(title=x['title'],recording=x['clip']) for x in plan if x.get('clip')],
+                 format='Edited narrated walkthrough; demonstration clips play at original speed without narration over their audio. Yi recording predates current changes.')
+    (out/'presentation.json').write_text(json.dumps(summary,indent=2,ensure_ascii=False)+'\n')
+    (out/'index.html').write_text('''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Live Dub · narrated walkthrough</title><style>body{margin:24px auto;padding:0 20px;max-width:1400px;background:#0b1119;color:#eef4ff;font:18px/1.5 system-ui}a{color:#c8fa64}video{display:block;width:100%;background:#000}h1{font-size:32px}p{color:#aebed2}</style><h1>Live Dub · The audience expander</h1><video controls playsinline preload="none" poster="poster.jpg" src="live-dub-demo-v1.mp4"></video><p>10-minute narrated walkthrough · Slick / ElevenLabs v4. Includes original English, German / Gemini, Spanish / Palabra Delta2, French / Gemini and Yi’s earlier language-switching demonstration. Edited presentation; recordings retain their original playback speed.</p><p><a href="../../pitch.html">HTML pitch</a> · <a href="../ben2-selected-20261219/">Compare recordings</a> · <a href="live-dub-demo-v1.mp4" download>Download MP4</a></p></html>''')
+    print('Presentation ready:',target,'duration',measured,flush=True)
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--plan',type=Path,default=ROOT/'.run/voiceover/plan.json')
+    parser.add_argument('--out',type=Path,default=ROOT/'.run/reviews/ben2-presentation-20261220')
+    args=parser.parse_args();build(args.plan,args.out)

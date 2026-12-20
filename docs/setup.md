@@ -59,9 +59,9 @@ Protect deployment with HTTPS and never log credentials.
 `--landmark-delegate cpu|gpu` defaults to CPU. `--gpu-colour` independently moves
 BT.709 conversion onto the render context. `--deferred-calibration` avoids intermediate
 calibration uploads; `--adaptive-mouth-mask` uses valid captured texture beyond the fixed
-oval while retaining opacity guards. `--render-headroom-ms 160|240` defaults to 240 and
-schedules visual work earlier without changing the presentation clock or 4-second
-video delay. Translated audio uses fixed source slots; model lookahead consumes part of the 4-second availability budget. Late starts/tails are dropped rather than shifting video or later speech. See [runtime timing](design.md#source-clock-timing-and-audio-slots).
+oval while retaining opacity guards. `--render-headroom-ms 160|240|500|1000` defaults to 240 and
+schedules visual work earlier without changing the presentation clock or 4.5-second
+video delay. Translated audio uses fixed source slots; model lookahead consumes part of the 4.5-second availability budget. Late starts/tails are dropped rather than shifting video or later speech. See [runtime timing](design.md#source-clock-timing-and-audio-slots).
 
 The service allows one session at a time, capped at180s including startup. Native RTC
 workers and Palabra streams are also capped at180s; RTC token lifetime is240s. The page
@@ -79,7 +79,7 @@ For the hackathon pitch and recording flow, see [submission materials](../submis
 
 For the low-latency Palabra Delta2 trials, set `PALABRA_TRANSLATION_MODEL=delta2` or pass `--palabra-model delta2`. This deployment enables English → French, Spanish or German in Delta2 mode. The page filters its language choices and preserves Delta2 defaults; use standard mode explicitly for the broader target set. Gemini defaults to `gemini-4-live-translate` and supports the broader target choices independently. The source-video buffer is 4 seconds; provider audio arrival remains measured rather than guaranteed.
 
-`PALABRA_INPUT_CHUNK_MS=160` and `RENDER_HEADROOM_MS=160` enable the hosted trial tuning; defaults are 320ms and 240ms. Smaller transport packets do not override Delta2 translation/queue defaults. Compare timing and generated coverage under the shared resource budget before changing these values.
+The shared host uses `PALABRA_INPUT_CHUNK_MS=40` and `RENDER_HEADROOM_MS=1000`; standalone defaults are 320ms and 240ms. Smaller transport packets do not override Delta2 translation/queue defaults. Compare timing and generated coverage under the shared resource budget before changing these values.
 
 For a small face in an existing publisher, optional `LIVE_DUB_PROCESSING_REGION=0.2,0.1,0.6,0.6` improves internal tracking while retaining the complete displayed camera area. It does not apply to browser-camera sessions. `LIVE_DUB_VIDEO_WIDTH=640` is appropriate for the two-core host; 960/1280 are bounded alternatives for measured deployments. Palabra packet choices are 40/160/320ms; 40ms is 25 packets/second.
 

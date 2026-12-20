@@ -34,7 +34,7 @@ At expiry or failure, tracks and clients close and Start again becomes available
 
 ## Audio, video and readiness diagnostics
 
-The original preview is live and silent. The dubbed view explicitly identifies its 4-second source delay. Inspect source capture/sending FPS, native subscriber interval FPS and received/displayed output separately. Native admission uses SDK timestamps with a two-frame burst allowance; callback arrival jitter alone must not thin valid 30fps input.
+The original preview is live and silent. The dubbed view explicitly identifies its 4.5-second source delay. Inspect source capture/sending FPS, native subscriber interval FPS and received/displayed output separately. Native admission uses SDK timestamps with a two-frame burst allowance; callback arrival jitter alone must not thin valid 30fps input.
 
 Delivered output FPS does not measure generated-mouth coverage. Inspect replacement share, `moving_source_cover_frames`, source-clock fallback counters and `source_timing` admitted/missed utterance starts and discarded samples. A cover is a degraded current source view; the live publisher never holds an old whole-body frame. See [runtime design](design.md) for source VAD slots and provider connection ownership.
 
@@ -69,7 +69,7 @@ The opt-in runner is `scripts/run_media_trial.py --provider <palabra|gemini> --l
 
 ### Current hosted trial tuning
 
-The host explicitly selects Palabra Delta2 for English → French/Spanish/German, 40ms input packets and 500ms renderer headroom. Gemini uses `gemini-4-live-translate` with its broader targets. `--palabra-input-chunk-ms` and `--render-headroom-ms` also retain 160/320ms and 240ms options for comparison. The source-video clock stays fixed at +4000ms. Late translated utterances and tails are dropped; inspect source-slot counters rather than expecting complete speech.
+The host explicitly selects Palabra Delta2 for English → French/Spanish/German, 40ms input packets and 1000ms renderer headroom. Gemini uses `gemini-4-live-translate` with its broader targets. `--palabra-input-chunk-ms` and `--render-headroom-ms` also retain 160/320ms and 240/500ms options for comparison. The source-video clock stays fixed at +4500ms. Late translated utterances and tails are dropped; inspect source-slot counters rather than expecting complete speech.
 
 The review player starts nothing on page load, pauses other clips when one plays, and offers chapters for the same-session switching recording. Use the existing site login. Review media directories are restricted to the service user; only allowlisted files below the runtime review root are served. Keep the recordings out of Git, including when updating submission text.
 
@@ -81,8 +81,8 @@ Use `--repeat 3` (without `--source-window` or target changes) for a bounded con
 
 The optional 720p fixture requires `prepare_media_trial.py --include-wide`; it is omitted by default to avoid allocating unused raw frames on the shared host.
 
-Current canonical pose target: `LIVE_DUB_RENDER_FPS=20`, independent of native source/publish and current-frame registration/compositing at the received source cadence (up to 30fps), using 480×270 internal focus for 640×360 output. Current source covers replace old whole-frame holds. Audio stays at 48kHz with fixed +4000ms source slots.
+Current canonical pose target: `LIVE_DUB_RENDER_FPS=20`, independent of native source/publish and current-frame registration/compositing at the received source cadence (up to 30fps), using 480×270 internal focus for 640×360 output. Current source covers replace old whole-frame holds. Audio stays at 48kHz with fixed +4500ms source slots.
 
 For the selected fixed-source review, prepare `scripts/prepare_media_trial.py --source ~/ben2.mov --encoded-source`, then add `--encoded-source --tail 5` to the bounded room-framed runner. This fixture clones three seconds of its first frame and five seconds of its last, uses no B frames, and preserves the unzoomed clip. The native source sends encoded H264 to save CPU; translated output still passes through the live renderer and an independent Agora receiver. MediaPipe runs in one spawned worker process within the inherited service slice.
 
-The source/render workers use the same two-core cap with a 20ms quota period, reducing long throttle stalls without increasing the CPU allowance. The deployed render headroom is 500ms within the four-second source delay. Full-frame publication retains every received source frame; tracking/render jobs may miss deadlines and then use current-region covers.
+The source/render workers use the same two-core cap with a 20ms quota period, reducing long throttle stalls without increasing the CPU allowance. The deployed render headroom is 1000ms within the four-and-a-half-second source delay. Full-frame publication retains every received source frame; tracking/render jobs may miss deadlines and then use current-region covers.

@@ -31,7 +31,7 @@
   },
   "limitations": [
     "Single mostly frontal face",
-    "Fixed 4-second source-video delay; unready utterances and excess translated tails are dropped to preserve source timing",
+    "Fixed 4.5-second source-video delay; unready utterances and excess translated tails are dropped to preserve source timing",
     "Experimental lower-face replacement; tracking/render failures cover the current source region rather than freezing the whole scene",
     "Live language switching is Palabra-only; current Delta2 mode covers French, Spanish and German",
     "Maximum session length three minutes including startup",

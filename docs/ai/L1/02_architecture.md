@@ -17,10 +17,10 @@ Composite + translated audio -> separate Agora output -> browser
 
 - Source and output use separate channels to avoid subscribing to generated output as input.
 - Publisher and model readers consume the same committed translated samples; hashes compare equal sample positions.
-- The model reads the immutable ledger through render headroom +240ms. Fixed source utterance slots start at source onset +4000ms; unready starts and excess tails are dropped. Both readers consume the same committed cuts/silence. See runtime design for the effective provider budget.
+- The model reads the immutable ledger through render headroom +240ms. Fixed source utterance slots start at source onset +4500ms; unready starts and excess tails are dropped. Both readers consume the same committed cuts/silence. See runtime design for the effective provider budget.
 - Source VAD utterances own isolated prewarmed provider connections. This provides verified audio ownership for both providers. A Palabra target change waits for the playable source slot, then prepares a new target connection.
 - Passive closed-mouth observations adapt the reference lower face to a live speaker without a prepared presenter asset.
-- Original preview is live and silent. Dubbed video has a fixed 4-second source delay; provider translation latency varies.
+- Original preview is live and silent. Dubbed video has a fixed 4.5-second source delay; provider translation latency varies.
 - EGL rendering, isolated source tracking, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.
 
 The live composite covers calibrated skin across both cheeks and the chin, with a feather only at the lower-face boundary. Source muscle motion inside that opaque region is replaced; upper-face expression and rigid head pose remain live.
@@ -46,9 +46,9 @@ The calibrated matte extends below the chin onto upper-neck texture, with a curv
 
 ```text
 Source frame + original PTS
-  -> bounded 4s buffer -> publish that frame once at PTS +4s
+  -> bounded 4.5s buffer -> publish that frame once at PTS +4.5s
   -> spawned tracker -> full detections (~10Hz after calibration)
-  -> render owner at 500ms headroom
+  -> render owner at 1000ms headroom
        exact detection admitted?
          yes -> current-frame composite
          no  -> track up to 3 full detections onto this current image
@@ -61,4 +61,4 @@ Full detections own the reference store. Flow estimates are used for their curre
 
 The cover is a conservative last resort that can look like a dark flashing rectangle. It must not be confused with successful generated replacement. Recover a transient observation failure using another independently verified current-frame registration; do not freeze a whole frame, reveal the source mouth, relax frontal/coverage gates, or shift the audio clock to conceal it. Long tracking loss and invalid coverage can still require the degraded cover. See [runtime design](../../design.md) for ownership and [validation](../../validation.md) for measured limits.
 
-Calibration and its eight admitted closed-mouth samples persist through transient render/tracking failures. Clear scene explicitly invalidates the identity. Prepared output is admitted only for its matching source frame and current identity revision. The shared two-core budget bounds tracking/render/native work; transport FPS alone is not generated-face continuity.
+Calibration and its eight admitted closed-mouth samples persist through transient render/tracking failures. Readiness is scoped to the identity revision; a scene-generation boundary guards queued/in-flight rendering before and after owner work. Rejected direct poses must agree with recovery geometry, and neighbour crops are lazy. Clear scene explicitly invalidates the identity. Prepared output is admitted only for its matching source frame and current identity revision. The shared two-core budget bounds tracking/render/native work; transport FPS alone is not generated-face continuity.

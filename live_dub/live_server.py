@@ -212,7 +212,7 @@ def arguments():
     p.add_argument('--render-fps',type=int,choices=[20,25,30],default=int(os.getenv('LIVE_DUB_RENDER_FPS','30')))
     from .focused_compositor import processing_region
     p.add_argument('--processing-region',type=processing_region,default=os.getenv('LIVE_DUB_PROCESSING_REGION') or None)
-    p.add_argument('--render-headroom-ms',type=int,choices=[160,240,500],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
+    p.add_argument('--render-headroom-ms',type=int,choices=[160,240,500,1000],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
     p.add_argument('--adaptive-mouth-mask',action='store_true')
     p.add_argument('--deferred-calibration',action='store_true')
     args=p.parse_args();args.app_id=os.getenv('AGORA_APP_ID','');args.certificate=os.getenv('AGORA_APP_CERTIFICATE','')
