@@ -4,7 +4,7 @@ Load the relevant owning project document only when its L1 summary is insufficie
 
 | Document | Summary | Load when |
 | --- | --- | --- |
-| [Runtime design](../../../design.md) | Pipeline, ownership, timing decisions and control contracts | Changing synchronization, lifecycle or interfaces |
+| [Runtime design](../../../design.md) | Pipeline, source slots, current-frame registration recovery, fallback policy and control contracts | Changing synchronization, lifecycle or interfaces |
 | [Setup](../../../setup.md) | Dependencies, private configuration and model contract | Installing or changing runtime settings |
 | [Channels](../../../channels.md) | Agora identities, tokens, readiness and mute behavior | Changing source selection or browser controls |
 | [Operations](../../../operations.md) | Login, availability and diagnostics | Deploying or diagnosing failures |

@@ -549,53 +549,52 @@ class LiveSession:
                 self.counts['missed_render_deadlines']+=1
                 continue
             observation=self.observations.get(source_id)
-            reference=None
-            if observation is None and self.calibration_ready:
+            references=[]
+            if self.calibration_ready:
                 # Future source observations are already inside the fixed video
                 # buffer. Track their pixels BACK to this exact current frame;
                 # never overlay a neighbour's skin, jaw or background pixels.
                 times={row[1]:row[0] for row in self.video if abs(row[1]-source_id)<=6}
                 nearby=[(abs(times[key]-source_ms),key,value) for key,value in self.observations.items()
                     if key in times and value[1] is not None and abs(times[key]-source_ms)<=150]
-                if nearby:reference=min(nearby,key=lambda row:row[0])[2]
-            if observation is None and reference is None:
+                references=[row[2] for row in sorted(nearby,key=lambda row:row[0]) if row[1]!=source_id][:3]
+            if observation is None and not references:
                 self.counts['missed_tracking_deadlines']+=1
                 continue
             batch,self.pending_marks=self.pending_marks,[]
             speaking=self.activity.active(round(ms*RATE/1000))
             def render():
                 t=time.perf_counter();self.visual.push_marks(batch)
-                tracked=False
-                if observation is not None:bgr,landmarks=observation
-                else:
-                    from .passive_mouth import track_observation
-                    bgr=self.colour.decode(raw) if self.colour else decode_i420_fast(raw,self.width,self.height)
-                    before,points=reference
-                    region=getattr(self.visual,'region',None)
-                    if region:
-                        x,y,w,h=region;inner=self.visual.inner
-                        before=cv2.resize(before[y:y+h,x:x+w],(inner.width,inner.height))
-                        after=cv2.resize(bgr[y:y+h,x:x+w],(inner.width,inner.height))
-                    else:after=bgr
-                    landmarks=track_observation(cv2.cvtColor(before,cv2.COLOR_BGR2GRAY),cv2.cvtColor(after,cv2.COLOR_BGR2GRAY),points)
-                    tracked=landmarks is not None
+                from .current_observation import current_landmarks
+                bgr=observation[0] if observation is not None else self.colour.decode(raw) if self.colour else decode_i420_fast(raw,self.width,self.height)
+                region=getattr(self.visual,'region',None)
+                def focus(image):
+                    if not region:return image
+                    x,y,w,h=region;inner=self.visual.inner
+                    return cv2.resize(image[y:y+h,x:x+w],(inner.width,inner.height))
+                admit=getattr(self.visual.worker,'accepts_observation',lambda points:True)
+                # Full detections remain authoritative. Never promote this flow
+                # result into the reference store: chained estimates drift.
+                landmarks,tracked,attempts=current_landmarks(focus(bgr),observation[1] if observation is not None else None,
+                    [(focus(before),points) for before,points in references],admit)
                 self.visual.worker.prepared_observation=(round(source_id*1000/self.fps),landmarks)
                 t1=time.perf_counter()
                 frame,state=self.visual.render(bgr,source_id,ms,source_time_ms=source_id*1000/self.fps,speech_active=speaking)
                 t2=time.perf_counter()
                 encoded=encode_i420_composite(raw,frame,self.visual.composite_alpha) if state.get('mouth_replaced') else raw
                 t3=time.perf_counter()
-                return encoded,dict(state,identity_revision=self.visual.identity_revision,source_frame_id=source_id,tracked_from_nearby=tracked),(t3-t)*1000,dict(decode=(t1-t)*1000,visual=(t2-t1)*1000,encode=(t3-t2)*1000),(bgr,landmarks) if tracked else None
+                return encoded,dict(state,identity_revision=self.visual.identity_revision,source_frame_id=source_id,tracked_from_nearby=tracked,tracking_attempts=attempts),(t3-t)*1000,dict(decode=(t1-t)*1000,visual=(t2-t1)*1000,encode=(t3-t2)*1000),tracked
             frame,state,elapsed,stages,tracked_observation=await self.owner(render)
-            if tracked_observation is not None:
-                self.observations.setdefault(source_id,tracked_observation)
+            if tracked_observation:
                 self.counts['current_flow_render_frames']+=1
+            self.counts['registration_retry_attempts']+=max(0,state.get('tracking_attempts',0)-1)
+            if state.get('tracking_attempts',0)>1 and state.get('mouth_replaced'):self.counts['registration_retry_recoveries']+=1
             self.stage_timings.append(stages)
             newest=state.get('newest_mark_ms')
             if newest is None or newest<ms:self.counts['pose_late_frames']+=1
             self.frames[source_id]=(frame,state)
             self.timings.append(elapsed);self.last_render_state=state
-            self.calibration_ready=state.get('samples',0)>=8
+            self.calibration_ready=self.calibration_ready or state.get('samples',0)>=8
             self.render_reasons[state.get('reason') or state['state']]+=1
             self.counts['rendered_frames']+=1
             for key in list(self.frames):

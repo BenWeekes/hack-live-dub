@@ -359,6 +359,9 @@ class SourceFlowRenderChecks(unittest.IsolatedAsyncioTestCase):
                 np.testing.assert_array_equal(first[1],decode_i420_fast(raw,640,360))
                 self.assertLess(float(np.median(np.linalg.norm(first[2]-points-[2,1],axis=1))),.5)
                 self.assertGreater(s.counts['current_flow_render_frames'],0)
+                # The derived current-frame estimate must never become another
+                # frame's flow reference, even though rendering succeeded.
+                self.assertNotIn(0,s.observations)
             finally:
                 task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()
 

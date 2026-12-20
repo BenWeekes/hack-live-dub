@@ -80,8 +80,9 @@ def track_observation(previous,current,points):
     ids=np.unique(np.r_[ANCHORS,[61,291,13,14,0,17,152,150,379,172,397,234,454]])
     selected=points[ids]
     tracked,status,error=cv2.calcOpticalFlowPyrLK(previous,current,selected[:,None],None,winSize=(15,15),maxLevel=2)
-    if tracked is None:return None
+    if tracked is None or status is None or error is None:return None
     back,back_status,_=cv2.calcOpticalFlowPyrLK(current,previous,tracked,None,winSize=(15,15),maxLevel=2)
+    if back is None or back_status is None:return None
     good=(status[:,0]>0)&(back_status[:,0]>0)&(error[:,0]<20)&(np.linalg.norm(back[:,0]-selected,axis=1)<1.)
     locations=np.searchsorted(ids,ANCHORS)
     anchors=good[locations]
@@ -319,6 +320,19 @@ class PassiveMouth:
         self.texture[:] = self.original_texture
         self.patch = None
         self.shapes = []
+
+    def accepts_observation(self, landmarks):
+        """Apply the same rigid/frontal gates before choosing a flow reference."""
+        if landmarks is None or np.shape(landmarks)!=(468,2) or not np.isfinite(landmarks).all():return False
+        anchors=self.shape if self.samples>=3 else self.reference
+        transform=balanced_similarity(anchors,landmarks) if self.jaw_correction else cv2.estimateAffinePartial2D(anchors[ANCHORS],landmarks[ANCHORS],method=cv2.LMEDS)[0]
+        if transform is None or not np.isfinite(transform).all():return False
+        aligned=cv2.transform(landmarks[None],cv2.invertAffineTransform(transform))[0]
+        residual=np.linalg.norm(aligned[ANCHORS]-anchors[ANCHORS],axis=1)
+        mouth_width=np.linalg.norm(landmarks[61]-landmarks[291])
+        axis=landmarks[263]-landmarks[33]
+        nose_fraction=np.dot(landmarks[1]-landmarks[33],axis)/max(np.dot(axis,axis),1)
+        return bool(mouth_width>=minimum_mouth_width(self.samples) and .3<nose_fraction<.7 and np.percentile(residual,90)<=(8 if self.samples>=3 else 12))
 
     def render(self, frame, values, source_ms, output_ms=None, allow_hold=True):
         clock = source_ms if output_ms is None else output_ms

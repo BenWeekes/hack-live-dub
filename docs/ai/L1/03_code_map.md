@@ -11,7 +11,7 @@
 | Channel/UID/token validation | `live_dub/channel.py` |
 | Provider selection/adapters | `translation.py`, `live_translate.py`, `palabra_translate.py` |
 | Shared translated audio and A2C | `source_slots.py`, `slotted_translation.py`, `pcm_ledger.py`, `live_audio.py`, `a2c52.py` |
-| Process-owned source observations | `source_tracking.py` |
+| Process-owned full detections / independent current-frame recovery | `source_tracking.py`, `current_observation.py` |
 | Calibration and composite | `passive_mouth.py`, `face_warp.py`, `face_reference.py`, `online_texture.py`, `passive_jaw.py`, `analytic_jaw.py` |
 | Renderer and colour | `renderer.py`, `shaders.py`, `gpu_colour.py`, `colour709.py` |
 | Standalone closed-mouth holds and silence gating | `continuity.py` |

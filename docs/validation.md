@@ -15,6 +15,10 @@ The selected 2×2 page now uses the three `clock-final-*` native Agora recording
 
 All three completed the finite-window recording check. Coverage excludes current-source protective covers and does not prove natural motion or phoneme accuracy. Current verification is 187 Python checks including GPU checks, native checks/build and export audit. Historical measurements below retain their named scope. Gallery browser checks confirm four full-framing posters, large 2×2 desktop layout, mobile layout, passive load, seeking and one-at-a-time playback.
 
+## Current-frame flicker recovery
+
+Pixel inspection of the previous `clock-final-*` viewing copies found flat processing-region cover frames: German 11, Spanish 4 and French 2. These are deliberately covered fallback frames, not encoded black rectangles from the generated mouth. Spanish events were isolated frontal-registration rejections. Current recovery uses independent full-detection references and unchanged compositor gates; successful current-frame recovery counts as generated replacement. The first `stable-v1-palabra-es` native trial completed with 100% generated replacement after activation; broader provider captures and visual checks are tracked separately from this one-clip result. Tests now include bounded candidate retries, missing LK results and prevention of chained flow references. No arbitrary-motion or universal no-flicker claim follows from this sample.
+
 ## Checked
 
 Shared Ubuntu host, Tesla T4, combined two-core parent cgroup including Chrome/compiler.

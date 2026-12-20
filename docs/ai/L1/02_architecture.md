@@ -41,3 +41,24 @@ One controller admits one session for at most three minutes including startup. C
 Existing-channel input can use an internal processing region via `FocusedCompositor`. Only generated colour and its alpha matte return to the full original camera frame; the complete current source frame is preserved outside generated support or a degraded cover. This improves small-face registration without zooming the displayed view. Native resolution stays 640×360 on the shared host.
 
 The calibrated matte extends below the chin onto upper-neck texture, with a curved feather and opaque generated-chin checks. Full-frame restoration carries jaw/neck warp support as well as generated skin; otherwise a static chin seam can remain even while translated output is silent.
+
+## Current-frame video design
+
+```text
+Source frame + original PTS
+  -> bounded 4s buffer -> publish that frame once at PTS +4s
+  -> spawned tracker -> full detections (~10Hz after calibration)
+  -> render owner at 500ms headroom
+       exact detection admitted?
+         yes -> current-frame composite
+         no  -> track up to 3 full detections onto this current image
+                forward/backward checks + same rigid/frontal gates
+       valid composite + matching source/identity -> publish generated result
+       otherwise -> current source with opaque region cover; count degraded
+```
+
+Full detections own the reference store. Flow estimates are used for their current frame only and are never chained into future references. Future source observations may already be buffered, but their image pixels never become current output skin/body pixels. Only the calibrated generated atlas/rig supplies replacement colour. The internal focused region is restored by a support matte into the complete original frame; the page layout and display framing are independent of tracking resolution.
+
+The cover is a conservative last resort that can look like a dark flashing rectangle. It must not be confused with successful generated replacement. Recover a transient observation failure using another independently verified current-frame registration; do not freeze a whole frame, reveal the source mouth, relax frontal/coverage gates, or shift the audio clock to conceal it. Long tracking loss and invalid coverage can still require the degraded cover. See [runtime design](../../design.md) for ownership and [validation](../../validation.md) for measured limits.
+
+Calibration and its eight admitted closed-mouth samples persist through transient render/tracking failures. Clear scene explicitly invalidates the identity. Prepared output is admitted only for its matching source frame and current identity revision. The shared two-core budget bounds tracking/render/native work; transport FPS alone is not generated-face continuity.

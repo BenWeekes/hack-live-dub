@@ -5,6 +5,7 @@
 ## Visual quality and timing
 
 - Received FPS is not generated coverage. The live publisher uses moving current-source covers on failures; inspect replacement share and `moving_source_cover_frames`.
+- A dark processing-region rectangle is the deliberate degraded fallback. Independent full-detection references and bounded current-frame retries reduce transient registration flashes; persistent tracking/coverage failure can still show it. Flow observations must never become references for later flow.
 - Warm-up needs eight natural closed-mouth observations. Tracking loss or a missed render covers the current processing region instead of freezing video. Only Clear scene discards calibration.
 - Source video and admitted utterance starts use +4000ms. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
 - Broader lower-face replacement suppresses source cheek/chin motion inside its opaque core. The feathered boundary, pose changes and occlusions still need evaluation; this is not full-head expression replacement.

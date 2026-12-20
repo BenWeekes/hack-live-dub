@@ -23,8 +23,20 @@ clone root, with absolute overrides for installed-wheel deployments. Reference m
 are rendering assets explicitly authorized for this private extraction, not A2C weights
 or training data. API/provider errors remain sanitized to avoid credential leakage.
 
-Remaining: the renderer's existing source-frame fallback and occasional freezes are not
-resolved by extraction. GPU cleanup can hang under a faulty driver; systemd limits remain
+Current live video uses same-frame generated replacement or a current-source cover, not the earlier source-mouth passthrough or whole-frame freeze. The cover remains a visible degraded state when tracking or coverage is invalid. GPU cleanup can hang under a faulty driver; systemd limits remain
 necessary. Reports/log directories are ignored private runtime data and are not an archive
 product. Browser preview copies and retained frame buffers still consume CPU/RAM. These
 limits are not presented as production-quality continuous dubbing.
+
+
+## Current-frame registration review
+
+The requested read-only `claude-fable-5-2` review is confirmed by response model metadata. It identifies the opaque processing-region fallback as the source of the rectangular flashes; recorded pixel checks independently confirm it. The raw input and full response remain under ignored `.run/`.
+
+Addressed findings: a stored full detection with `landmarks=None` now attempts current-image recovery; flow-derived observations never become later flow references; up to three nearby full detections are tried independently with forward/backward flow and the compositor's normal rigid/frontal gates; readiness stays latched through failed frames; a missing backward LK result is a normal tracking miss. Added checks cover rejected/missing exact detection, alternate candidate recovery, bounded work, current-image motion and no promotion of derived references.
+
+The review also proposes a neutral generated-face recovery kit and a soft-cover transition policy. These are not implemented: source jaw/neck warp pixels must not enter a reusable kit, low-pass source lips do not establish suppression of source articulation, and no unverified geometry interpolation is admitted. Prolonged tracking/coverage failures retain the conservative current-source cover. No claim is made that arbitrary tracking loss is invisible.
+
+Operational timeout behavior remains bounded fail-and-close for a hung tracking process or renderer, with owned-worker teardown rather than unbounded retries on a blocked executor. A short-lived geometry failure is distinct from GPU/context failure; broad exception swallowing is not used. Render admission with measured cost and moving flow to a separate executor remain performance follow-ups; the measured steady-state pipeline is below the source-frame interval. The publisher's generic missing-frame reason remains less detailed than the render counters, so diagnose `render_reasons`, `missed_tracking_deadlines` and `missed_render_deadlines` together.
+
+Current-frame recovery does not change audio commitment, source slots, source PTS, the four-second delay, full display framing or page layout. See [runtime design](design.md) for the current ownership and fallback contract and [validation](validation.md) for measured evidence.
