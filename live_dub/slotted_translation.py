@@ -26,6 +26,7 @@ class Connection:
     queue: object = field(default_factory=lambda:asyncio.Queue(maxsize=64))
     sender: object = None
     closed: bool = False
+    last_warm_silence: float = 0
 
 
 class SlottedTranslation:
@@ -74,6 +75,7 @@ class SlottedTranslation:
             c.sender=asyncio.create_task(self.sender(c))
             self.model=getattr(c.adapter,'model',None)
             self.model_name=getattr(c.adapter,'model_name',None)
+            self.input_chunk_ms=getattr(c.adapter,'input_chunk_ms',20)
             self.counts['warmup_ms_total']+=round((time.monotonic()-started)*1000)
             self.counts['connections_ready']+=1
             return c
@@ -91,6 +93,9 @@ class SlottedTranslation:
         while True:
             try:pcm=await asyncio.wait_for(c.queue.get(),.02)
             except asyncio.TimeoutError:
+                if c.key is None and not getattr(c.adapter,'paced_warm_input',True):
+                    if time.monotonic()-c.last_warm_silence<2:continue
+                    c.last_warm_silence=time.monotonic()
                 # Ordinary arrival jitter must not insert silence into live speech.
                 if c is self.current and self.now_sample()-c.source_end<RATE//10:continue
                 pcm=bytes(640)

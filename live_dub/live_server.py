@@ -92,6 +92,15 @@ def create_app(args):
         if s is None or request.match_info['id']!=s.id:raise web.HTTPNotFound()
         return s
 
+    async def bind_source_window(request):
+        origin(request);s=session(request)
+        try:
+            data=await request.json()
+            if not isinstance(data,dict) or set(data)!={'start_epoch_ms'}:raise ValueError('Expected source epoch')
+            result=s.bind_source_window(data['start_epoch_ms'])
+        except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
+        return web.json_response(result)
+
     async def status(request):
         authorize(request);s=session(request);s.last_poll=time.monotonic();s.viewer_seen=True;return web.json_response(s.report())
 
@@ -175,6 +184,7 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/input',input_state)
     app.router.add_post('/api/session/{id}/language',language)
     app.router.add_post('/api/session/{id}/scene',clear_scene)
+    app.router.add_post('/api/session/{id}/source-window',bind_source_window)
     app.router.add_get('/review/{batch}/',review)
     app.router.add_get('/review/{batch}/{file}',review)
     app.router.add_get('/yi-demo.mp4',demo)

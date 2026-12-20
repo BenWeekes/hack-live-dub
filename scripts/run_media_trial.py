@@ -279,6 +279,8 @@ async def trial(args):
                 epoch=time.monotonic()+.1
                 epoch_ms=int(time.time()*1000)+100
                 result['source_epoch_ms']=epoch_ms
+                if args.source_window:
+                    await api('/api/session/'+session_id+'/source-window',dict(start_epoch_ms=epoch_ms))
 
                 async def video_send():
                     for index in range(round(total*FPS)):
@@ -348,6 +350,14 @@ async def trial(args):
                 result['recording_clock']='audio sample clock; first-stream alignment by receipt time'
             onset=energetic_onset(raw_audio.read_bytes())
             ending=energetic_end(raw_audio.read_bytes())
+            published_onset=report.get('source_timing',{}).get('first_published_energy_ms')
+            if onset is not None and published_onset is not None and report.get('epoch_ms'):
+                # Audio observer PTS is not the video's preserved LDT1 clock.
+                # Anchor the received sample clock once to the same published
+                # energetic onset, without stretching, dropping or reordering samples.
+                offset=(report['epoch_ms']+published_onset-onset-v['present'])/1000
+                result['recording_clock']='received video PTS; received audio sample clock anchored to published PCM onset'
+                result['recording_audio_offset_ms']=round(offset*1000,1)
             if ending is not None:
                 source_end=epoch_ms+(lead+(len(sequence)-1)*phase+duration)*1000+(report.get('source_publish_offset_ms') or 0)
                 end_delay=a['capture']+ending-source_end
@@ -372,7 +382,9 @@ async def trial(args):
                 last=energetic_end(encoded_pcm)
                 overrun=max(0,(last/1000 if last is not None else 0)-window-duration)
                 strict=started.get('timing_policy')=='source_slots'
-                if strict and overrun>.04:raise RuntimeError('Live speech exceeded the source window')
+                result['received_audio_overrun_ms']=round(overrun*1000,1)
+                if strict and not report.get('source_timing',{}).get('finite_window_enforced'):raise RuntimeError('Published PCM crossed or lacked its source deadline')
+                if strict and overrun>.04:raise RuntimeError('Received speech exceeded the calibrated source window')
                 length=duration if strict else duration+overrun+(.15 if overrun else 0)
                 full=target.with_name(args.label+'-full.mp4');target.rename(full)
                 process=await asyncio.create_subprocess_exec('ffmpeg','-v','error','-threads','1','-ss',str(window),

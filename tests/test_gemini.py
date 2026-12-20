@@ -16,9 +16,10 @@ class GeminiChecks(unittest.IsolatedAsyncioTestCase):
             config=connect.call_args.kwargs['config']
             self.assertEqual(config.translation_config.target_language_code,'fr')
             self.assertFalse(config.translation_config.echo_target_language)
-            await adapter.send(b'\x01\x00')
+            pcm=b'\x01\x00'*640
+            await adapter.send(pcm)
             blob=session.send_realtime_input.await_args.kwargs['audio']
-            self.assertEqual(blob.mime_type,'audio/pcm;rate=16000');self.assertEqual(blob.data,b'\x01\x00')
+            self.assertEqual(blob.mime_type,'audio/pcm;rate=16000');self.assertEqual(blob.data,pcm)
             await adapter.close();client.aio.aclose.assert_awaited_once();connection.__aexit__.assert_awaited_once()
     async def test_english_target_explicitly_echoes_english_source(self):
         connection=SimpleNamespace(__aenter__=AsyncMock(return_value=object()),__aexit__=AsyncMock())

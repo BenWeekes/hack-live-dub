@@ -30,6 +30,7 @@ class GeminiTranslation:
         self.on_audio, self.on_caption = on_audio, on_caption
         self.client = self.connection = self.session = None
         self.phrase_audio = False
+        self.input_chunk_ms=40;self.pending=bytearray();self.paced_warm_input=False
 
     async def start(self):
         from google import genai
@@ -46,12 +47,13 @@ class GeminiTranslation:
 
     async def send(self, pcm):
         from google.genai import types
-        await self.session.send_realtime_input(
-            audio=types.Blob(data=pcm, mime_type='audio/pcm;rate=16000'))
+        self.pending.extend(pcm)
+        count=self.input_chunk_ms*32
+        while len(self.pending)>=count:
+            data=bytes(self.pending[:count]);del self.pending[:count]
+            await self.session.send_realtime_input(audio=types.Blob(data=data,mime_type='audio/pcm;rate=16000'))
 
-    def discard_input_buffer(self):
-        # No client-side PCM accumulation; already submitted speech can still finish.
-        pass
+    def discard_input_buffer(self):self.pending.clear()
 
     async def receive(self):
         while True:

@@ -361,3 +361,37 @@ class SourceFlowRenderChecks(unittest.IsolatedAsyncioTestCase):
                 self.assertGreater(s.counts['current_flow_render_frames'],0)
             finally:
                 task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()
+
+
+class FiniteOriginChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_first_network_frames_does_not_extend_the_known_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','es')
+            try:
+                origin=int(time.time()*1000)
+                s.source_window=(3000,20867)
+                # First decoded frame is 1s into the source. Its source clock
+                # starts here at sample 48000; bind the ORIGINAL publisher epoch.
+                s.video_source_anchor=(origin+1000,RATE)
+                self.assertTrue(s.bind_source_window(origin)['bound'])
+                self.assertEqual(s.slots.source_end,(3000+20867)*48)
+                with self.assertRaises(ValueError):s.bind_source_window(origin)
+            finally:await s.close()
+
+
+class VideoMetadataOrderChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_small_metadata_reordering_does_not_rebase_original_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','es')
+            s.epoch=time.monotonic();s.epoch_ms=int(time.time()*1000)
+            q=asyncio.Queue();s.source=SimpleNamespace(receive=q.get)
+            task=asyncio.create_task(s.receive())
+            try:
+                for sdk,delta in [(1000,0),(1033,33),(1067,0)]:
+                    await q.put((2,sdk,s.epoch_ms+delta,640,360,b'current'))
+                for _ in range(8):await asyncio.sleep(0)
+                self.assertEqual(s.counts['video_pts_reanchors'],0)
+                self.assertEqual(s.counts['video_pts_minor_corrections'],1)
+                self.assertTrue(all(s.video[i+1][0]>s.video[i][0] for i in range(2)))
+            finally:
+                task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()

@@ -18,7 +18,7 @@ Translated audio is staged outside the immutable ledger. `commit_audio()` is the
 
 The model commits through render headroom +240ms of audio lookahead. The hosted 500ms headroom commits about 740ms before public start, leaving about 3.26 seconds for first provider audio. A 160ms-headroom configuration has a 3.6-second budget. There is no additional 1200ms Palabra continuation reserve on this path. Source VAD timing has 20ms granularity and may include onset/quiet classification error; this is not sample-perfect semantic alignment.
 
-`PcmLedger` retains committed bytes until both independent readers consume them, with equal-position hashes. A2C sees the same fades, silence and cuts as the publisher. Speech activity is derived from committed PCM, not received/dropped audio. No audio is rewritten after model read.
+`PcmLedger` retains committed bytes until both independent readers consume them, with equal-position hashes. A2C sees the same fades, silence and cuts as the publisher. Speech activity is derived from committed PCM, not received/dropped audio. No audio is rewritten after model read. Reports expose the committed voice end and explicit finite-window enforcement. The recording audio sample clock is anchored once to the published PCM energetic onset, because its observer PTS is not the preserved video clock; this is clock calibration, not time stretching.
 
 ## Provider association and switching
 
@@ -49,3 +49,5 @@ Reports expose `source_timing` (policy, admitted/missed starts, discarded tails,
 ## Bounded recorded reviews
 
 `run_media_trial.py` publishes the prepared source through Agora and records a separate subscriber. It is opt-in, slice-restricted and duration-bounded. Source-clock viewing copies have the input clip duration; tails are already cut by the LIVE scheduler, not accelerated offline. The full diagnostic capture and source timing counters remain available. The optional `--encoded-source` fixture sends padded no-B-frame Annex-B H264 through the native encoded publisher, avoiding a redundant live encoder on this shared host. Its padding clones the actual first/last source frame. Ordinary camera publication remains raw I420. Encoded sender boolean success is normalized separately from raw/PCM zero-success return codes. Posters load passively; only one recording plays audio at a time. Review files remain authenticated and ignored by Git. The selected page contains only four titles/videos in a large 2×2 grid (one column on mobile).
+
+For a finite file, bind its exact original publisher epoch once before speech with POST `/api/session/{id}/source-window` (`start_epoch_ms`). The EOF then remains correct even if the first network video frames were missed. Small out-of-order video metadata is corrected monotonically without rebasing the source epoch. Gemini batches 40ms input and uses sparse warm-input keepalives, avoiding needless silent-stream SDK work.

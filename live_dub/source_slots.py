@@ -97,6 +97,7 @@ class SourceSlots:
                 continue
             if until <= slot.start or start >= slot.end:continue
             lo, hi = max(start,slot.start), min(until,slot.end)
+            if hi<=lo:continue
             if not slot.admitted and not slot.dropped:
                 if start > slot.start or not slot.pcm:
                     slot.dropped = True

@@ -79,7 +79,7 @@ class LiveSession:
         self.render_fps=int(getattr(args,'render_fps',30))
         self.fps=30
         if self.render_fps not in (20,25,30):raise ValueError('Unsupported render frame rate')
-        self.source_window=None;self.source_window_applied=False
+        self.source_window=None;self.source_window_epoch_ms=None;self.source_window_applied=False
         self.source_kind=source_kind;self.input_muted=False;self.capture_echo_cancellation=None;self.input_events=deque(maxlen=32)
         self.input_channel=input_channel
         self.id=secrets.token_hex(8);self.channel='live-dub-output-'+self.id
@@ -88,7 +88,7 @@ class LiveSession:
         self.audio_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='live-A2C')
         self.tracking_pool=ProcessPoolExecutor(max_workers=1,mp_context=multiprocessing.get_context('spawn'),
             initializer=source_tracking.initialize,initargs=(str(getattr(args,'landmarks','')),getattr(args,'landmark_delegate','cpu')))
-        self.tracker=None;self.tracking_started=False;self.calibration_ready=False;self.calibration_source_after=0;self.source_audio_cursor=None;self.video_source_anchor=None;self.video_clock_previous=None;self.observations={};self.tracking_timings=deque(maxlen=180)
+        self.tracker=None;self.tracking_started=False;self.calibration_ready=False;self.calibration_source_after=0;self.source_audio_cursor=None;self.video_source_anchor=None;self.video_clock_previous=None;self.video_last_sample=None;self.observations={};self.tracking_timings=deque(maxlen=180)
         self.visual=self.audio=self.translator=self.colour=None
         self.input_audio=asyncio.Queue(maxsize=32);self.viewer_seen=False
         self.transports=[];self.tasks=[];self.video=deque(maxlen=360);self.frames={}
@@ -103,7 +103,8 @@ class LiveSession:
         self.audio_phrase_ended=True
         self.first_source_speech_ms=self.first_translated_audio_ms=self.first_translated_playout_ms=None
         self.source_audio_rms=0.0;self.source_run=0;self.last_source_return=None;self.last_input_video=None;self.last_poll=time.monotonic()
-        self.epoch=None;self.latest_state={'state':'warming'};self.closed=False;self.started=time.monotonic()
+        self.epoch=None;self.epoch_ms=None;self.latest_state={'state':'warming'};self.closed=False;self.started=time.monotonic()
+        self.first_published_energy_sample=None;self.published_energy_run=0
         self.audio_tail=None;self.start_task=None;self.background=None;self.error=None;self.error_details=None;self.failed_component=None;self.end_reason=None;self.ended=None;self.finished=False;self._close_task=None
         self.output_resampler=self.new_output_resampler()
         self.input_resampler=soxr.ResampleStream(RATE,16000,1,dtype='float32',quality='HQ')
@@ -330,6 +331,25 @@ class LiveSession:
         self.input_events.append(dict(time_ms=self.now_sample()*1000/RATE if self.epoch else 0,
             muted=muted,echo_cancellation=echo_cancellation))
 
+    def bind_source_window(self,start_epoch_ms):
+        if self.closed or self.source_window is None:raise ValueError('No active finite source window')
+        if type(start_epoch_ms) is not int or abs(start_epoch_ms-int(time.time()*1000))>10000:
+            raise ValueError('Invalid source presentation epoch')
+        if self.first_source_speech_ms is not None or self.source_window_epoch_ms is not None:
+            raise ValueError('Bind the source epoch once before speech')
+        self.source_window_epoch_ms=start_epoch_ms;self.source_window_applied=False
+        if self.video_source_anchor is not None:self.apply_source_window(self.video_source_anchor[1])
+        return dict(bound=True)
+
+    def apply_source_window(self,source_sample):
+        if self.source_window is None or self.source_window_applied:return
+        end=source_sample+sum(self.source_window)*RATE//1000
+        if self.source_window_epoch_ms is not None:
+            if self.video_source_anchor is None:return
+            pts,sample=self.video_source_anchor
+            end=sample+(self.source_window_epoch_ms-pts+sum(self.source_window))*RATE//1000
+        self.slots.limit_source(end);self.source_window_applied=True
+
     async def forward_input(self,data,source_sample=None):
         if self.input_muted:
             self.counts['muted_audio_packets']+=1
@@ -407,15 +427,17 @@ class LiveSession:
                 if present>1_000_000_000_000:
                     if self.video_source_anchor is None:self.video_source_anchor=(present,source_sample)
                     previous=self.video_clock_previous
-                    if previous is not None and (present<previous[0] or abs((present-previous[0])*48-(source_sample-previous[1]))>RATE):
+                    if previous is not None and (present<previous[0]-1000 or abs((present-previous[0])*48-(source_sample-previous[1]))>RATE):
                         self.video_source_anchor=(present,source_sample)
                         self.counts['video_pts_reanchors']+=1
                     self.video_clock_previous=(present,source_sample)
                     source_sample=self.video_source_anchor[1]+(present-self.video_source_anchor[0])*48
                     self.source_publish_offsets.append(source_sample*1000/RATE-(present-self.epoch_ms))
-                if self.source_window is not None and not self.source_window_applied:
-                    self.slots.limit_source(source_sample+sum(self.source_window)*RATE//1000)
-                    self.source_window_applied=True
+                if self.video_last_sample is not None and source_sample<=self.video_last_sample:
+                    source_sample=self.video_last_sample+RATE//self.fps
+                    self.counts['video_pts_minor_corrections']+=1
+                self.video_last_sample=source_sample
+                self.apply_source_window(source_sample)
                 self.last_input_video=time.monotonic()
                 now=source_sample*1000/RATE
                 item=(now,self.counts['source_frames'],data)
@@ -483,6 +505,10 @@ class LiveSession:
             await asyncio.sleep(max(0,self.epoch+index*.01-time.monotonic()))
             self.commit_audio((index+1)*480)
             pcm=self.ledger.read('publisher',480)
+            if self.first_published_energy_sample is None:
+                block=np.frombuffer(pcm,'<i2').astype('f4')
+                self.published_energy_run=self.published_energy_run+1 if np.sqrt(np.mean(block*block))>160 else 0
+                if self.published_energy_run>=2:self.first_published_energy_sample=(index-1)*480
             stamp=self.epoch_ms+index*10
             await self.output.send(1,pcm,stamp,stamp,RATE,1)
             self.counts['audio_samples']+=480;index+=1
@@ -651,7 +677,12 @@ class LiveSession:
         if self.translated_preroll_rms:
             latency['pre_source_rms_median']=round(float(np.median(self.translated_preroll_rms)),1)
             latency['pre_source_rms_p95']=round(float(np.percentile(self.translated_preroll_rms,95)),1)
-        return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,source_timing=self.slots.evidence(),source_publish_offset_ms=float(np.median(self.source_publish_offsets)) if self.source_publish_offsets else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,
+        timing=self.slots.evidence()
+        deadline=None if self.slots.source_end is None else self.slots.source_end+SOURCE_VIDEO_DELAY_MS*RATE//1000
+        timing.update(first_published_energy_ms=self.first_published_energy_sample*1000/RATE if self.first_published_energy_sample is not None else None,
+            committed_voice_end_ms=self.audio_tail*1000/RATE if self.audio_tail is not None else None,
+            finite_window_enforced=self.source_window_applied and deadline is not None and (self.audio_tail is None or self.audio_tail<=deadline))
+        return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,epoch_ms=getattr(self,'epoch_ms',None),source_timing=timing,source_publish_offset_ms=self.video_source_anchor[1]*1000/RATE-(self.video_source_anchor[0]-self.epoch_ms) if self.video_source_anchor is not None and self.epoch_ms is not None else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
             counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
