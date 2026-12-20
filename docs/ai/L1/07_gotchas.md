@@ -7,7 +7,7 @@
 - Received FPS is not generated coverage. The live publisher uses moving current-source covers on failures; inspect replacement share and `moving_source_cover_frames`.
 - A dark processing-region rectangle is the deliberate degraded fallback. Independent full-detection references and bounded current-frame retries reduce transient registration flashes; persistent tracking/coverage failure can still show it. Flow observations must never become references for later flow.
 - Warm-up needs eight natural closed-mouth observations. Tracking loss or a missed render covers the current processing region instead of freezing video. Only Clear scene discards calibration.
-- Source video and admitted utterance starts use +4500ms. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
+- Source video and admitted utterance starts use the same fixed session delay: 4500ms by default, optionally longer for Gemini. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
 - Broader lower-face replacement suppresses source cheek/chin motion inside its opaque core. The feathered boundary, pose changes and occlusions still need evaluation; this is not full-head expression replacement.
 - The original preview is deliberately silent and live. Do not add its source audio to translated playback.
 
@@ -39,3 +39,5 @@
 - Keep the chin and upper neck visible during closed-mouth calibration. The seam treatment extends captured texture beneath the jaw; a neck reference outside the source frame is refused. This does not establish occlusion or profile robustness.
 
 - A fixed 4.5s source-video buffer is not a translation SLA. Source utterance slots enforce starts and drop late speech/tails; they can lose words and do not supply semantic word alignment. See [provider guidance](../../palabra-guidance.md).
+
+Optional Gemini fitting changes only future uncommitted PCM and trims already received near-zero quiet, preserving pitch and the shared model/publisher ledger. Rate limits cannot recover late material. Inspect per-utterance required/applied rates, quiet removal and deadline reserve, and listen to the comparison before promoting a test.

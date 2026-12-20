@@ -74,6 +74,18 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(session.switch_languages),('fr','es','de'))
         await session.close()
 
+    async def test_gemini_buffer_is_provider_scoped_and_shared_by_video_and_slots(self):
+        for provider,expected in [('gemini',5500),('palabra',4500)]:
+            session=self.make_session(provider,'fr',gemini_source_delay_ms=5500)
+            try:
+                self.assertEqual(session.source_video_delay_ms,expected)
+                self.assertEqual(session.slots.delay,expected*48)
+                session.video.append((0,0,b'first'))
+                self.assertIsNone(session.source_video_at(expected-1))
+                self.assertEqual(session.source_video_at(expected)[2],b'first')
+                self.assertEqual(session.report()['source_video_delay_ms'],expected)
+            finally:await session.close()
+
     async def test_switch_rechecks_phrase_after_command_spacing_wait(self):
         from unittest.mock import AsyncMock
         session=self.make_session('palabra','fr');session.epoch=time.monotonic()

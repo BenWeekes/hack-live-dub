@@ -394,7 +394,52 @@ class VideoMetadataOrderChecks(unittest.IsolatedAsyncioTestCase):
                     await q.put((2,sdk,s.epoch_ms+delta,640,360,b'current'))
                 for _ in range(8):await asyncio.sleep(0)
                 self.assertEqual(s.counts['video_pts_reanchors'],0)
-                self.assertEqual(s.counts['video_pts_minor_corrections'],1)
+                self.assertEqual(s.counts['video_pts_minor_corrections'],0)
                 self.assertTrue(all(s.video[i+1][0]>s.video[i][0] for i in range(2)))
+            finally:
+                task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()
+
+    async def test_corrupted_original_pts_never_freezes_or_retimes_common_sdk_video(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','es')
+            s.epoch=time.monotonic();s.epoch_ms=int(time.time()*1000)
+            q=asyncio.Queue();s.source=SimpleNamespace(receive=q.get)
+            task=asyncio.create_task(s.receive())
+            try:
+                for sdk,delta in [(1000,0),(1033,30000),(1067,-20000),(1100,100)]:
+                    await q.put((2,sdk,s.epoch_ms+delta,640,360,b'current'))
+                for _ in range(8):await asyncio.sleep(0)
+                self.assertEqual([round(row[0]-s.video[0][0]) for row in s.video],[0,33,67,100])
+                self.assertEqual(s.counts['video_metadata_clock_disagreements'],2)
+                self.assertEqual(s.counts['video_pts_reanchors'],0)
+            finally:
+                task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()
+
+    async def test_one_out_of_order_sdk_frame_does_not_create_permanent_video_drift(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','es')
+            s.epoch=time.monotonic();s.epoch_ms=int(time.time()*1000)
+            q=asyncio.Queue();s.source=SimpleNamespace(receive=q.get)
+            task=asyncio.create_task(s.receive())
+            try:
+                for sdk,delta in [(1000,0),(1033,33),(1016,16),(1067,67)]:
+                    await q.put((2,sdk,s.epoch_ms+delta,640,360,b'current'))
+                for _ in range(8):await asyncio.sleep(0)
+                self.assertEqual([round(row[0]-s.video[0][0]) for row in s.video],[0,33,34,67])
+            finally:
+                task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()
+
+    async def test_plausible_but_wrong_forward_metadata_cannot_shift_later_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','es')
+            s.epoch=time.monotonic();s.epoch_ms=int(time.time()*1000)
+            q=asyncio.Queue();s.source=SimpleNamespace(receive=q.get)
+            task=asyncio.create_task(s.receive())
+            try:
+                for sdk,delta in [(1000,0),(1033,150),(1067,67),(1100,100)]:
+                    await q.put((2,sdk,s.epoch_ms+delta,640,360,b'current'))
+                for _ in range(8):await asyncio.sleep(0)
+                self.assertEqual([round(row[0]-s.video[0][0]) for row in s.video],[0,33,67,100])
+                self.assertEqual(s.counts['video_metadata_clock_disagreements'],1)
             finally:
                 task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()

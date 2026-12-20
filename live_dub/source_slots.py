@@ -1,6 +1,7 @@
 """Source-clock speech slots. Late audio never moves a later utterance."""
 from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass, field
+import time
 import numpy as np
 from .limits import SOURCE_VIDEO_DELAY_MS
 
@@ -19,6 +20,16 @@ class Slot:
     dropped: bool = False
     finished: bool = False
     first_audio_sample: object = None
+    rate: object = None
+    provider_finished: bool = False
+    received: int = 0
+    received_voice: int = 0
+    max_required_rate: float = 1.
+    max_applied_rate: float = 1.
+    rate_input: int = 0
+    hard_end: object = None
+    quiet_run: int = 0
+    quiet_removed: int = 0
 
 
 class SourceSlots:
@@ -28,7 +39,14 @@ class SourceSlots:
     connection owns exactly one utterance, so provider arrival order is irrelevant.
     All positions count 48kHz samples on the same delayed source clock as video.
     """
-    def __init__(self):
+    def __init__(self,max_rate=1.,base_rate=1.,delay_ms=SOURCE_VIDEO_DELAY_MS):
+        if type(delay_ms) is not int or not 1000<=delay_ms<=6000:raise ValueError("Invalid source delay")
+        self.delay=RATE*delay_ms//1000
+        if not 1<=base_rate<=max_rate<=2:raise ValueError('Invalid speech rate limits')
+        if max_rate>1:
+            from .speech_rate import library
+            library()
+        self.max_rate=float(max_rate);self.base_rate=float(base_rate);self.completed=OrderedDict()
         self.slots = OrderedDict()
         self.counts = Counter()
         self.events = []
@@ -39,7 +57,7 @@ class SourceSlots:
 
     def limit_source(self,sample):
         self.source_end=int(sample)
-        for slot in self.slots.values():slot.end=max(slot.start,min(slot.end,self.source_end+DELAY))
+        for slot in self.slots.values():slot.end=max(slot.start,min(slot.end,self.source_end+self.delay))
 
     def extend_latest(self,source_end):
         if self.slots:
@@ -48,55 +66,143 @@ class SourceSlots:
 
     def open(self, key, source_start):
         if key in self.slots:raise ValueError('Duplicate source slot')
-        start = int(source_start) + DELAY
+        start = int(source_start) + self.delay
         for slot in self.slots.values():
-            if slot.start < start:slot.end = min(slot.end, start)
+            if slot.start < start:
+                slot.end = min(slot.end, start)
+                slot.hard_end=start if slot.hard_end is None else min(slot.hard_end,start)
         self.slots[key] = Slot(start, start)
         self.counts['utterances'] += 1
         if len(self.slots) > 32:
-            self.slots.popitem(last=False)
+            old_key,old_slot=self.slots.popitem(last=False)
+            self.remember(old_key,old_slot)
             self.counts['slot_overflow_drops']+=1
 
     def drop(self,key,reason):
         slot=self.slots.get(key)
         if slot is not None:
             slot.dropped=True;slot.pcm.clear()
+            if slot.rate:slot.rate.close();slot.rate=None
             self.counts[reason+'_utterances_dropped']+=1
 
     def progress(self, key, source_end, final=False):
         slot = self.slots.get(key)
         if slot is None:return
         following = [s.start for s in self.slots.values() if s.start > slot.start]
-        if self.source_end is not None:following.append(self.source_end+DELAY)
-        slot.end = max(slot.start, min([int(source_end)+DELAY] + following))
+        if self.source_end is not None:following.append(self.source_end+self.delay)
+        slot.end = max(slot.start, min([int(source_end)+self.delay] + following))
         slot.finished |= bool(final)
 
-    def audio(self, key, pcm):
+    def audio(self, key, pcm,last=False):
         if self.on_audio and pcm:self.on_audio(pcm)
         slot = self.slots.get(key)
+        count=len(pcm)//2
+        voice=0;blocks=[]
+        for pos in range(0,len(pcm),960):
+            data=pcm[pos:pos+960]
+            block=np.frombuffer(data,'<i2').astype('f4')
+            rms=float(np.sqrt(np.mean(block*block))) if len(block) else 0
+            if rms>160:voice+=len(block)
+            blocks.append((data,len(block),rms))
+        if slot is not None:
+            slot.received+=count;slot.received_voice+=voice
+            if pcm:slot.provider_finished=False
+            slot.provider_finished|=bool(last)
+        elif key in self.completed:
+            self.completed[key]['received_pcm_ms']+=count*1000/RATE
+            self.completed[key]['received_voice_ms']+=voice*1000/RATE
         if slot is None or slot.dropped:
             self.counts['late_samples_dropped'] += len(pcm)//2
             return
         if len(pcm)%2:raise ValueError('Whole PCM16 samples required')
+        if self.max_rate>1:
+            kept=[]
+            for data,size,rms in blocks:
+                if rms<32:
+                    count=min(size,max(0,RATE//5-slot.quiet_run))
+                    slot.quiet_run+=size;slot.quiet_removed+=size-count
+                    kept.append(data[:count*2])
+                else:
+                    slot.quiet_run=0;kept.append(data)
+            pcm=b''.join(kept)
         if slot.first_audio_sample is None and self.clock:slot.first_audio_sample=self.clock()
         # A provider burst cannot build an unbounded backlog within a long utterance.
-        if len(slot.pcm)+len(pcm)>(DELAY+RATE)*2:
+        if len(slot.pcm)+len(pcm)>(self.delay+RATE)*2:
             self.drop(key,'backlog')
             return
-        available = max(0, (DELAY+RATE)*2-len(slot.pcm))
+        available = max(0, (self.delay+RATE)*2-len(slot.pcm))
         slot.pcm.extend(pcm[:available])
         self.counts['overflow_samples_dropped'] += max(0,len(pcm)-available)//2
+
+    def fitted_read(self,slot,wanted,position):
+        """Fit only uncommitted speech. Neither ledger reader can see rewrites."""
+        from .speech_rate import SpeechRate
+        result=bytearray()
+        for _ in range(32):
+            if slot.rate:
+                result.extend(slot.rate.read(wanted-len(result)//2))
+                if len(result)//2>=wanted:break
+                if slot.rate.finished:
+                    slot.rate.close();slot.rate=None
+            if not slot.pcm:
+                if slot.rate and slot.provider_finished and not slot.rate.finished:
+                    slot.rate.process(np.zeros(0,'f4'),final=True)
+                    continue
+                break
+            # A shallow first chunk must play at the fixed onset, rather than
+            # wait for the time stretcher's analysis window to fill.
+            if slot.rate is None and len(slot.pcm)//2<8192:
+                count=min(wanted-len(result)//2,len(slot.pcm)//2)
+                result.extend(slot.pcm[:count*2]);del slot.pcm[:count*2]
+                break
+            deadline=slot.hard_end
+            if self.source_end is not None:deadline=min(deadline,self.source_end+self.delay) if deadline is not None else self.source_end+self.delay
+            required=1.
+            # A rolling source-progress fence is not a final duration target.
+            # Avoid bogus huge ratios in the last sub-100ms of a slot.
+            reserve=min(RATE//5,max(0,(deadline-slot.start)//4)) if deadline is not None else 0
+            remaining=(deadline-reserve-position-len(result)//2) if deadline is not None else 0
+            if remaining>=RATE//10:
+                required=(len(slot.pcm)//2)/remaining
+                slot.max_required_rate=max(slot.max_required_rate,required)
+            speed=min(self.max_rate,max(self.base_rate,required))
+            slot.max_applied_rate=max(slot.max_applied_rate,speed)
+            if slot.rate is None:slot.rate=SpeechRate(speed)
+            else:slot.rate.set_speed(speed)
+            take=min(1024,len(slot.pcm)//2)
+            samples=np.frombuffer(bytes(slot.pcm[:take*2]),'<i2').astype('f4')/32768
+            del slot.pcm[:take*2];slot.rate_input+=take
+            slot.rate.process(samples,final=slot.provider_finished and not slot.pcm)
+        if slot.rate and len(result)//2<wanted:result.extend(slot.rate.read(wanted-len(result)//2))
+        return bytes(result)
+
+    def remember(self,key,slot):
+        self.completed[key]=dict(source_start_ms=(slot.start-self.delay)*1000/RATE,
+            source_duration_ms=(slot.end-slot.start)*1000/RATE,
+            received_pcm_ms=slot.received*1000/RATE,received_voice_ms=slot.received_voice*1000/RATE,
+            played_ms=slot.cursor*1000/RATE,max_required_rate=slot.max_required_rate,
+            max_applied_rate=slot.max_applied_rate,rate_input_ms=slot.rate_input*1000/RATE,
+            queued_quiet_removed_ms=slot.quiet_removed*1000/RATE)
+        if len(self.completed)>64:self.completed.popitem(last=False)
+        if slot.rate:slot.rate.close();slot.rate=None
 
     def commit(self, start, until):
         if until < start:raise ValueError('Clock moved backwards')
         output = np.zeros(until-start, '<i2')
         for key, slot in list(self.slots.items()):
             if slot.end <= start and slot.finished:
-                self.counts['tail_samples_dropped'] += len(slot.pcm)//2
+                self.counts['tail_samples_dropped'] += len(slot.pcm)//2+(len(slot.rate.pending)//2 if slot.rate else 0)
+                self.remember(key,slot)
                 self.slots.pop(key)
                 continue
-            if until <= slot.start or start >= slot.end:continue
-            lo, hi = max(start,slot.start), min(until,slot.end)
+            end=slot.end
+            if self.max_rate>1:
+                hard=slot.hard_end
+                if self.source_end is not None:hard=min(hard,self.source_end+self.delay) if hard is not None else self.source_end+self.delay
+                reserve=min(RATE//5,max(0,(hard-slot.start)//4)) if hard is not None else 0
+                if hard is not None and end>=hard:end=max(slot.start,hard-reserve)
+            if until <= slot.start or start >= end:continue
+            lo, hi = max(start,slot.start), min(until,end)
             if hi<=lo:continue
             if not slot.admitted and not slot.dropped:
                 if start > slot.start or not slot.pcm:
@@ -106,29 +212,42 @@ class SourceSlots:
                 else:
                     slot.admitted = True
                     self.counts['admitted_utterances'] += 1
-                    self.events.append(dict(source_start_ms=(slot.start-DELAY)*1000/RATE,
+                    self.events.append(dict(source_start_ms=(slot.start-self.delay)*1000/RATE,
                         playout_start_ms=slot.start*1000/RATE,
                         first_audio_margin_ms=(slot.start-self.lookahead_samples-slot.first_audio_sample)*1000/RATE if slot.first_audio_sample is not None else None))
                     self.events = self.events[-64:]
             if slot.dropped:continue
-            count = min(hi-lo, len(slot.pcm)//2)
+            if self.max_rate>1:
+                cpu_started=time.thread_time_ns()
+                raw=self.fitted_read(slot,hi-lo,lo)
+                self.counts['speech_fit_cpu_ns']+=time.thread_time_ns()-cpu_started
+                count=len(raw)//2
+            else:
+                count=min(hi-lo,len(slot.pcm)//2)
+                raw=bytes(slot.pcm[:count*2]);del slot.pcm[:count*2]
             if count:
-                samples = np.frombuffer(bytes(slot.pcm[:count*2]),'<i2').astype('f4')
+                samples = np.frombuffer(raw,'<i2').astype('f4')
                 positions = np.arange(lo,lo+count)
                 gain = np.minimum(1., np.maximum(0,positions-slot.start)/FADE)
                 # Fade only at a known final boundary; rolling progress is not a cut.
                 if slot.finished:
-                    gain = np.minimum(gain,np.clip((slot.end-1-positions)/FADE,0,1))
+                    gain = np.minimum(gain,np.clip((end-1-positions)/FADE,0,1))
                 output[lo-start:lo-start+count] = np.rint(samples*gain).astype('<i2')
-                del slot.pcm[:count*2]
                 slot.cursor += count
                 self.counts['played_samples'] += count
             if count < hi-lo:self.counts['in_slot_silence_samples'] += hi-lo-count
         return output.tobytes()
 
     def evidence(self):
-        return dict(policy='source_slots',delay_ms=SOURCE_VIDEO_DELAY_MS,provider_budget_ms=SOURCE_VIDEO_DELAY_MS-self.lookahead_samples*1000/RATE,counts=dict(self.counts),
-            starts=list(self.events),source_window_end_ms=self.source_end*1000/RATE if self.source_end is not None else None,pending_utterances=len(self.slots))
+        return dict(policy='source_slots',delay_ms=self.delay*1000//RATE,provider_budget_ms=(self.delay-self.lookahead_samples)*1000/RATE,counts=dict(self.counts),
+            starts=list(self.events),source_window_end_ms=self.source_end*1000/RATE if self.source_end is not None else None,pending_utterances=len(self.slots),
+            speech_rate=dict(base=self.base_rate,maximum=self.max_rate,deadline_reserve_ms=200 if self.max_rate>1 else 0,utterances=[dict(row,
+                received_duration_ratio=row['received_pcm_ms']/max(1,row['source_duration_ms']),
+                voiced_duration_ratio=row['received_voice_ms']/max(1,row['source_duration_ms'])) for row in self.completed.values()]))
+
+    def close(self):
+        for slot in self.slots.values():
+            if slot.rate:slot.rate.close();slot.rate=None
 
 
 class MediaClock:

@@ -176,7 +176,7 @@ async def trial(args):
     result = dict(trial=args.label,provider=args.provider,language=args.language,started_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),
                   revision=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=ROOT,text=True).strip(),
                   source_tree_dirty=bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=ROOT,text=True).strip()),
-                  lead_seconds=3,clip_seconds=0,tail_seconds=args.tail,source_framing=args.framing,
+                  lead_seconds=args.lead,clip_seconds=0,tail_seconds=args.tail,source_framing=args.framing,
                   width=WIDTH,height=HEIGHT,
                   recording_clock='received audio sample clock and received video metadata',
                   bitrate_kbps=1200,
@@ -186,7 +186,7 @@ async def trial(args):
     if args.source_window:
         fixture=ROOT/'.run'/('ben2-wide' if args.framing=='wide' else 'ben2-framed' if args.framing=='face' else 'ben2-fixture')
         duration=min((fixture/'video.i420').stat().st_size/FRAME_BYTES/FPS,(fixture/'audio.pcm').stat().st_size/(RATE*2))
-        body['source_window']=dict(lead_ms=3000,duration_ms=round(duration*1000))
+        body['source_window']=dict(lead_ms=args.lead*1000,duration_ms=round(duration*1000))
     headers = {'Origin':'https://sa-dev.agora.io','X-Live-Dub-User':'local-media-trial'}
     base = 'http://127.0.0.1:8878'
     async with ClientSession(headers=headers,timeout=ClientTimeout(total=75)) as http:
@@ -263,10 +263,10 @@ async def trial(args):
                 encoded=None
                 if args.encoded_source:
                     if args.repeat>1 or args.switch_to or args.framing!='room' or args.tail!=5:raise ValueError('Encoded fixture requires room framing, one replay and five-second tail')
-                    encoded=annexb_access_units((fixture/'padded.h264').read_bytes())
+                    encoded=annexb_access_units((fixture/('padded.h264' if args.lead==3 else f'padded-lead{args.lead}.h264')).read_bytes())
                 result['encoded_source']=bool(encoded)
                 result['clip_seconds']=round(duration,3)
-                lead=3
+                lead=args.lead
                 if args.repeat>1 and args.switch_to:raise ValueError('Repeat and language switching are separate trials')
                 sequence=[args.language]*args.repeat if args.repeat>1 else [args.language]+args.switch_to
                 phase=duration if args.repeat>1 else duration+args.tail
@@ -431,6 +431,7 @@ def main():
     p.add_argument('--source-window',action='store_true',help='Remove test padding, retaining and measuring genuine translated speech overrun')
     p.add_argument('--framing',choices=['room','face','wide'],default='room')
     p.add_argument('--tail',type=int,choices=range(5,16),default=10)
+    p.add_argument('--lead',type=int,choices=range(3,11),default=3,help='Silent pre-warm period excluded from the final content window')
     args=p.parse_args()
     if args.source_window and (args.repeat>1 or args.switch_to):p.error('--source-window requires one source replay')
     if args.framing=='wide':

@@ -73,6 +73,7 @@ class LiveSession:
 
     def __init__(self, args, provider, language, source_kind="camera", input_channel=None):
         self.args,self.provider,self.language=args,provider,language
+        self.source_video_delay_ms=int(getattr(args,"gemini_source_delay_ms",SOURCE_VIDEO_DELAY_MS)) if provider=="gemini" else SOURCE_VIDEO_DELAY_MS
         self.width=int(getattr(args,'video_width',640))
         if self.width not in (640,960,1280):raise ValueError('Unsupported video width')
         self.height=self.width*9//16
@@ -93,6 +94,10 @@ class LiveSession:
         self.input_audio=asyncio.Queue(maxsize=32);self.viewer_seen=False
         self.transports=[];self.tasks=[];self.video=deque(maxlen=360);self.frames={}
         self.source_clock=MediaClock();self.source_publish_offsets=deque(maxlen=120);self.slots=SourceSlots()
+        self.video_periods=deque(maxlen=31);self.video_sdk_last_sample=None
+        if provider=='gemini':
+            max_rate=float(getattr(args,'gemini_max_speech_rate',1.))
+            self.slots=SourceSlots(max_rate=max_rate,base_rate=min(1.1,max_rate),delay_ms=self.source_video_delay_ms)
         self.slots.on_audio=self.received_slot_audio
         self.input_run_start=None;self.input_run_received=0;self.input_run_sent=0
         self.activity=SpeechActivity();self.continuity=None;self.neutral_revision=-1
@@ -194,7 +199,7 @@ class LiveSession:
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
                     width=self.width,height=self.height,fps=self.fps,render_fps=self.render_fps,timing_policy="source_slots",limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=self.source_video_delay_ms,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -424,17 +429,31 @@ class LiveSession:
                 self.counts['source_audio_packets']+=1
             else:
                 if (a,b)!=(self.width,self.height):raise ValueError('Native video normalizer resolution mismatch')
+                sdk_sample=source_sample
+                period=round(float(np.median(self.video_periods))) if self.video_periods else RATE//self.fps
+                predicted=self.video_last_sample+period if self.video_last_sample is not None else sdk_sample
                 if present>1_000_000_000_000:
                     if self.video_source_anchor is None:self.video_source_anchor=(present,source_sample)
-                    previous=self.video_clock_previous
-                    if previous is not None and (present<previous[0]-1000 or abs((present-previous[0])*48-(source_sample-previous[1]))>RATE):
-                        self.video_source_anchor=(present,source_sample)
-                        self.counts['video_pts_reanchors']+=1
-                    self.video_clock_previous=(present,source_sample)
-                    source_sample=self.video_source_anchor[1]+(present-self.video_source_anchor[0])*48
-                    self.source_publish_offsets.append(source_sample*1000/RATE-(present-self.epoch_ms))
+                    # Preserve original cadence through small SDK callback jitter,
+                    # but never rebase the whole stream on corrupt metadata. The
+                    # common audio/video SDK clock bounds its allowed deviation.
+                    metadata_sample=self.video_source_anchor[1]+(present-self.video_source_anchor[0])*48
+                    step=metadata_sample-self.video_last_sample if self.video_last_sample is not None else 0
+                    cadence_ok=abs(metadata_sample-predicted)<=RATE//100
+                    sdk_agrees=abs(metadata_sample-sdk_sample)<=RATE//100 and step>=period//2
+                    if abs(metadata_sample-sdk_sample)<=RATE//4 and (self.video_last_sample is None or cadence_ok or sdk_agrees):
+                        source_sample=metadata_sample
+                        if RATE//60<=step<=RATE//2:self.video_periods.append(step)
+                    else:
+                        self.counts['video_metadata_clock_disagreements']+=1
+                        if self.video_sdk_last_sample is not None and sdk_sample<self.video_sdk_last_sample:
+                            source_sample=max(sdk_sample,self.video_last_sample+RATE//1000)
+                        else:
+                            source_sample=predicted if abs(predicted-sdk_sample)<=RATE//4 else sdk_sample
+                self.video_sdk_last_sample=sdk_sample
+                self.video_clock_previous=(present,source_sample)
                 if self.video_last_sample is not None and source_sample<=self.video_last_sample:
-                    source_sample=self.video_last_sample+RATE//self.fps
+                    source_sample=self.video_last_sample+RATE//1000
                     self.counts['video_pts_minor_corrections']+=1
                 self.video_last_sample=source_sample
                 self.apply_source_window(source_sample)
@@ -472,7 +491,7 @@ class LiveSession:
                 self.first_translated_playout_ms=(start+int(voiced[0]))*1000/RATE
 
     def source_video_at(self,output_ms):
-        cutoff=output_ms-SOURCE_VIDEO_DELAY_MS
+        cutoff=output_ms-self.source_video_delay_ms
         return next((item for item in reversed(self.video) if item[0]<=cutoff),None)
 
     def covered_source(self,data):
@@ -518,7 +537,7 @@ class LiveSession:
         region=getattr(self.visual,'region',None)
         inner=self.visual.inner if region else self.visual
         while True:
-            earliest=self.now_sample()*1000/RATE-SOURCE_VIDEO_DELAY_MS+self.headroom_ms+100
+            earliest=self.now_sample()*1000/RATE-self.source_video_delay_ms+self.headroom_ms+100
             item=next((row for row in self.video if row[1]>previous and row[0]>=earliest),None)
             if item is None:
                 await asyncio.sleep(.002);continue
@@ -526,7 +545,7 @@ class LiveSession:
             if self.calibration_ready and source_ms-last_observed_ms<100:continue
             last_observed_ms=source_ms
             bgr,landmarks,elapsed,tracking_counts=await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(self.tracking_pool,
-                source_tracking.observe,raw,self.width,self.height,source_id,self.fps,region,(inner.width,inner.height),False),2)
+                source_tracking.observe,raw,self.width,self.height,source_id,self.fps,region,(inner.width,inner.height),False),10 if not self.observations else 2)
             for key,value in tracking_counts.items():self.counts[key]=value
             self.observations[source_id]=(bgr,landmarks)
             self.counts['tracked_frames']+=1
@@ -542,7 +561,7 @@ class LiveSession:
                 await asyncio.sleep(.002);continue
             source_ms,source_id,raw=item
             scene_generation=self.scene_generation
-            ms=source_ms+SOURCE_VIDEO_DELAY_MS
+            ms=source_ms+self.source_video_delay_ms
             await asyncio.sleep(max(0,self.epoch+(ms-self.headroom_ms)/1000-time.monotonic()))
             previous=source_id
             if source_id<self.calibration_source_after:continue
@@ -627,7 +646,7 @@ class LiveSession:
             if source is None:
                 await asyncio.sleep(.002);continue
             source_ms,source_id,raw=source
-            ms=source_ms+SOURCE_VIDEO_DELAY_MS
+            ms=source_ms+self.source_video_delay_ms
             await asyncio.sleep(max(0,self.epoch+ms/1000-time.monotonic()))
             previous=source_id
             frame,state=self.frames.pop(source_id,(None,None))
@@ -682,19 +701,19 @@ class LiveSession:
             latency['first_playout_after_source_ms']=round(self.first_translated_playout_ms-onset,1) if self.first_translated_playout_ms is not None else None
             measurable=self.first_translated_audio_ms>=onset
             latency['onset_status']='measured' if measurable else 'provider_preroll_before_source_speech'
-            latency['first_playout_within_video_delay']=(0<=self.first_translated_playout_ms-onset<=SOURCE_VIDEO_DELAY_MS) if measurable and self.first_translated_playout_ms is not None else None
+            latency['first_playout_within_video_delay']=(0<=self.first_translated_playout_ms-onset<=self.source_video_delay_ms) if measurable and self.first_translated_playout_ms is not None else None
         if self.translated_preroll_rms:
             latency['pre_source_rms_median']=round(float(np.median(self.translated_preroll_rms)),1)
             latency['pre_source_rms_p95']=round(float(np.percentile(self.translated_preroll_rms,95)),1)
         timing=self.slots.evidence()
-        deadline=None if self.slots.source_end is None else self.slots.source_end+SOURCE_VIDEO_DELAY_MS*RATE//1000
+        deadline=None if self.slots.source_end is None else self.slots.source_end+self.source_video_delay_ms*RATE//1000
         timing.update(first_published_energy_ms=self.first_published_energy_sample*1000/RATE if self.first_published_energy_sample is not None else None,
             committed_voice_end_ms=self.audio_tail*1000/RATE if self.audio_tail is not None else None,
             finite_window_enforced=self.source_window_applied and deadline is not None and (self.audio_tail is None or self.audio_tail<=deadline))
         return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,epoch_ms=getattr(self,'epoch_ms',None),source_timing=timing,source_publish_offset_ms=self.video_source_anchor[1]*1000/RATE-(self.video_source_anchor[0]-self.epoch_ms) if self.video_source_anchor is not None and self.epoch_ms is not None else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
-            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
+            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=self.source_video_delay_ms,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
             first_replacement_ms=self.first_replacement_ms,reset_counts=self.last_render_state.get('reset_counts',{}),render_reasons=dict(self.render_reasons),published_reasons=dict(self.published_reasons),
             replacement_window_pct=100*sum(self.replacement_window)/len(self.replacement_window) if self.replacement_window else 0,
             post_activation_replacement_pct=100*self.counts['post_activation_replacements']/self.counts['post_activation_frames'] if self.counts['post_activation_frames'] else None,
@@ -750,6 +769,7 @@ class LiveSession:
             await asyncio.gather(*self.tasks,return_exceptions=True)
             if self.translator:
                 with suppress(Exception):await self.translator.close()
+            self.slots.close()
             for t in self.transports:
                 with suppress(Exception):await t.close()
             with suppress(Exception):await source_tracking.shutdown(self.tracking_pool,self.tracking_started)

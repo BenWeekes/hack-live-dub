@@ -61,7 +61,7 @@ class SlottedTranslation:
                 samples=samples[first:];c.voiced=True
             converted=c.resampler.resample_chunk(samples,last=last)
             if last:c.resampler=soxr.ResampleStream(24000,RATE,1,dtype='float32',quality='HQ')
-            self.slots.audio(c.key,np.rint(np.clip(converted,-1,1)*32767).astype('<i2').tobytes())
+            self.slots.audio(c.key,np.rint(np.clip(converted,-1,1)*32767).astype('<i2').tobytes(),last=last)
         async def caption(kind,text):
             if c.key is not None:await self.on_caption(kind,text)
         c.adapter=self.factory(language,audio,caption)
@@ -194,7 +194,7 @@ class SlottedTranslation:
                     if c is self.current:self.finish()
                     if c in self.warm:self.warm.remove(c)
                     await self.dispose(c)
-                elif c is not self.current and c not in self.warm and c.key is not None and self.now_sample()>=min(c.voice_end+DELAY+2*RATE,(self.slots.source_end+DELAY) if self.slots.source_end is not None else c.voice_end+DELAY+2*RATE):
+                elif c is not self.current and c not in self.warm and c.key is not None and self.now_sample()>=min(c.voice_end+self.slots.delay+2*RATE,(self.slots.source_end+self.slots.delay) if self.slots.source_end is not None else c.voice_end+self.slots.delay+2*RATE):
                     await self.dispose(c)
             self.ensure_warm()
             await asyncio.sleep(.02)

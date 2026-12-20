@@ -14,3 +14,5 @@ Load the relevant owning project document only when its L1 summary is insufficie
 | [Submission and recording](../../../../submission/README.md) | RTE pitch, team data and recording guide | Preparing hackathon delivery |
 
 [Event delivery requirements](../../../../submission/event-requirements.md) owns the verified schedule, organizer clarifications, presentation format and remaining actions.
+
+[Gemini translation and duration fitting](../../../gemini-guidance.md) owns verified API controls, optional local pitch-preserving catch-up and per-utterance speed measurements.

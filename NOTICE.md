@@ -19,3 +19,5 @@ Agora SDKs, MediaPipe, Google libraries, Palabra services and other dependencies
 The inline Hack Day 2026 event mark comes from https://hackday.agoralab.co/ and identifies participation in that event. It is not a claim of endorsement or a grant of trademark rights.
 
 The recording in `submission/yi-demo.mp4` is supplied by teammate Yi Zu for the hackathon presentation. It is excluded from the code license; permission to view it as part of the presentation does not license reuse of the participant's likeness or voice.
+
+Optional local speech duration fitting calls an operator-supplied Rubber Band Library through its C API. No Rubber Band library binary is included in this repository. That external dependency has its own licensing terms; consult the [upstream project](https://breakfastquay.com/rubberband/) before distributing a combined runtime.

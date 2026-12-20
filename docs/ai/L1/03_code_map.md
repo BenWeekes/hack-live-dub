@@ -38,3 +38,5 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 
 - [Runtime module ownership](../../design.md)
 - [Included material and exclusions](../../scope.md)
+
+`live_dub/speech_rate.py` wraps the external Rubber Band C API for optional Gemini duration fitting. `source_slots.py` owns fitting decisions and bounded per-utterance speed evidence before immutable ledger commitment. `scripts/build_demo_video.py` assembles the private narrated walkthrough from cached speech, slides and selected native recordings.
