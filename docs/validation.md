@@ -5,15 +5,15 @@ channel functionality from continuous mouth quality. No A2C model/data is part o
 
 ## Current source-clock comparison (December 20)
 
-The selected 2×2 page now uses the three `clock-final-*` native Agora recordings from clean revision `fa95ddb`, plus original English. All previous media and the previous selected page remain available. Each uses full source framing, a four-second source clock and a finite source window; viewing copies match the 20.867-second input within container/frame rounding. Published PCM enforces the declared end. Review audio uses a sample clock anchored to published PCM onset; this is not an independent end-to-end latency measurement.
+The selected 2×2 page retains the clean `stable-*` native Agora recordings below plus original English. Complete viewing-copy pixel scans found zero flat processing-region cover frames in these three selected clips. This one-subject result does not establish universal no-flicker performance. All previous recordings remain available. Each uses full source framing and a finite source window; viewing copies match the 20.867-second input within container/frame rounding. Published PCM enforces the declared end. Review audio uses a sample clock anchored to published PCM onset, not an independent end-to-end latency measurement.
 
-| Target/provider | Generated replacement after activation | Median render |
-| --- | --- | --- |
-| German / Gemini | 98.45% | 15.925ms |
-| Spanish / Palabra Delta2 | 99.45% | 16.806ms |
-| French / Gemini | 99.68% | 15.976ms |
+| Selected recording | Source delay | Replacement after activation | Median render |
+| --- | --- | --- | --- |
+| `stable-v4-gemini-de` | 4500ms | 100.00% | 15.597ms |
+| `stable-v1-palabra-es` | 4000ms | 100.00% | 16.812ms |
+| `stable-v5-gemini-fr` | 4500ms | 100.00% | 18.459ms |
 
-All three completed the finite-window recording check. Coverage excludes current-source protective covers and does not prove natural motion or phoneme accuracy. Current verification is 187 Python checks including GPU checks, native checks/build and export audit. Historical measurements below retain their named scope. Gallery browser checks confirm four full-framing posters, large 2×2 desktop layout, mobile layout, passive load, seeking and one-at-a-time playback.
+All three completed the finite-window recording check. Coverage excludes current-source protective covers and does not prove natural motion or phoneme accuracy. Current verification runs 210 Python checks, with one GPU check opt-in. Historical measurements below retain their named scope. Gallery browser checks confirm four full-framing posters, large 2×2 desktop layout, mobile layout, passive load, seeking and one-at-a-time playback.
 
 ## Current-frame flicker recovery
 
@@ -286,3 +286,24 @@ The follow-up implementation adds finite direct-pose agreement, lazy neighbour c
 `extra-warm-v2-palabra-fr` and `extra-warm-v2-palabra-de` completed native Agora trials using a ten-second silent lead excluded from the content window. Generated coverage after calibration was 95.51% and 99.78% respectively. These are additional review recordings, not replacements for the existing clean selected comparison; tracking/render fallback can still occur. Initial cold-tracker timeouts in earlier extra trials were retained as failures, not passed translation tests.
 
 The first optional-fit tests reached 1.6× and then 2×, but were not promoted: the 1.6× take exposed video timestamp rebasing under load, and the first 2× recordings exceeded the calibrated received-audio end despite correct published PCM EOF. Current follow-up repairs invalid metadata without rebasing the source, shortens only already received near-zero quiet, and reserves bounded ending headroom. Gemini’s optional 5500ms buffer gives late provider material another second while retaining fixed start alignment. Results must be reviewed before selection.
+
+
+## Gemini catch-up experiment, December 20
+
+[Before/after listening page](https://sa-dev.agora.io/live-dub/review/ben2-gemini-catchup-20261220/) keeps baseline French/German beside experimental takes. [Palabra French/German](https://sa-dev.agora.io/live-dub/review/ben2-palabra-selected-20261220/) includes English and the preferred Spanish. These pages retain the large title/video-only 2×2 layout, passive loading and previous recordings.
+
+The `rate25-voice-v5` native trials use 5500ms Gemini delay, maximum local rate 2.5×, Charon preset and English source hint. Their source content is 20.867 seconds after ten seconds of silent warm-up. Changes include buffer, voice and hints, so this is not a controlled test of speed alone.
+
+| Measurement | French | German |
+| --- | --- | --- |
+| Maximum observed applied rate | 2.50× | 2.45× |
+| Admitted source utterances | 7/7 | 6/7 |
+| Generated replacement after activation | 72.61% | 68.94% |
+| Flat cover frames in complete viewing copy | 241/625 | 283/626 |
+| Received energetic audio beyond delayed source end | 0ms | 0ms |
+
+French utterance peak rates were 1.69, 2.50, 2.50, 2.20, 2.47, 2.44 and 1.75×. German's six nonempty utterances peaked at 1.85, 1.71, 2.45, 2.21, 2.27 and 1.72×. Its last short source utterance received no audio, so no local speed can recover it. Last energetic deliveries for nonempty utterances were before their ending commitment deadlines; this does not establish that every word survived fitting/cuts. Warm-pool API errors were recorded (French one, German two), without proving they caused the missing final audio. Fitter CPU totaled approximately 1.01s/0.86s respectively across the full trial, within the shared two-core limit.
+
+The source-clock regression fixes remove metadata corrections in these two trials, but substantial render deadlines still fail. Neither experimental take replaces the cleaner selected clips or the preserved narrated walkthrough v1. A 2.5× ceiling is an observed experiment, not a guarantee of complete natural live translation. Hard slot boundaries still drop excess/late speech. Independent listening/STT has not been completed: the available video tool did not expose audio to this session and the configured Gemini key rejected the separate transcription request. Provider captions are not independent verification.
+
+The additional Palabra viewing copies contain 45 French and two German flat cover frames despite higher post-activation replacement counts; these are review outputs, not a universal flicker fix. Older failed/cold-start trials and the earlier 2× Gemini comparison remain preserved privately.

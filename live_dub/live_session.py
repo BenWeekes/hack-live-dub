@@ -95,6 +95,7 @@ class LiveSession:
         self.transports=[];self.tasks=[];self.video=deque(maxlen=360);self.frames={}
         self.source_clock=MediaClock();self.source_publish_offsets=deque(maxlen=120);self.slots=SourceSlots()
         self.video_periods=deque(maxlen=31);self.video_sdk_last_sample=None
+        self.video_clock_events=deque(maxlen=64)
         if provider=='gemini':
             max_rate=float(getattr(args,'gemini_max_speech_rate',1.))
             self.slots=SourceSlots(max_rate=max_rate,base_rate=min(1.1,max_rate),delay_ms=self.source_video_delay_ms)
@@ -430,7 +431,8 @@ class LiveSession:
             else:
                 if (a,b)!=(self.width,self.height):raise ValueError('Native video normalizer resolution mismatch')
                 sdk_sample=source_sample
-                period=round(float(np.median(self.video_periods))) if self.video_periods else RATE//self.fps
+                clock_event=None
+                period=round(float(np.mean(self.video_periods))) if self.video_periods else RATE//self.fps
                 predicted=self.video_last_sample+period if self.video_last_sample is not None else sdk_sample
                 if present>1_000_000_000_000:
                     if self.video_source_anchor is None:self.video_source_anchor=(present,source_sample)
@@ -440,22 +442,31 @@ class LiveSession:
                     metadata_sample=self.video_source_anchor[1]+(present-self.video_source_anchor[0])*48
                     step=metadata_sample-self.video_last_sample if self.video_last_sample is not None else 0
                     cadence_ok=abs(metadata_sample-predicted)<=RATE//100
-                    sdk_agrees=abs(metadata_sample-sdk_sample)<=RATE//100 and step>=period//2
-                    if abs(metadata_sample-sdk_sample)<=RATE//4 and (self.video_last_sample is None or cadence_ok or sdk_agrees):
+                    last_metadata=self.video_clock_previous
+                    sdk_agrees=(last_metadata is not None and present>last_metadata[0]
+                        and abs((present-last_metadata[0])*48-(sdk_sample-last_metadata[1]))<=RATE//10)
+                    if abs(metadata_sample-sdk_sample)<=2*RATE and (self.video_last_sample is None or cadence_ok or sdk_agrees):
                         source_sample=metadata_sample
-                        if RATE//60<=step<=RATE//2:self.video_periods.append(step)
+                        # Still-image transport can lower its FPS during warm-up.
+                        # Do not learn that long gap as the active-video cadence.
+                        if RATE//45<=step<=RATE//20:self.video_periods.append(step)
+                        if last_metadata is None or present!=last_metadata[0]:self.video_clock_previous=(present,sdk_sample)
                     else:
                         self.counts['video_metadata_clock_disagreements']+=1
+                        clock_event=dict(source_id=self.counts['source_frames'],sdk_ms=sdk_sample*1000/RATE,
+                            metadata_ms=metadata_sample*1000/RATE,predicted_ms=predicted*1000/RATE,period_ms=period*1000/RATE)
                         if self.video_sdk_last_sample is not None and sdk_sample<self.video_sdk_last_sample:
                             source_sample=max(sdk_sample,self.video_last_sample+RATE//1000)
                         else:
-                            source_sample=predicted if abs(predicted-sdk_sample)<=RATE//4 else sdk_sample
+                            source_sample=predicted if abs(predicted-sdk_sample)<=2*RATE else sdk_sample
                 self.video_sdk_last_sample=sdk_sample
-                self.video_clock_previous=(present,source_sample)
                 if self.video_last_sample is not None and source_sample<=self.video_last_sample:
                     source_sample=self.video_last_sample+RATE//1000
                     self.counts['video_pts_minor_corrections']+=1
                 self.video_last_sample=source_sample
+                if clock_event is not None:
+                    clock_event['chosen_ms']=source_sample*1000/RATE
+                    self.video_clock_events.append(clock_event)
                 self.apply_source_window(source_sample)
                 self.last_input_video=time.monotonic()
                 now=source_sample*1000/RATE
@@ -710,6 +721,11 @@ class LiveSession:
         timing.update(first_published_energy_ms=self.first_published_energy_sample*1000/RATE if self.first_published_energy_sample is not None else None,
             committed_voice_end_ms=self.audio_tail*1000/RATE if self.audio_tail is not None else None,
             finite_window_enforced=self.source_window_applied and deadline is not None and (self.audio_tail is None or self.audio_tail<=deadline))
+        timing['translation_voice']=getattr(self.translator,'voice_name',None)
+        timing['source_language_hint']=getattr(self.translator,'source_hint',None)
+        if isinstance(self.translator,SlottedTranslation):
+            timing['provider_streams']=dict(counts=dict(self.translator.counts),drops=dict(self.translator.dropped),errors=list(self.translator.errors))
+        timing['video_clock_events']=list(self.video_clock_events)
         return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,epoch_ms=getattr(self,'epoch_ms',None),source_timing=timing,source_publish_offset_ms=self.video_source_anchor[1]*1000/RATE-(self.video_source_anchor[0]-self.epoch_ms) if self.video_source_anchor is not None and self.epoch_ms is not None else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,

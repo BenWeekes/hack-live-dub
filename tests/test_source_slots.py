@@ -383,6 +383,25 @@ class FiniteOriginChecks(unittest.IsolatedAsyncioTestCase):
 
 
 class VideoMetadataOrderChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_static_warmup_does_not_corrupt_return_to_full_video_cadence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','es')
+            s.epoch=time.monotonic();s.epoch_ms=int(time.time()*1000);clock=[0]
+            s.now_sample=lambda:clock[0]
+            q=asyncio.Queue()
+            async def receive():
+                row=await q.get();clock[0]=(row[1]-1000)*48;return row
+            s.source=SimpleNamespace(receive=receive)
+            task=asyncio.create_task(s.receive())
+            try:
+                for delta in [0,333,667,1000,1033,1067,1100]:
+                    await q.put((2,1000+delta,s.epoch_ms+delta,640,360,b'current'))
+                for _ in range(8):await asyncio.sleep(0)
+                self.assertEqual([round(row[0]-s.video[0][0]) for row in s.video],[0,333,667,1000,1033,1067,1100])
+                self.assertLess(float(np.mean(s.video_periods))/48,40)
+            finally:
+                task.cancel();await asyncio.gather(task,return_exceptions=True);await s.close()
+
     async def test_small_metadata_reordering_does_not_rebase_original_video(self):
         with tempfile.TemporaryDirectory() as directory:
             s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','es')

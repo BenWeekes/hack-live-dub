@@ -5,6 +5,14 @@ import numpy as np
 from live_dub.live_translate import GeminiTranslation
 
 class GeminiChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_optional_preset_voice_is_consistent_without_claiming_a_speed_control(self):
+        with patch.dict('os.environ',{'GEMINI_TRANSLATION_VOICE':'Charon','GEMINI_SOURCE_LANGUAGE_HINT':'en'}):
+            adapter=GeminiTranslation('not-real','fr',None,None)
+            config=adapter.config()
+            self.assertEqual(config.speech_config.voice_config.prebuilt_voice_config.voice_name,'Charon')
+            self.assertEqual(config.translation_config.target_language_code,'fr')
+            self.assertIn('English',str(config.system_instruction))
+
     async def test_live_translate_configuration_and_pcm_contract(self):
         session=SimpleNamespace(send_realtime_input=AsyncMock())
         connection=SimpleNamespace(__aenter__=AsyncMock(return_value=session),__aexit__=AsyncMock())

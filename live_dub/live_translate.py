@@ -31,17 +31,27 @@ class GeminiTranslation:
         self.client = self.connection = self.session = None
         self.phrase_audio = False
         self.input_chunk_ms=40;self.pending=bytearray();self.paced_warm_input=False
+        self.voice_name=os.getenv('GEMINI_TRANSLATION_VOICE','')
+        self.source_hint=os.getenv('GEMINI_SOURCE_LANGUAGE_HINT','')
+
+    def config(self):
+        from google.genai import types
+        options=dict(response_modalities=['AUDIO'],
+            translation_config=types.TranslationConfig(target_language_code=self.language,echo_target_language=self.language=='en'),
+            input_audio_transcription=types.AudioTranscriptionConfig(),output_audio_transcription=types.AudioTranscriptionConfig())
+        if self.voice_name:
+            options['speech_config']=types.SpeechConfig(voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.voice_name)))
+        if self.source_hint in LANGUAGES:
+            options['system_instruction']=(f'The source speaker is speaking {LANGUAGES[self.source_hint]}. '
+                f'Translate faithfully into {LANGUAGES[self.language]}, including short phrases and closings. Do not add speech.')
+        return types.LiveConnectConfig(**options)
 
     async def start(self):
         from google import genai
         from google.genai import types
         self.model_name = os.environ.get('GEMINI_LIVE_MODEL',MODEL)
         self.client = genai.Client(api_key=self.key, http_options={'api_version': 'v1beta'})
-        config = types.LiveConnectConfig(
-            response_modalities=['AUDIO'],
-            translation_config=types.TranslationConfig(target_language_code=self.language, echo_target_language=self.language=='en'),
-            input_audio_transcription=types.AudioTranscriptionConfig(),
-            output_audio_transcription=types.AudioTranscriptionConfig())
+        config = self.config()
         self.connection = self.client.aio.live.connect(model=self.model_name, config=config)
         self.session = await self.connection.__aenter__()
 

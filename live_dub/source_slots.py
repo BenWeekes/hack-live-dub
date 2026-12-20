@@ -30,6 +30,7 @@ class Slot:
     hard_end: object = None
     quiet_run: int = 0
     quiet_removed: int = 0
+    last_voiced_arrival: object = None
 
 
 class SourceSlots:
@@ -42,7 +43,7 @@ class SourceSlots:
     def __init__(self,max_rate=1.,base_rate=1.,delay_ms=SOURCE_VIDEO_DELAY_MS):
         if type(delay_ms) is not int or not 1000<=delay_ms<=6000:raise ValueError("Invalid source delay")
         self.delay=RATE*delay_ms//1000
-        if not 1<=base_rate<=max_rate<=2:raise ValueError('Invalid speech rate limits')
+        if not 1<=base_rate<=max_rate<=2.5:raise ValueError('Invalid speech rate limits')
         if max_rate>1:
             from .speech_rate import library
             library()
@@ -106,11 +107,15 @@ class SourceSlots:
             blocks.append((data,len(block),rms))
         if slot is not None:
             slot.received+=count;slot.received_voice+=voice
+            if voice>=480 and self.clock:slot.last_voiced_arrival=self.clock()*1000/RATE
             if pcm:slot.provider_finished=False
             slot.provider_finished|=bool(last)
         elif key in self.completed:
             self.completed[key]['received_pcm_ms']+=count*1000/RATE
             self.completed[key]['received_voice_ms']+=voice*1000/RATE
+            if voice>=480 and self.clock:
+                row=self.completed[key];row['last_voiced_arrival_ms']=self.clock()*1000/RATE
+                row['last_voiced_delivery_after_commit_ms']=row['last_voiced_arrival_ms']-row['commit_deadline_ms']
         if slot is None or slot.dropped:
             self.counts['late_samples_dropped'] += len(pcm)//2
             return
@@ -177,12 +182,16 @@ class SourceSlots:
         return bytes(result)
 
     def remember(self,key,slot):
+        reserve=min(RATE//5,max(0,(slot.end-slot.start)//4)) if self.max_rate>1 else 0
+        deadline=(slot.end-reserve-self.lookahead_samples)*1000/RATE
         self.completed[key]=dict(source_start_ms=(slot.start-self.delay)*1000/RATE,
             source_duration_ms=(slot.end-slot.start)*1000/RATE,
             received_pcm_ms=slot.received*1000/RATE,received_voice_ms=slot.received_voice*1000/RATE,
             played_ms=slot.cursor*1000/RATE,max_required_rate=slot.max_required_rate,
             max_applied_rate=slot.max_applied_rate,rate_input_ms=slot.rate_input*1000/RATE,
-            queued_quiet_removed_ms=slot.quiet_removed*1000/RATE)
+            queued_quiet_removed_ms=slot.quiet_removed*1000/RATE,
+            commit_deadline_ms=deadline,last_voiced_arrival_ms=slot.last_voiced_arrival,
+            last_voiced_delivery_after_commit_ms=slot.last_voiced_arrival-deadline if slot.last_voiced_arrival is not None else None)
         if len(self.completed)>64:self.completed.popitem(last=False)
         if slot.rate:slot.rate.close();slot.rate=None
 

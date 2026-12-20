@@ -38,7 +38,7 @@ def library():
 class SpeechRate:
     def __init__(self,speed=1.0):
         self.lib=library();self.state=None;self.finished=False;self.pending=bytearray()
-        if not 1<=speed<=2:raise ValueError('Speech speed must be between 1 and 2')
+        if not 1<=speed<=2.5:raise ValueError('Speech speed must be between 1 and 2.5')
         # RealTime | ThreadingNever | WindowShort; fast R2 engine, pitch ratio 1.
         self.state=self.lib.rubberband_new(48000,1,0x00110001,1/speed,1.0)
         if not self.state:raise RuntimeError('Could not initialize speech fitting')
@@ -49,7 +49,7 @@ class SpeechRate:
             self.close();raise
 
     def set_speed(self,speed):
-        if not 1<=speed<=2:raise ValueError('Speech speed must be between 1 and 2')
+        if not 1<=speed<=2.5:raise ValueError('Speech speed must be between 1 and 2.5')
         if self.state and not self.finished:self.lib.rubberband_set_time_ratio(self.state,1/speed)
 
     def process(self,samples,final=False):

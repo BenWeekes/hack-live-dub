@@ -41,6 +41,7 @@ class SlottedTranslation:
         self.connections=[];self.warm=[];self.current=None;self.opening=None
         self.serial=0;self.quiet=0;self.closed=False;self.switching=False
         self.counts=Counter();self.dropped=Counter();self.heard=deque(maxlen=3)
+        self.errors=deque(maxlen=16)
         self.model=self.model_name=None;self.input_chunk_ms=20
         self.retry_after=0.;self.failures=0
 
@@ -75,6 +76,8 @@ class SlottedTranslation:
             c.sender=asyncio.create_task(self.sender(c))
             self.model=getattr(c.adapter,'model',None)
             self.model_name=getattr(c.adapter,'model_name',None)
+            self.voice_name=getattr(c.adapter,'voice_name',None)
+            self.source_hint=getattr(c.adapter,'source_hint',None)
             self.input_chunk_ms=getattr(c.adapter,'input_chunk_ms',20)
             self.counts['warmup_ms_total']+=round((time.monotonic()-started)*1000)
             self.counts['connections_ready']+=1
@@ -115,9 +118,15 @@ class SlottedTranslation:
                 if c is None:break
                 self.warm.append(c)
         except asyncio.CancelledError:raise
-        except Exception:
+        except Exception as error:
+            self.record_error('warmup',error)
             self.counts['warmup_failures']+=1;self.failures+=1
             self.retry_after=time.monotonic()+min(2.,.25*2**min(self.failures,3))
+
+    def record_error(self,stage,error,key=None):
+        code=getattr(error,'code',None)
+        self.errors.append(dict(stage=stage,type=type(error).__name__,
+            http_code=code if type(code) is int and 100<=code<=599 else None,source_utterance=key))
 
     def finish(self):
         c,self.current=self.current,None
@@ -186,6 +195,10 @@ class SlottedTranslation:
             for c in list(self.connections):
                 dead=any(task is not None and task.done() for task in (c.receiver,c.sender))
                 if dead:
+                    for stage,task in [('receive',c.receiver),('send',c.sender)]:
+                        if task is not None and task.done() and not task.cancelled():
+                            error=task.exception()
+                            if error is not None:self.record_error(stage,error,c.key)
                     self.counts['connection_failures']+=1
                     if c.key is not None:
                         slot=self.slots.slots.get(c.key)

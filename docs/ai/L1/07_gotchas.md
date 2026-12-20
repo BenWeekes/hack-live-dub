@@ -40,4 +40,4 @@
 
 - A fixed 4.5s source-video buffer is not a translation SLA. Source utterance slots enforce starts and drop late speech/tails; they can lose words and do not supply semantic word alignment. See [provider guidance](../../palabra-guidance.md).
 
-Optional Gemini fitting changes only future uncommitted PCM and trims already received near-zero quiet, preserving pitch and the shared model/publisher ledger. Rate limits cannot recover late material. Inspect per-utterance required/applied rates, quiet removal and deadline reserve, and listen to the comparison before promoting a test.
+Optional Gemini fitting changes only future uncommitted PCM and trims already received near-zero quiet, preserving pitch and the shared model/publisher ledger. The experimental ceiling is up to 2.5× with a separate fixed Gemini delay; this cannot guarantee complete translated speech. Inspect per-utterance required/applied rates, quiet removal, deadline reserve, last voiced arrival and sanitized provider errors, and listen to the comparison before promoting a test. Preset voice and source-language hints are optional translation settings, not API speed controls.

@@ -13,7 +13,7 @@ class SpeechRateChecks(unittest.TestCase):
         return np.rint(np.sin(2*np.pi*440*np.arange(count)/RATE)*8000).astype('<i2')
 
     def test_faster_speech_shortens_duration_without_raising_pitch(self):
-        for speed in (1.25,1.5,2.):
+        for speed in (1.25,1.5,2.,2.5):
             converter=SpeechRate(speed)
             try:
                 tone=self.tone(RATE).astype('f4')/32768
