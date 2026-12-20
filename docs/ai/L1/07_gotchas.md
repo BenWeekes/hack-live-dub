@@ -17,7 +17,7 @@
 - Provider backpressure can drop old unsent source audio; inspect drop/underrun counters.
 - Provider and source choices are fixed until the session ends, and so is the language in a Gemini session. A Palabra session can switch only among the configured model’s targets (French/Spanish/German in Delta2 mode); add a target there only after it passes the provider sweep in validation. Tokens must cover that session; renewal is not implemented.
 - Never send a Palabra target update while a phrase is in flight: the provider cuts that phrase off and can drop the next part. A switch selected mid-phrase stays pending until the dub has played out.
-- Translated audio can arrive in bursts. Palabra uses a 1200ms continuation reserve for measured stalls beyond one second; longer stalls can still interrupt audio. It adds 1080ms versus older selected recordings; Gemini retains 120ms. `audio_underruns` includes ordinary phrase starts; inspect `midphrase_audio_underruns` and bounded `audio_delivery` summaries to distinguish them.
+- Translated audio can arrive in bursts. The live source-slot path uses 500ms render headroom, not the older Palabra continuation reserve. Missing in-slot data produces silence; late utterances and excess tails are dropped. Historical queue measurements do not describe this path.
 
 ## Runtime
 
@@ -32,9 +32,9 @@
 - [Readiness and counters](../../channels.md)
 - [Operations](../../operations.md)
 
-- The comparison page removes calibration/silent padding, but preserves translated endings that exceed the input-length delayed window. `speech_overrun_ms` is a genuine timing miss; matching duration by dropping or retiming words is not a live validation pass.
+- Current comparison files remove calibration padding and enforce the declared source end in published PCM. Source-slot cuts are intentional and must be disclosed; a file trim alone is not evidence that the live runtime enforced a deadline.
 - Internal focus preserves full display framing but requires the face to remain within its configured region. High-resolution native transport can exhaust the shared two-core CPU limit; keep this deployment at 640×360.
 
 - Keep the chin and upper neck visible during closed-mouth calibration. The seam treatment extends captured texture beneath the jaw; a neck reference outside the source frame is refused. This does not establish occlusion or profile robustness.
 
-- A fixed 4s source-video buffer is not a 4s translation SLA. Late PCM queues without voice overlap; the mouth follows it while body gestures can lead. Local retention bounds do not cap upstream lag. Source-phrase deadlines and joint A/V delay recovery remain unimplemented; see [provider guidance](../../palabra-guidance.md).
+- A fixed 4s source-video buffer is not a translation SLA. Source utterance slots enforce starts and drop late speech/tails; they can lose words and do not supply semantic word alignment. See [provider guidance](../../palabra-guidance.md).

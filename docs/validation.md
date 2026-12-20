@@ -3,6 +3,18 @@
 These checks describe the standalone runtime and its current verification scope. They separate package and
 channel functionality from continuous mouth quality. No A2C model/data is part of the export.
 
+## Current source-clock comparison (December 20)
+
+The selected 2×2 page now uses the three `clock-final-*` native Agora recordings from clean revision `fa95ddb`, plus original English. All previous media and the previous selected page remain available. Each uses full source framing, a four-second source clock and a finite source window; viewing copies match the 20.867-second input within container/frame rounding. Published PCM enforces the declared end. Review audio uses a sample clock anchored to published PCM onset; this is not an independent end-to-end latency measurement.
+
+| Target/provider | Generated replacement after activation | Median render |
+| --- | --- | --- |
+| German / Gemini | 98.45% | 15.925ms |
+| Spanish / Palabra Delta2 | 99.45% | 16.806ms |
+| French / Gemini | 99.68% | 15.976ms |
+
+All three completed the finite-window recording check. Coverage excludes current-source protective covers and does not prove natural motion or phoneme accuracy. Current verification is 187 Python checks including GPU checks, native checks/build and export audit. Historical measurements below retain their named scope. Gallery browser checks confirm four full-framing posters, large 2×2 desktop layout, mobile layout, passive load, seeking and one-at-a-time playback.
+
 ## Checked
 
 Shared Ubuntu host, Tesla T4, combined two-core parent cgroup including Chrome/compiler.

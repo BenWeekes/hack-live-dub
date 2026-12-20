@@ -36,7 +36,7 @@ Use the opt-in `scripts/run_media_trial.py` within the shared slice for one boun
 
 ## Hackathon delivery
 
-Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the submission package for team fields and recording guidance. The supplied recording is hash-checked; no private settings or weights belong in delivery artifacts. Overseas participants may use a prerecorded demo with remote Q&A. Deliver the HTML pitch and code by the event deadline. Organizer huddle guidance accepts GitHub when Tomas can access it; dates, presentation format and remaining actions are owned by `submission/event-requirements.md`.
+Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the submission package for team fields and recording guidance. The ten-slide pitch covers the five 20% criteria and creator/live-shopping reach. The ten-minute script and sourced claim boundaries are in `submission/`. The portable builder needs the four ignored comparison clips/posters plus the hash-checked supplied Yi recording; no private settings or weights belong in delivery artifacts. Overseas participants may use a prerecorded demo with remote Q&A. Deliver the HTML pitch and code by the event deadline. Organizer huddle guidance accepts GitHub when Tomas can access it; dates, presentation format and remaining actions are owned by `submission/event-requirements.md`.
 
 ## Related Deep Dives
 
@@ -51,4 +51,4 @@ For full-frame trials use `--framing room --source-window` against the 640×360 
 
 The shared host targets 20 canonical pose refreshes/second for the chin/neck compositor (`LIVE_DUB_RENDER_FPS=20`). Only canonical rig poses are refreshed at that target; current-source registration, compositing and native video use up to 30fps. Audio follows fixed source slots; verify generated coverage/covers rather than inferring it from received FPS.
 
-The selected comparison page is a full-viewport 2×2 gallery containing titles and videos only (one column on mobile). Detailed evidence remains in the full review and owning validation document. [Palabra guidance](../../palabra-guidance.md) distinguishes dated vendor advice from confirmed behavior and local buffering.
+The selected comparison page is a full-viewport 2×2 gallery containing titles and videos, with links to the preserved previous comparison and all recordings (one column on mobile). Detailed evidence remains in the full review and owning validation document. [Palabra guidance](../../palabra-guidance.md) distinguishes dated vendor advice from confirmed behavior and local buffering.

@@ -2,7 +2,7 @@
 
 An RTE+ hackathon prototype by **Ben Weekes and Yi Zu**: translate a live Agora speaker while a generated lower face follows the translated audio.
 
-[Live demo](https://sa-dev.agora.io/live-dub/) · [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md) · [Selected clips + original English](https://sa-dev.agora.io/live-dub/review/ben2-selected-20261219/) · [All language comparisons](https://sa-dev.agora.io/live-dub/review/ben2-20261219/)
+[Live demo](https://sa-dev.agora.io/live-dub/) · [HTML pitch](https://sa-dev.agora.io/live-dub/pitch.html) · [Submission package](submission/README.md) · [Recording guide](submission/recording-guide.md) · [10-minute script](submission/demo-script.md) · [Selected clips + original English](https://sa-dev.agora.io/live-dub/review/ben2-selected-20261219/) · [All language comparisons](https://sa-dev.agora.io/live-dub/review/ben2-20261219/)
 
 The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi demo recording](submission/yi-demo.mp4) shows language switching before the latest face-coverage and continuity changes. Overseas participants can submit a prerecorded demo and take Q&A remotely under the [event rules](https://hackday.agoralab.co/#rules).
 
@@ -18,7 +18,7 @@ The dubbed source video follows a fixed **4-second source clock** at up to 30fps
 
 The submission focuses on improving animation continuity and visual consistency toward a customer pilot: suppressing source cheek/chin articulation, keeping silent output closed, and improving mouth shading. Launch gates include moving-face robustness, changing light, occlusion, broader speaker testing and independently assessed translation and lip sync.
 
-This is an experimental, mostly frontal, single-face prototype. Broader coverage suppresses source muscle changes inside the opaque lower-face region; boundary blending, large poses, occlusion, identity matching and perceptual lip sync still need broader evaluation. Received FPS includes protective freezes and does not establish continuous generated articulation. See [validation and limitations](docs/validation.md).
+This is an experimental, mostly frontal, single-face prototype. Broader coverage suppresses source muscle changes inside the opaque lower-face region; boundary blending, large poses, occlusion, identity matching and perceptual lip sync still need broader evaluation. Received FPS includes current-source protective covers and does not establish continuous generated articulation. See [validation and limitations](docs/validation.md).
 
 ## Run locally
 

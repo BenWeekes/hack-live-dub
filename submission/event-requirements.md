@@ -18,7 +18,7 @@ Live Dub's exact presentation slot is not confirmed here. Preserve real commit d
 
 - **Repository:** GitHub, Bitbucket or another platform is acceptable if Tomas can access the code. The website says internal repository/internal sharing; the huddle explicitly accepts GitHub, including private repositories. Our source is `BenWeekes/hack-live-dub`; confirm Tomas can access it. His GitHub ID was to be shared separately.
 - **Presentation:** 10 minutes plus 5 minutes Q&A. Prerecorded video is allowed; a live demo performance is not mandatory. Tomas recommends roughly two minutes of demo video plus a narrated explanation, rather than ten minutes of video playback.
-- **Materials:** the website asks for an HTML pitch. The huddle also permits slides/PPT, live deployment links, local HTML, local demos and recorded video. We will provide the existing HTML pitch with a short demo. Monday's delivery supports code/material analysis; the presentation is Tuesday.
+- **Materials:** the website asks for an HTML pitch. The huddle also permits slides/PPT, live deployment links, local HTML, local demos and recorded video. We provide a ten-slide HTML pitch and a scripted ten-minute walkthrough containing approximately two minutes of original/translated/Yi footage; the narrated combined video still needs rendering. Monday's delivery supports code/material analysis; the presentation is Tuesday.
 - **Remote setup:** share screen, verify shared audio, and join Q&A remotely. Rehearsals are available on request.
 - **Intro clip:** HR will request a separate team introduction covering goals, intended outcome and post-hackathon plans; these clips loop before the event.
 
@@ -26,7 +26,7 @@ Live Dub's exact presentation slot is not confirmed here. Preserve real commit d
 
 Five final criteria carry 20% each: creativity, technical breakthrough, product value, user experience and implementation potential. The highest and lowest judges' overall scores are dropped before averaging. Tomas plans to inspect commit history and code metrics with automated analysis.
 
-Audience Favorite is RMB 3,000. Each employee votes for three projects. Share the official voting link when available; Live Dub's voting deadline is not established by these notes.
+Audience Favorite is decided by official website likes and awards RMB 3,000. Each employee votes for three projects. Share the official voting link when available; Live Dub's voting deadline is not established by these notes.
 
 ## Remaining actions
 

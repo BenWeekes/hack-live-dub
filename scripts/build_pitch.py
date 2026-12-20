@@ -1,4 +1,4 @@
-"""Build one portable HTML presentation with the reviewed team demo embedded."""
+"""Build one portable HTML presentation with all five selected videos embedded."""
 import argparse
 import base64
 import hashlib
@@ -20,6 +20,18 @@ sources = '<source src="data:video/mp4;base64,' + base64.b64encode(video).decode
 html, count = re.subn(r'<source\b[^>]*>(?:<source\b[^>]*>)*', lambda _: sources, html, count=1)
 if count != 1:
     raise SystemExit('Expected exactly one demo video element.')
+def embed(match):
+    attribute, name = match.groups()
+    if not re.fullmatch(r'review/ben2-20261219/(?:source|clock-final-gemini-de|clock-final-gemini-fr|clock-final-palabra-es)\.(?:jpg|mp4)', name):
+        raise SystemExit('Unexpected pitch media reference: ' + name)
+    path = root / '.run/reviews' / name.removeprefix('review/')
+    mime = 'video/mp4' if path.suffix == '.mp4' else 'image/jpeg'
+    return attribute + '="data:' + mime + ';base64,' + base64.b64encode(path.read_bytes()).decode() + '"'
+html, count = re.subn(r'(src|poster)="(review/[^\"]+)"', embed, html)
+if count != 8:
+    raise SystemExit('Expected four comparison videos and four posters.')
+script = (root / 'live_dub/web/review-player.js').read_text()
+html = html.replace('<script src="review-player.js" defer></script>', '<script>' + script + '</script>')
 args.out.parent.mkdir(parents=True, exist_ok=True)
 args.out.write_text(html)
-print(f'Portable pitch: {args.out}; {args.out.stat().st_size:,} bytes; embedded reviewed demo.')
+print(f'Portable pitch: {args.out}; {args.out.stat().st_size:,} bytes; five videos embedded.')
