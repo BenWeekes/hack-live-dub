@@ -239,3 +239,22 @@ German Gemini's final thanks/farewell captions arrived around 26.98s, 47.22s and
 These results suggest approximately real-time throughput over this one-minute fixture rather than continually increasing backlog; they do not prove longer-run behavior or other target languages. They also show that the fixed 2.5-second latency target is not consistently met. Provider-generated silence, translated phrasing/duration and jitter protection must be separated from processing capacity. Both continuous captures and JSON reports are linked from the comparison page.
 
 The browser check verifies all four primary full-frame poster images decode before playback, the four requested comparisons, passive load/reload, seeking, single-clip audio and mobile layout without page errors.
+
+
+## One-second chin boundary and comparison grid
+
+The original English frame and all three dubbed frames were inspected at one second. The source jaw is open while the generated dubbed mouth is still closed. The old calibrated skin ended near the neutral chin, with a short feather; the focused compositor also omitted jaw/neck deformation outside that skin matte. A horizontal chin/neck handoff was therefore visible even before translated speech. The old matte was curved, not a rectangular crop. The earlier source-cropped path also had the narrow chin boundary.
+
+A controlled GPU comparison uses the same source frame, closed pose and eight closed-mouth observations. Extending neutral correspondence/capture with three upper-neck controls moves the blend below the chin. Full-frame restoration now carries the analytic jaw/neck support as well as generated skin. The controlled closed frame shows the chin seam removed; three open rig poses (`lipsJawDown` 0.25/0.5/0.75 with corresponding lip opening) passed opaque lip/chin coverage at 1.0. The source-frame mouth gap was about 0.335, checking suppression of an open original jaw while output is neutral. This is a single frontal subject, not a broad perceptual validation. The page links enlarged before/after details from that controlled test.
+
+The first 30fps live attempts removed the seam but exceeded the shared CPU budget: generated share was 30.2%, then 59.1% after avoiding a full-frame RGB support reduction. The final hosted target is 20fps, with the same audio clock and 2.5-second source delay. Fresh native Agora/provider/A2C recordings are now the four primary cards in a desktop 2×2 grid; mobile stacks them. Full-camera framing, explicit posters and earlier recordings remain.
+
+| Selected chin-fixed recording | Render target | Generated share after activation | Black frames after activation | Inserted mid-phrase audio gaps |
+| --- | --- | --- | --- | --- |
+| chinfix-v3-palabra-es | 20fps | 98.8% | 0 | 1 |
+| chinfix-gemini-de | 20fps | 97.8% | 0 | 0 |
+| chinfix-gemini-fr | 20fps | 95.3% | 0 | 0 |
+
+All selected runs recorded zero original-mouth returns. The updated one-second frames were inspected from the actual received recordings. A separate GPU injection check kept all 1100 left-cheek pixels, 1392 right-cheek pixels and 2204 chin pixels unchanged when source skin was altered under a fixed observation. This checks source-articulation suppression, not perceptual realism. Protective closed whole-frame holds remain part of delivery. The Spanish audio gap remains a provider/delivery limitation; this visual change does not claim to resolve it or the earlier duration target.
+
+All 155 Python checks pass with optional EGL enabled. New regressions cover opaque chin coverage through 35% of mouth width, refusal beyond supported geometry, preserving jaw deformation below the skin matte in both live/neutral full frames, analytic support covering every changed neck pixel, and bounded render-rate settings.

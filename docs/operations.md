@@ -80,3 +80,5 @@ The shared host keeps complete 640×360 display framing and enables `LIVE_DUB_PR
 Use `--repeat 3` (without `--source-window` or target changes) for a bounded continuous-source capacity check. It joins three copies without added silence between them, then drains once. The three-minute controller cap still applies.
 
 The optional 720p fixture requires `prepare_media_trial.py --include-wide`; it is omitted by default to avoid allocating unused raw frames on the shared host.
+
+Current visual target: `LIVE_DUB_RENDER_FPS=20`. The chin/neck update increases per-frame work; the 20fps target avoids frequent closed-frame deadline holds within the combined two-core limit. Audio stays at 48kHz and source-video delay stays 2500ms. The optional analytic warp support mask avoids a full-frame RGB difference reduction each frame.

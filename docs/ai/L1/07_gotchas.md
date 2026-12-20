@@ -34,3 +34,5 @@
 
 - The comparison page removes calibration/silent padding, but preserves translated endings that exceed the input-length delayed window. `speech_overrun_ms` is a genuine timing miss; matching duration by dropping or retiming words is not a live validation pass.
 - Internal focus preserves full display framing but requires the face to remain within its configured region. High-resolution native transport can exhaust the shared two-core CPU limit; keep this deployment at 640×360.
+
+- Keep the chin and upper neck visible during closed-mouth calibration. The seam treatment extends captured texture beneath the jaw; a neck reference outside the source frame is refused. This does not establish occlusion or profile robustness.

@@ -34,8 +34,11 @@ def inverse_y(y,displacement,height,extent):
     return source,residual
 
 
-def correct_jaw(frame,landmarks,vertical,mouth_width,chin_delta):
+def correct_jaw(frame,landmarks,vertical,mouth_width,chin_delta,support=None):
     h,w=frame.shape[:2]
+    if support is not None:
+        if support.shape!=(h,w):raise ValueError('Jaw support dimensions differ from frame')
+        support.fill(0)
     mask=np.zeros((h,w),np.uint8)
     if not np.isfinite(landmarks).all():
         return frame,dict(jaw_corrected=False,jaw_reason='invalid_analytic_geometry'),mask
@@ -74,6 +77,10 @@ def correct_jaw(frame,landmarks,vertical,mouth_width,chin_delta):
     mx=(xx+offset*vertical[0]).astype('f4');my=(yy+offset*vertical[1]).astype('f4')
     out=frame.copy();region=np.s_[low[1]:high[1],low[0]:high[0]]
     out[region]=cv2.remap(frame,mx,my,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
+    if support is not None:
+        # INTER_LINEAR quantizes remap positions to 1/32px. Preserve every
+        # potentially changed pixel without a full-frame RGB comparison.
+        support[region]=((abs(mx-xx)>=1/64)|(abs(my-yy)>=1/64)).astype('f4')
     mask[region]=cv2.remap(mask,mx,my,cv2.INTER_LINEAR)
     mask=cv2.dilate(mask,np.ones((3,3),np.uint8))
     return out,dict(jaw_corrected=True,jaw_max_displacement_px=abs(chin_delta),

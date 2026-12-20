@@ -165,7 +165,8 @@ class PassiveMouth:
         self.ys, self.xs, screen = self.ys[keep], self.xs[keep], screen[keep]
         if len(screen) < 100:
             raise ValueError('Insufficient visible reference mouth texels')
-        self.atlas_map = LandmarkMap(self.reference, screen)
+        from .face_warp import neck_controls
+        self.atlas_map = LandmarkMap(neck_controls(self.reference) if self.lower_face else self.reference, screen)
         from .face_warp import ReferenceDomain
         self.reference_domain = ReferenceDomain(self.reference,lower_face=self.lower_face)
         self.texture = original.astype(np.float32)
@@ -348,8 +349,12 @@ class PassiveMouth:
                 if agreement < mouth_width*.3:
                     capture_gap=float(np.linalg.norm(precise[13]-precise[14])/max(np.linalg.norm(precise[61]-precise[291]),1))
         if fresh and capture_gap < .075 and self.samples < 8:
-            projected = self.atlas_map.apply(landmarks)
+            from .face_warp import neck_controls
             h, w = frame.shape[:2]
+            capture_points=neck_controls(landmarks) if self.lower_face else landmarks
+            if self.lower_face and ((capture_points[468:]<0).any() or (capture_points[468:]>=[w-1,h-1]).any()):
+                return frame.copy(),dict(state='warming',reason='chin_neck_reference_outside_frame',samples=self.samples)
+            projected = self.atlas_map.apply(capture_points)
             valid = self.atlas_map.valid & (projected[:, 0] >= 0) & (projected[:, 0] < w-1) & (projected[:, 1] >= 0) & (projected[:, 1] < h-1)
             # OpenCV's remap dimensions must each be below SHRT_MAX. Keep the
             # atlas two-dimensional instead of making a >32K-row point list.
@@ -390,6 +395,7 @@ class PassiveMouth:
         jaw_diagnostics = {}
         base = frame
         source_mask = None
+        jaw_support = None
         if self.jaw_correction:
             from .passive_jaw import correct_jaw
             rotation = cv2.Rodrigues(self.renderer.rvec)[0]
@@ -427,7 +433,8 @@ class PassiveMouth:
             target = landmarks+lower[:,None]*lateral[:,None]*chin_delta*vertical
             if self.analytic_jaw:
                 from .analytic_jaw import correct_jaw as analytic_warp
-                base,jaw_diagnostics,source_mask=analytic_warp(frame,landmarks,vertical,mouth_width,chin_delta)
+                jaw_support=np.zeros(frame.shape[:2],np.float32)
+                base,jaw_diagnostics,source_mask=analytic_warp(frame,landmarks,vertical,mouth_width,chin_delta,support=jaw_support)
             else:
                 base,jaw_diagnostics,source_mask = correct_jaw(frame,landmarks,target)
             if not jaw_diagnostics['jaw_corrected']:
@@ -439,17 +446,26 @@ class PassiveMouth:
             vertices = primitive['V'][region]+np.einsum('i,ijk->jk', weights, primitive['M'][:, region])
             camera = vertices @ rotation.T+self.renderer.tvec
             projected.append(camera[:, :2]/camera[:, 2:]*self.renderer.focal+[256, 256])
-        generated_points = self.patch.frame_points(np.concatenate(projected),transform) if self.local_mouth_skin else None
+        projected=np.concatenate(projected)
+        coverage_points=np.vstack((projected,animated)) if self.lower_face and self.jaw_correction else projected
+        generated_points = self.patch.frame_points(coverage_points,transform) if self.local_mouth_skin else None
         output, diagnostics = self.patch.composite(base, generated, transform, landmarks, source_mask=source_mask, generated_points=generated_points)
         diagnostics.update(jaw_diagnostics)
         if not diagnostics['mouth_replaced']:
             output = frame.copy()
-        coverage = self.patch.generated_coverage(np.concatenate(projected))
+        coverage = self.patch.generated_coverage(coverage_points)
         diagnostics['generated_mouth_coverage'] = coverage
         if coverage < .98:
             output = frame.copy()
             diagnostics.update(mouth_replaced=False, reason='generated_mouth_exceeds_opaque_region')
         state = 'engineering_preview' if diagnostics['mouth_replaced'] else 'degraded'
+        # The full-frame lift must also retain the source jaw/neck deformation,
+        # which extends beyond the generated-skin matte and is identity at its edge.
+        if diagnostics['mouth_replaced']:
+            if jaw_support is None:
+                jaw_support=np.any(base!=frame,axis=2).astype('f4') if base is not frame else 0
+            self.composite_support=np.maximum(self.patch.last_alpha,jaw_support)
+        else:self.composite_support=None
         self.ever_ready |= diagnostics['mouth_replaced']
         return output, dict(state=state, samples=self.samples, gap=float(gap),
                             registration_error=float(np.median(residual)), **diagnostics)
@@ -518,7 +534,7 @@ class PassiveCompositor:
         # This clock is only the monotonic tracking observation clock. Audio poses
         # use output_ms, not this source observation ID.
         image, status = self.worker.render(bgr, values, round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms), output_ms=output_ms, allow_hold=False)
-        self.composite_alpha=(self.worker.patch.last_alpha.copy() if status.get('mouth_replaced') and self.worker.patch.last_alpha is not None else None)
+        self.composite_alpha=(self.worker.composite_support.copy() if status.get('mouth_replaced') else None)
         if self.identity_revision != self.worker.identity_revision:
             self.identity_revision = self.worker.identity_revision
             self.neutral_frame = None
@@ -535,7 +551,7 @@ class PassiveCompositor:
                 neutral, neutral_state=self.worker.render(bgr,np.zeros_like(values),stamp,output_ms=output_ms,allow_hold=False)
                 if neutral_state.get('mouth_replaced'):
                     self.neutral_frame=neutral
-                    self.neutral_alpha=self.worker.patch.last_alpha.copy()
+                    self.neutral_alpha=self.worker.composite_support.copy()
                     self.neutral_time=output_ms
                     self.neutral_revision+=1
         rendered_id = (round(status['held_source_ms']*self.fps/1000) if source_time_ms is None else None) if status.get('observation_held') else source_frame_id

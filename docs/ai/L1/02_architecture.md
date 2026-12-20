@@ -39,3 +39,5 @@ One controller admits one session. Its lifetime includes startup and is capped a
 - [Channel routing and readiness](../../channels.md)
 
 Existing-channel input can use an internal processing region via `FocusedCompositor`. Only generated colour and its alpha matte return to the full original camera frame; closed holds keep the whole matching frame. This improves small-face registration without zooming the displayed view. Native resolution stays 640×360 on the shared host.
+
+The calibrated matte extends below the chin onto upper-neck texture, with a curved feather and opaque generated-chin checks. Full-frame restoration carries jaw/neck warp support as well as generated skin; otherwise a static chin seam can remain even while translated output is silent.

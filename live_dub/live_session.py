@@ -72,6 +72,8 @@ class LiveSession:
         self.width=int(getattr(args,'video_width',640))
         if self.width not in (640,960,1280):raise ValueError('Unsupported video width')
         self.height=self.width*9//16
+        self.fps=int(getattr(args,'render_fps',30))
+        if self.fps not in (20,25,30):raise ValueError('Unsupported render frame rate')
         self.source_kind=source_kind;self.input_muted=False;self.capture_echo_cancellation=None;self.input_events=deque(maxlen=32)
         self.input_channel=input_channel
         self.id=secrets.token_hex(8);self.channel='live-dub-output-'+self.id

@@ -8,6 +8,22 @@ from .face_reference import LandmarkMap
 LOWER_FACE = [234,93,132,58,172,136,150,149,176,148,152,377,400,378,379,365,397,288,361,323,454]
 
 
+def neck_controls(points):
+    """Three neutral upper-neck controls keep the blend boundary below the chin."""
+    points=np.asarray(points,np.float32)
+    width=np.linalg.norm(points[61]-points[291])
+    horizontal=points[263]-points[33]
+    vertical=np.array([-horizontal[1],horizontal[0]])/max(np.linalg.norm(horizontal),1e-6)
+    if np.dot(points[152]-points[168],vertical)<0:vertical=-vertical
+    neck=points[[150,152,379]]+width*np.array([.45,.55,.45])[:,None]*vertical
+    return np.vstack((points,neck)).astype('f4')
+
+
+def lower_outline(points):
+    extended=neck_controls(points)
+    return extended[[234,93,132,58,172,136,468,469,470,365,397,288,361,323,454]]
+
+
 def warp_mask(mask, transform, width, height):
     """Warp only the transformed patch rectangle, preserving zero alpha elsewhere."""
     mh,mw=mask.shape
@@ -34,13 +50,14 @@ class ReferenceDomain:
         low = np.maximum(np.floor(centre-width*1.3), 0).astype(int)
         high = np.minimum(np.ceil(centre+width*1.3), 512).astype(int)
         if lower_face:
-            low = np.maximum(np.floor(reference.min(0)-8), 0).astype(int)
-            high = np.minimum(np.ceil(reference.max(0)+8), 512).astype(int)
+            extended=neck_controls(reference)
+            low = np.maximum(np.floor(extended.min(0)-8), 0).astype(int)
+            high = np.minimum(np.ceil(extended.max(0)+8), 512).astype(int)
         self.origin = low
         self.origin.setflags(write=False)
         ry, rx = np.mgrid[low[1]:high[1], low[0]:high[0]]
         self.shape = rx.shape
-        self.mapping = LandmarkMap(self.reference, np.column_stack((rx.ravel(), ry.ravel())))
+        self.mapping = LandmarkMap(neck_controls(self.reference) if lower_face else self.reference, np.column_stack((rx.ravel(), ry.ravel())))
         for array in [self.mapping.points, self.mapping.ids, self.mapping.weights, self.mapping.valid]:
             array.setflags(write=False)
 
@@ -59,7 +76,7 @@ class IdentityPatch:
         lower = np.floor(centre-[width*1.08, width*1.03]).astype(int)
         upper = np.ceil(centre+[width*1.08, width*1.03]).astype(int)
         if lower_face:
-            outline = np.asarray(shape)[LOWER_FACE]
+            outline = lower_outline(shape)
             lower = np.floor(outline.min(0)-8).astype(int)
             upper = np.ceil(outline.max(0)+8).astype(int)
         lower = np.maximum(lower, 0)
@@ -68,19 +85,25 @@ class IdentityPatch:
         self.x1, self.y1 = upper
         yy, xx = np.mgrid[self.y0:self.y1, self.x0:self.x1]
         queries = np.column_stack((xx.ravel(), yy.ravel()))
-        mapping = LandmarkMap(shape, queries)
-        source = mapping.apply(reference).reshape(*xx.shape, 2).astype('f4')
+        mapping = LandmarkMap(neck_controls(shape) if lower_face else shape, queries)
+        source = mapping.apply(neck_controls(reference) if lower_face else reference).reshape(*xx.shape, 2).astype('f4')
         self.mapx, self.mapy = source[:, :, 0], source[:, :, 1]
         radius = np.sqrt(((xx-centre[0])/(width*1.05))**2+((yy-centre[1])/(width*(.80 if compact else 1.00)))**2)
         self.localized = localized
         self.direct = direct
         self.alpha = np.clip((1-radius)/(.15 if compact else .20), 0, 1).astype('f4')
         if lower_face:
-            # Cover the neutral cheeks and chin, with a feather only at the face boundary.
+            # Keep the chin opaque; blend on captured upper-neck skin below it.
             mask = np.zeros(xx.shape, np.uint8)
             cv2.fillConvexPoly(mask, cv2.convexHull(np.rint(outline-lower).astype(np.int32)), 1)
             distance = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
-            self.alpha = np.clip(distance/max(3.,width*.08), 0, 1).astype('f4')
+            horizontal=shape[263]-shape[33]
+            vertical=np.array([-horizontal[1],horizontal[0]])/max(np.linalg.norm(horizontal),1e-6)
+            if np.dot(shape[152]-shape[168],vertical)<0:vertical=-vertical
+            below=(xx-shape[152,0])*vertical[0]+(yy-shape[152,1])*vertical[1]
+            neck_blend=np.clip((below+width*.1)/(width*.35),0,1)
+            feather=np.maximum(3.,width*(.08+.06*neck_blend))
+            self.alpha = np.clip(distance/feather, 0, 1).astype('f4')
         self.alpha *= mapping.valid.reshape(xx.shape)
         self.mapping_support=mapping.valid.reshape(xx.shape).astype("f4") if adaptive_mask else self.alpha
         if adaptive_mask:
@@ -101,7 +124,7 @@ class IdentityPatch:
             raise ValueError('Cached reference domain belongs to another mesh reference')
         self.ref_origin = domain.origin
         forward = domain.mapping
-        self.forward = forward.apply(shape).reshape(*domain.shape, 2).astype('f4')
+        self.forward = forward.apply(neck_controls(shape) if lower_face else shape).reshape(*domain.shape, 2).astype('f4')
         self.forward[~forward.valid.reshape(domain.shape)] = -1
         self.forward_valid = forward.valid.reshape(domain.shape).astype('f4')
 

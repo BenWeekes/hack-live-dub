@@ -139,3 +139,14 @@ The native transport and controller support bounded 16:9 widths of 640, 960 or 1
 Palabra input batching also supports 40ms (1280 bytes of 16kHz PCM16; 25 packets/second), alongside 160/320ms. The deployment uses 40ms to reduce batching delay. Delta2 queue/tempo settings remain its published automatic defaults; no unverified tempo overrides are sent. Smaller packets and an optimized matte path changed together in the full-frame trials, so differences are iteration results rather than isolated causal measurements.
 
 The application ledger can hold audio for mouth lookahead and jitter protection. Comparing chunk arrival/start lead measures that queue separately from upstream translation availability. Client playback speed cannot deliver speech not yet received. Any future pitch-preserving catch-up must run before both A2C and publication and only consume available queued audio; it must not move video off its fixed source clock.
+
+
+## Chin and upper-neck boundary
+
+The lower-face matte includes captured upper-neck skin rather than ending on the neutral chin contour. Three derived neck controls extend the reference/identity correspondence below landmarks 150, 152 and 379. They use the same eight closed-mouth capture observations and head-frame orientation; they are not a new learned landmark detector. Calibration refuses a neck reference outside the source frame. The boundary remains curved, with a wider smooth feather on the upper neck and the existing tighter cheek boundary. Generated chin projection joins lip contours in the opaque-coverage checks; uncovered motion is refused.
+
+The focused full-frame compositor carries the union of generated-skin coverage and pixels potentially changed by the analytic jaw/neck warp. Dropping that second support region previously left the live neck underneath an unwarped chin edge. Primary and closed-neutral frames retain their own complete support and source background. This prevents a hard blend boundary and preserves the jaw correction beyond the skin matte.
+
+The live frame-rate target is configurable with `--render-fps 20|25|30` / `LIVE_DUB_RENDER_FPS` (default 30). The shared deployment uses 20 to keep the wider chin/neck treatment inside its combined two-core budget. This changes visual sampling/native video admission, not the 48kHz audio clock or fixed 2.5-second source delay. Reports and trial artifacts expose the configured `render_fps`; generated share/holds still measure actual replacement separately.
+
+The analytic warp can fill a caller-provided support mask from its bounded remap displacement (using OpenCV’s 1/32-pixel interpolation grid). This carries the neck deformation without reducing an RGB difference across the full image each frame.

@@ -194,6 +194,7 @@ async def trial(args):
             result['source_video_delay_ms']=started.get('source_video_delay_ms',2000)
             result['translation_model']=started.get('translation_model')
             result['render_headroom_ms']=started.get('render_headroom_ms')
+            result['render_fps']=started.get('fps')
             result['audio_continuation_ms']=started.get('audio_continuation_ms')
             result['provider_input_chunk_ms']=started.get('provider_input_chunk_ms')
             result['processing_region']=started.get('processing_region')

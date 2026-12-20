@@ -86,3 +86,5 @@ For the low-latency Palabra Delta2 trials, set `PALABRA_TRANSLATION_MODEL=delta2
 `PALABRA_INPUT_CHUNK_MS=160` and `RENDER_HEADROOM_MS=160` enable the hosted trial tuning; defaults are 320ms and 240ms. Smaller transport packets do not override Delta2 translation/queue defaults. Compare timing and generated coverage under the shared resource budget before changing these values.
 
 For a small face in an existing publisher, optional `LIVE_DUB_PROCESSING_REGION=0.2,0.1,0.6,0.6` improves internal tracking while retaining the complete displayed camera area. It does not apply to browser-camera sessions. `LIVE_DUB_VIDEO_WIDTH=640` is appropriate for the two-core host; 960/1280 are bounded alternatives for measured deployments. Palabra packet choices are 40/160/320ms; 40ms is 25 packets/second.
+
+`LIVE_DUB_RENDER_FPS=20` is the shared-host setting for stable chin/neck compositing. CLI choices are 20/25/30; the default remains 30. Keep chin and upper-neck skin visible for calibration.

@@ -4,9 +4,32 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 from live_dub.focused_compositor import FocusedCompositor,processing_region,restore_frame
+from live_dub.passive_mouth import PassiveCompositor
+from live_dub.continuity import SilencePose
 
 
 class FocusChecks(unittest.TestCase):
+    def test_full_frame_lift_retains_jaw_warp_below_generated_skin(self):
+        skin=np.zeros((36,64),np.float32);skin[8:24,16:48]=1
+        worker=SimpleNamespace(_owner=lambda:None,identity_revision=0,last_landmarks=np.zeros((468,2)),patch=SimpleNamespace(last_alpha=skin))
+        def render(frame,*args,**kwargs):
+            base=frame.copy();base[28:32,24:40]=180
+            image=np.rint(base*(1-skin[:,:,None])+125*skin[:,:,None]).astype('u1')
+            worker.composite_support=np.maximum(skin,np.any(base!=frame,axis=2).astype('f4'))
+            return image,dict(mouth_replaced=True)
+        worker.render=render
+        inner=PassiveCompositor.__new__(PassiveCompositor)
+        inner.worker=worker;inner.width=64;inner.height=36;inner.fps=30
+        inner.mixer=SimpleNamespace(discard_before=lambda t:None,tick=lambda t:np.zeros(15),newest_ms=lambda:0)
+        inner.silence_pose=SilencePose();inner.identity_revision=0
+        inner.neutral_frame=None;inner.neutral_revision=0;inner.neutral_time=-1000
+        wrapper=FocusedCompositor(inner,(.25,.25,.5,.5))
+        frame=np.full((36,64,3),40,np.uint8)
+        output,_=wrapper.render(frame,0,0,speech_active=False)
+        self.assertTrue((output[23:25,28:36]==180).all())
+        np.testing.assert_array_equal(wrapper.neutral_frame,output)
+        np.testing.assert_array_equal(output[:9],frame[:9])
+
     def images(self):
         frame=np.random.default_rng(8).integers(0,256,(36,64,3),dtype=np.uint8)
         region=(16,9,32,18)

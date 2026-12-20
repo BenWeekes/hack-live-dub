@@ -31,10 +31,12 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
         return LiveSession(SimpleNamespace(work=Path(self.temp.name),model=fixture,landmarks=fixture,**args),provider,language)
 
     async def test_bounded_wide_dimensions(self):
-        session=self.make_session(video_width=960,processing_region=(.2,.1,.6,.6))
+        session=self.make_session(video_width=960,render_fps=20,processing_region=(.2,.1,.6,.6))
         self.assertEqual((session.width,session.height),(960,540))
+        self.assertEqual(session.fps,20)
         await session.close()
         with self.assertRaises(ValueError):self.make_session(video_width=1920)
+        with self.assertRaises(ValueError):self.make_session(render_fps=60)
 
     async def test_provider_preroll_is_not_reported_as_negative_fast_latency(self):
         session=self.make_session();session.epoch=time.monotonic()

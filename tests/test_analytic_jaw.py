@@ -45,4 +45,16 @@ class AnalyticJawChecks(unittest.TestCase):
             out,state,_=correct_jaw(frame,points,[0,1],36,delta)
             self.assertFalse(state['jaw_corrected']);np.testing.assert_array_equal(out,frame)
 
+    def test_support_retains_changed_neck_pixels_and_excludes_untouched_background(self):
+        points=self.geometry();frame=np.random.default_rng(3).integers(0,256,(160,160,3),dtype=np.uint8)
+        support=np.zeros((160,160),np.float32)
+        for delta in (-5.,0.,5.):
+            out,state,_=correct_jaw(frame,points,[0,1],36,delta,support=support)
+            self.assertTrue(state['jaw_corrected'])
+            changed=np.any(out!=frame,axis=2)
+            self.assertTrue((support[changed]==1).all())
+            self.assertFalse(support[:,:30].any())
+            self.assertFalse(support[:,130:].any())
+            if delta==0:self.assertFalse(support.any())
+
 if __name__=='__main__':unittest.main()

@@ -2,11 +2,27 @@
 import unittest
 import numpy as np
 from live_dub.face_reference import LandmarkMap
-from live_dub.face_warp import IdentityPatch, ReferenceDomain, warp_mask
+from live_dub.face_warp import IdentityPatch, ReferenceDomain, warp_mask,LOWER_FACE,neck_controls
 import cv2
 
 
 class PassiveGeometryChecks(unittest.TestCase):
+    def test_lower_face_mapping_keeps_closed_and_open_chin_inside_opaque_skin(self):
+        reference=np.full((468,2),[256,230],np.float32)
+        angles=np.linspace(np.pi,0,len(LOWER_FACE))
+        reference[LOWER_FACE]=np.column_stack((256+110*np.cos(angles),240+100*np.sin(angles)))
+        reference[33]=[200,180];reference[263]=[312,180];reference[168]=[256,215]
+        reference[61]=[215,270];reference[291]=[297,270]
+        reference[0]=[256,270];reference[17]=[256,290];reference[10]=[256,110]
+        patch=IdentityPatch(reference,reference,lower_face=True)
+        width=np.linalg.norm(reference[61]-reference[291])
+        chin=reference[152]
+        for opening in (0,.15,.30,.35):
+            self.assertGreaterEqual(patch.generated_coverage([chin+[0,opening*width]]),.98)
+        self.assertEqual(patch.generated_coverage([chin+[0,width]]),0)
+        extended=neck_controls(reference)
+        self.assertGreater(extended[469,1],chin[1]+width*.5)
+
     def test_patch_rectangle_alpha_matches_full_frame_warp(self):
         rng=np.random.default_rng(31)
         mask=np.ones((48,60),np.float32);mask[:3]=0;mask[:,:3]=0
