@@ -1,0 +1,212 @@
+"""Utterance-owned provider streams for fixed source-clock deadlines.
+
+Isolated connections associate Gemini audio with its source without guessing
+from transcript arrival. Both providers share the same explicit source policy.
+"""
+import asyncio
+from collections import Counter, deque
+from dataclasses import dataclass, field
+import time
+import numpy as np
+import soxr
+from .source_slots import RATE, DELAY
+from .palabra_translate import TargetRefused
+
+
+@dataclass(eq=False)
+class Connection:
+    adapter: object = None
+    receiver: object = None
+    key: object = None
+    source_start: int = 0
+    source_end: int = 0
+    voice_end: int = 0
+    voiced: bool = False
+    resampler: object = field(default_factory=lambda:soxr.ResampleStream(24000,RATE,1,dtype='float32',quality='HQ'))
+    queue: object = field(default_factory=lambda:asyncio.Queue(maxsize=64))
+    sender: object = None
+    closed: bool = False
+
+
+class SlottedTranslation:
+    """Two warm streams plus bounded active/draining streams, all explicitly owned.
+
+    Source VAD ends at a 300ms pause, input gap, or eight-second source limit.
+    Every stream belongs to exactly one source utterance and has its own resampler.
+    """
+    def __init__(self, factory, slots, language, now_sample, on_caption):
+        self.factory,self.slots,self.language=factory,slots,language
+        self.now_sample,self.on_caption=now_sample,on_caption
+        self.connections=[];self.warm=[];self.current=None;self.opening=None
+        self.serial=0;self.quiet=0;self.closed=False;self.switching=False
+        self.counts=Counter();self.dropped=Counter();self.heard=deque(maxlen=3)
+        self.model=self.model_name=None;self.input_chunk_ms=20
+        self.retry_after=0.;self.failures=0
+
+    async def create(self,language):
+        if len(self.connections)>=12:
+            self.counts['connection_bound_drops']+=1
+            return None
+        c=Connection()
+        async def audio(samples,last=False):
+            if c.closed or c.key is None:return
+            if not c.voiced:
+                first=None
+                for pos in range(0,len(samples),240):
+                    block=samples[pos:pos+240]
+                    if len(block) and np.sqrt(np.mean(block*block))>.001:
+                        first=max(0,pos-240);break
+                if first is None:return
+                samples=samples[first:];c.voiced=True
+            converted=c.resampler.resample_chunk(samples,last=last)
+            if last:c.resampler=soxr.ResampleStream(24000,RATE,1,dtype='float32',quality='HQ')
+            self.slots.audio(c.key,np.rint(np.clip(converted,-1,1)*32767).astype('<i2').tobytes())
+        async def caption(kind,text):
+            if c.key is not None:await self.on_caption(kind,text)
+        c.adapter=self.factory(language,audio,caption)
+        self.connections.append(c)
+        started=time.monotonic()
+        try:
+            await asyncio.wait_for(c.adapter.start(),5)
+            if self.closed or language!=self.language:
+                await self.dispose(c);return None
+            c.receiver=asyncio.create_task(c.adapter.receive())
+            c.sender=asyncio.create_task(self.sender(c))
+            self.model=getattr(c.adapter,'model',None)
+            self.model_name=getattr(c.adapter,'model_name',None)
+            self.counts['warmup_ms_total']+=round((time.monotonic()-started)*1000)
+            self.counts['connections_ready']+=1
+            return c
+        except BaseException:
+            await self.dispose(c)
+            raise
+
+    async def start(self):
+        self.ensure_warm()
+        await asyncio.shield(self.opening)
+        if not self.warm:raise RuntimeError('Provider warm-up failed')
+
+    async def sender(self,c):
+        deadline=time.monotonic()
+        while True:
+            try:pcm=await asyncio.wait_for(c.queue.get(),.02)
+            except asyncio.TimeoutError:
+                # Ordinary arrival jitter must not insert silence into live speech.
+                if c is self.current and self.now_sample()-c.source_end<RATE//10:continue
+                pcm=bytes(640)
+                self.counts['synthetic_silence_chunks']+=1
+            await asyncio.sleep(max(0,deadline-time.monotonic()))
+            await c.adapter.send(pcm)
+            deadline=max(deadline+.02,time.monotonic()-.04)
+
+    def ensure_warm(self):
+        if not self.closed and not self.switching and len(self.warm)<2 and self.opening is None and time.monotonic()>=self.retry_after:
+            self.opening=asyncio.create_task(self.prepare())
+
+    async def prepare(self):
+        try:
+            while not self.closed and len(self.warm)<2:
+                c=await self.create(self.language)
+                if c is None:break
+                self.warm.append(c)
+        except asyncio.CancelledError:raise
+        except Exception:
+            self.counts['warmup_failures']+=1;self.failures+=1
+            self.retry_after=time.monotonic()+min(2.,.25*2**min(self.failures,3))
+
+    def finish(self):
+        c,self.current=self.current,None
+        if c is not None:self.slots.progress(c.key,c.source_end,final=True)
+        self.quiet=0;self.heard.clear()
+
+    async def send_at(self,pcm,source_sample):
+        if self.closed:return
+        c=self.current
+        if c is not None and (source_sample-c.source_end>RATE*3//10 or source_sample-c.source_start>=8*RATE):
+            self.counts['source_gap_or_duration_splits']+=1
+            self.finish();c=None
+        samples=np.frombuffer(pcm,'<i2').astype('f4')
+        voiced=bool(len(samples) and np.sqrt(np.mean(samples*samples))>160)
+        self.heard.append((source_sample,pcm,voiced))
+        if c is None and sum(item[2] for item in self.heard)>=2:
+            source_start=next(item[0] for item in self.heard if item[2])
+            self.serial+=1;key=self.serial
+            self.slots.open(key,source_start)
+            c=self.warm.pop(0) if self.warm else Connection(closed=True)
+            c.key=key;c.source_start=source_start;c.source_end=source_sample
+            self.current=c;self.quiet=0
+            if c.closed:self.dropped['unready_source_utterances']+=1
+            else:
+                for _,block,_ in self.heard:c.queue.put_nowait(block)
+            self.heard.clear()
+        elif c is not None and not c.closed:
+            if c.queue.full():self.dropped['provider_input_drops']+=1
+            else:c.queue.put_nowait(pcm)
+        if c is not None:
+            c.source_end=source_sample+len(samples)*3
+            if voiced:c.voice_end=c.source_end
+            self.slots.progress(c.key,c.source_end)
+            self.quiet=0 if voiced else self.quiet+len(samples)*3
+            if self.quiet>=RATE*3//10:self.finish()
+        if self.current is None:self.slots.extend_latest(source_sample+len(samples)*3)
+        self.ensure_warm()
+
+    def discard_input_buffer(self):self.finish()
+    def phrase_open(self):
+        return self.current is not None or any(c.key is not None and not c.closed and getattr(c.adapter,'phrase_open',lambda:False)() for c in self.connections)
+    async def wait_command_slot(self):pass
+
+    async def set_target(self,language):
+        old=self.language;self.switching=True
+        if self.opening:
+            task,self.opening=self.opening,None
+            task.cancel();await asyncio.gather(task,return_exceptions=True)
+        for c in list(self.connections):
+            if c.key is not None:self.slots.drop(c.key,'language_change')
+            await self.dispose(c)
+        self.warm.clear();self.language=language;self.switching=False
+        self.ensure_warm();task=self.opening
+        if task:await asyncio.shield(task)
+        if not self.warm:
+            self.language=old;self.ensure_warm()
+            raise TargetRefused('send_failed')
+
+    async def receive(self):
+        while not self.closed:
+            if self.opening and self.opening.done():
+                task,self.opening=self.opening,None
+                await task
+            if self.current is not None and self.now_sample()-self.current.source_end>RATE//2:
+                self.counts['source_watchdog_splits']+=1;self.finish()
+            for c in list(self.connections):
+                dead=any(task is not None and task.done() for task in (c.receiver,c.sender))
+                if dead:
+                    self.counts['connection_failures']+=1
+                    if c.key is not None:
+                        slot=self.slots.slots.get(c.key)
+                        if slot is None or not (slot.pcm or slot.cursor):self.slots.drop(c.key,'provider_failure')
+                        else:self.counts['preserved_failure_utterances']+=1
+                    if c is self.current:self.finish()
+                    if c in self.warm:self.warm.remove(c)
+                    await self.dispose(c)
+                elif c is not self.current and c not in self.warm and c.key is not None and self.now_sample()>=min(c.voice_end+DELAY+2*RATE,(self.slots.source_end+DELAY) if self.slots.source_end is not None else c.voice_end+DELAY+2*RATE):
+                    await self.dispose(c)
+            self.ensure_warm()
+            await asyncio.sleep(.02)
+
+    async def dispose(self,c):
+        c.closed=True
+        for task in (c.receiver,c.sender):
+            if task:task.cancel()
+        await asyncio.gather(*(t for t in (c.receiver,c.sender) if t),return_exceptions=True)
+        if c.adapter:
+            try:await asyncio.wait_for(c.adapter.close(),2)
+            except Exception:self.counts['close_failures']+=1
+        if c in self.connections:self.connections.remove(c)
+
+    async def close(self):
+        self.closed=True
+        if self.opening:
+            self.opening.cancel();await asyncio.gather(self.opening,return_exceptions=True)
+        await asyncio.gather(*(self.dispose(c) for c in list(self.connections)))
+        self.warm.clear()

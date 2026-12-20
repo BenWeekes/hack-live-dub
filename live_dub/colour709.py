@@ -63,3 +63,40 @@ def decode_i420_fast(data,width,height):
     v=cv2.resize(v,(width,height),interpolation=cv2.INTER_LINEAR)
     bgr=cv2.transform(cv2.merge([y,u,v]),_DECODE)
     return np.rint(np.clip(bgr,0,255)).astype(np.uint8)
+
+
+def preserve_source_i420(source, encoded, alpha, width, height):
+    """Retain original source code values outside current generated/jaw support.
+
+    Chroma is shared by 2×2 pixels, so retain/replace each complete chroma cell.
+    This prevents a full-frame RGB round trip from changing the original body.
+    """
+    size=width*height
+    if len(source)!=size*3//2 or len(encoded)!=len(source) or alpha.shape!=(height,width):
+        raise ValueError('Mismatched current-source composite')
+    mask=alpha>0
+    chroma=mask.reshape(height//2,2,width//2,2).any((1,3))
+    original=np.frombuffer(source,'u1');result=np.frombuffer(encoded,'u1').copy()
+    result[:size].reshape(height,width)[~mask]=original[:size].reshape(height,width)[~mask]
+    for offset in (size,size*5//4):
+        result[offset:offset+size//4].reshape(height//2,width//2)[~chroma]=original[offset:offset+size//4].reshape(height//2,width//2)[~chroma]
+    return result.tobytes()
+
+
+def encode_i420_composite(source,bgr,alpha):
+    """Encode only the current face support, retaining all other source samples."""
+    height,width=bgr.shape[:2];size=width*height
+    if len(source)!=size*3//2 or alpha.shape!=(height,width):raise ValueError('Mismatched composite')
+    mask=alpha>0
+    x,y,w,h=cv2.boundingRect(mask.astype('u1'))
+    if not w or not h:return bytes(source)
+    right=min(width,(x+w+1)//2*2);bottom=min(height,(y+h+1)//2*2)
+    x=x//2*2;y=y//2*2;w=right-x;h=bottom-y
+    encoded=np.frombuffer(encode_i420_fast(bgr[y:bottom,x:right]),'u1')
+    output=np.frombuffer(source,'u1').copy();local=mask[y:bottom,x:right]
+    output[:size].reshape(height,width)[y:bottom,x:right][local]=encoded[:w*h].reshape(h,w)[local]
+    chroma=local.reshape(h//2,2,w//2,2).any((1,3))
+    for offset,local_offset in ((size,w*h),(size*5//4,w*h*5//4)):
+        dest=output[offset:offset+size//4].reshape(height//2,width//2)[y//2:bottom//2,x//2:right//2]
+        dest[chroma]=encoded[local_offset:local_offset+w*h//4].reshape(h//2,w//2)[chroma]
+    return output.tobytes()

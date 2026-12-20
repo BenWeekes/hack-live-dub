@@ -1,7 +1,9 @@
 """Bounded browser Agora source → shared translated PCM/A2C → Agora output session."""
 import asyncio
 from collections import deque, Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+import multiprocessing
+from . import source_tracking
 from contextlib import suppress
 import functools
 import json
@@ -19,8 +21,10 @@ from .agora_transport import AgoraTransport
 from .live_audio import LiveAudio
 from .pcm_ledger import PcmLedger, RATE
 from .continuity import SpeechActivity, ClosedMouthVideo
+from .source_slots import SourceSlots, MediaClock
+from .slotted_translation import SlottedTranslation
 from .passive_mouth import PassiveCompositor
-from .colour709 import decode_i420_fast, encode_i420_fast
+from .colour709 import decode_i420_fast, encode_i420_fast, encode_i420_composite
 from .translation import make_translation
 from .palabra_translate import SWITCH_TARGETS, DELTA2_TARGETS, TargetRefused
 from .channel import rtc_token
@@ -72,17 +76,25 @@ class LiveSession:
         self.width=int(getattr(args,'video_width',640))
         if self.width not in (640,960,1280):raise ValueError('Unsupported video width')
         self.height=self.width*9//16
-        self.fps=int(getattr(args,'render_fps',30))
-        if self.fps not in (20,25,30):raise ValueError('Unsupported render frame rate')
+        self.render_fps=int(getattr(args,'render_fps',30))
+        self.fps=30
+        if self.render_fps not in (20,25,30):raise ValueError('Unsupported render frame rate')
+        self.source_window=None;self.source_window_applied=False
         self.source_kind=source_kind;self.input_muted=False;self.capture_echo_cancellation=None;self.input_events=deque(maxlen=32)
         self.input_channel=input_channel
         self.id=secrets.token_hex(8);self.channel='live-dub-output-'+self.id
         self.work=args.work/self.id;self.work.mkdir(parents=True,mode=0o700)
         self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='live-GL')
         self.audio_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='live-A2C')
+        self.tracking_pool=ProcessPoolExecutor(max_workers=1,mp_context=multiprocessing.get_context('spawn'),
+            initializer=source_tracking.initialize,initargs=(str(getattr(args,'landmarks','')),getattr(args,'landmark_delegate','cpu')))
+        self.tracker=None;self.tracking_started=False;self.calibration_ready=False;self.calibration_source_after=0;self.source_audio_cursor=None;self.video_source_anchor=None;self.video_clock_previous=None;self.observations={};self.tracking_timings=deque(maxlen=180)
         self.visual=self.audio=self.translator=self.colour=None
         self.input_audio=asyncio.Queue(maxsize=32);self.viewer_seen=False
-        self.transports=[];self.tasks=[];self.video=deque(maxlen=100);self.frames={}
+        self.transports=[];self.tasks=[];self.video=deque(maxlen=360);self.frames={}
+        self.source_clock=MediaClock();self.source_publish_offsets=deque(maxlen=120);self.slots=SourceSlots()
+        self.slots.on_audio=self.received_slot_audio
+        self.input_run_start=None;self.input_run_received=0;self.input_run_sent=0
         self.activity=SpeechActivity();self.continuity=None;self.neutral_revision=-1
         self.pending_marks=[];self.ledger=PcmLedger();self.captions=deque(maxlen=20)
         self.counts=Counter();self.timings=deque(maxlen=300);self.stage_timings=deque(maxlen=300);self.states=Counter();self.render_reasons=Counter();self.published_reasons=Counter();self.replacement_window=deque(maxlen=3*self.fps);self.events=deque(maxlen=128);self.last_event=None;self.first_replacement_ms=None;self.last_render_state={}
@@ -97,6 +109,8 @@ class LiveSession:
         self.input_resampler=soxr.ResampleStream(RATE,16000,1,dtype='float32',quality='HQ')
         self.input_pending=np.zeros(0,np.float32)
         self.headroom_ms=int(getattr(args,'render_headroom_ms',160))
+        self.slots.clock=self.now_sample
+        self.slots.lookahead_samples=(self.headroom_ms+POSE_LEAD_MS)*RATE//1000
         self.continuation_ms=PALABRA_CONTINUATION_MS if provider=='palabra' else CONTINUATION_MS
         # `language` is the target ready for playback; `wanted` is the one the viewer last chose.
         # `applying` is the target of an update that Palabra has not answered yet.
@@ -107,12 +121,18 @@ class LiveSession:
         return await asyncio.get_running_loop().run_in_executor(self.pool,functools.partial(fn,*args))
 
     def build_visual(self):
-        self.visual=PassiveCompositor(self.args.landmarks,self.width,self.height,self.fps,
+        focused=self.source_kind=='channel' and getattr(self.args,'processing_region',None)
+        processing_width=480 if focused else self.width
+        self.visual=PassiveCompositor(self.args.landmarks,processing_width,processing_width*9//16,self.fps,
             jaw_correction=True,steady=True,local_mouth_skin=True,direct_mouth_sampling=True,
             analytic_jaw=True,landmark_delegate=self.args.landmark_delegate,deferred_calibration=getattr(self.args,"deferred_calibration",False),adaptive_mouth_mask=getattr(self.args,"adaptive_mouth_mask",False))
         if self.source_kind=='channel' and getattr(self.args,'processing_region',None):
             from .focused_compositor import FocusedCompositor
-            self.visual=FocusedCompositor(self.visual,self.args.processing_region)
+            self.visual=FocusedCompositor(self.visual,self.args.processing_region,(self.width,self.height))
+        self.visual.worker.pose_period_ms=1000/self.render_fps
+        self.visual.moving_video=True
+        self.visual.worker.detector.close()
+        self.visual.worker.detector=None
         if self.args.gpu_colour:
             from .gpu_colour import GpuColour
             self.colour=GpuColour(self.visual.worker.renderer.ctx,self.width,self.height)
@@ -142,14 +162,21 @@ class LiveSession:
         if not self.args.landmarks.is_file():raise ValueError('Face landmark model is not configured')
         await self.owner(self.build_visual)
         self.ensure_open()
+        self.tracking_started=True
+        await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(self.tracking_pool,source_tracking.ready),10)
+        self.ensure_open()
         await asyncio.get_running_loop().run_in_executor(self.audio_pool,self.build_audio)
         self.ensure_open()
-        self.translator=make_translation(self.provider,self.language,self.on_audio,self.caption,self.args.env,self.on_target,palabra_model=getattr(self.args,'palabra_model','standard'),palabra_input_chunk_ms=getattr(self.args,'palabra_input_chunk_ms',320))
+        def factory(language,audio,caption):
+            return make_translation(self.provider,language,audio,caption,self.args.env,
+                palabra_model=getattr(self.args,'palabra_model','standard'),
+                palabra_input_chunk_ms=getattr(self.args,'palabra_input_chunk_ms',40))
+        self.translator=SlottedTranslation(factory,self.slots,self.language,self.now_sample,self.caption)
         await self.translator.start()
         self.ensure_open()
-        self.source=await self.native('subscribe',self.input_channel.observer_uid,self.input_channel.source_uid)
-        self.ensure_open()
         self.output=await self.native('publish',1002)
+        self.ensure_open()
+        self.source=await self.native('subscribe',self.input_channel.observer_uid,self.input_channel.source_uid)
         self.ensure_open()
         self.epoch=time.monotonic();self.epoch_ms=int(time.time()*1000)
         self.tasks=[asyncio.create_task(fn(),name=name) for name,fn in
@@ -157,7 +184,7 @@ class LiveSession:
                      ('translation_receive',self.translator.receive),('translation_keepalive',self.muted_keepalive),
                      ('language_switch',self.language_pump),
                      ('viewer_watch',self.client_watch),('mouth_model',self.model_pump),
-                     ('audio_publish',self.audio_publish),('video_render',self.video_render),('video_publish',self.video_publish)]]
+                     ('audio_publish',self.audio_publish),('source_tracking',self.prepare_video),('video_render',self.video_render),('video_publish',self.video_publish)]]
         self.background=asyncio.create_task(self.supervise())
         incoming=self.input_channel
         return dict(id=self.id,output=dict(app_id=self.args.app_id,channel=self.channel,
@@ -165,8 +192,8 @@ class LiveSession:
                     input=dict(app_id=incoming.app_id,channel=incoming.channel,
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
-                    width=self.width,height=self.height,fps=self.fps,limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
+                    width=self.width,height=self.height,fps=self.fps,render_fps=self.render_fps,timing_policy="source_slots",limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -265,6 +292,7 @@ class LiveSession:
         until the publisher has read past it.
         """
         if self.translator.phrase_open():return False
+        if isinstance(self.translator,SlottedTranslation) and any(not slot.dropped and slot.pcm for slot in self.slots.slots.values()):return False
         return self.audio_tail is None or self.ledger.readers['publisher'].sample>=self.audio_tail
 
     async def language_pump(self):
@@ -296,24 +324,39 @@ class LiveSession:
         if changed:
             while not self.input_audio.empty():self.input_audio.get_nowait()
             self.input_pending=np.zeros(0,np.float32)
+            self.input_run_start=None
             self.input_resampler=soxr.ResampleStream(RATE,16000,1,dtype='float32',quality='HQ')
             if self.translator:self.translator.discard_input_buffer()
         self.input_events.append(dict(time_ms=self.now_sample()*1000/RATE if self.epoch else 0,
             muted=muted,echo_cancellation=echo_cancellation))
 
-    async def forward_input(self,data):
+    async def forward_input(self,data,source_sample=None):
         if self.input_muted:
             self.counts['muted_audio_packets']+=1
             return
+        if source_sample is not None:
+            expected=None if self.input_run_start is None else self.input_run_start+self.input_run_received
+            if expected is None or abs(source_sample-expected)>RATE//100:
+                self.input_resampler=soxr.ResampleStream(RATE,16000,1,dtype='float32',quality='HQ')
+                self.input_pending=np.zeros(0,np.float32)
+                self.counts['input_run_resets']+=1
+                self.input_run_start=source_sample;self.input_run_received=self.input_run_sent=0
+            self.input_run_received+=len(data)//2
         converted=self.input_resampler.resample_chunk(np.frombuffer(data,'<i2').astype('f4')/32768)
         self.input_pending=np.concatenate((self.input_pending,converted))
         while not self.input_muted and len(self.input_pending)>=320:
             block,self.input_pending=self.input_pending[:320],self.input_pending[320:]
-            await asyncio.wait_for(self.translator.send(np.rint(np.clip(block,-1,1)*32767).astype('<i2').tobytes()),2)
+            pcm=np.rint(np.clip(block,-1,1)*32767).astype('<i2').tobytes()
+            if hasattr(self.translator,'send_at'):
+                await self.translator.send_at(pcm,self.input_run_start+self.input_run_sent*3)
+            else:await asyncio.wait_for(self.translator.send(pcm),2)
+            self.input_run_sent+=320
             self.counts['provider_input_samples']+=320
 
     async def provider_input_pump(self):
-        while True:await self.forward_input(await self.input_audio.get())
+        while True:
+            data,source_sample=await self.input_audio.get()
+            await self.forward_input(data,source_sample)
 
     async def client_watch(self):
         # Startup has enough time to join RTC and request camera permission.
@@ -327,7 +370,7 @@ class LiveSession:
         # Palabra closes an input-idle stream after about ten seconds. Preserve
         # its clock with generated silence; never reuse captured microphone PCM.
         while True:
-            if self.input_muted and self.provider=='palabra':
+            if self.input_muted and self.provider=='palabra' and not isinstance(self.translator,SlottedTranslation):
                 await self.translator.send(bytes(640))
                 self.counts['provider_silence_samples']+=320
             await asyncio.sleep(.020)
@@ -335,22 +378,46 @@ class LiveSession:
     async def receive(self):
         while True:
             kind,capture,present,a,b,data=await self.source.receive()
+            generation=self.source_clock.resets
+            source_sample=self.source_clock.sample(capture,self.now_sample(),kind)
+            if self.source_clock.resets!=generation:
+                # Outlier packets were mapped to receipt time, so old buffered
+                # positions remain valid. Re-anchoring must not discard the
+                # next four seconds of already-buffered body frames or speech.
+                self.counts['source_clock_reanchors']+=1
             if kind==1:
+                if self.source_audio_cursor is None or abs(source_sample-self.source_audio_cursor)>RATE//4:
+                    self.source_audio_cursor=source_sample
+                    self.counts['source_audio_clock_anchors']+=1
+                source_sample=self.source_audio_cursor
+                self.source_audio_cursor+=len(data)//2
                 if (a,b)!=(RATE,1):raise ValueError('Unexpected source PCM format')
                 samples=np.frombuffer(data,'<i2').astype('f4')/32768
                 self.source_audio_rms=float(np.sqrt(np.mean(samples*samples))) if len(samples) else 0.0
                 if self.first_source_speech_ms is None and self.source_audio_rms>.005:
-                    self.first_source_speech_ms=self.now_sample()*1000/RATE
+                    self.first_source_speech_ms=source_sample*1000/RATE
                 if self.input_muted:self.counts['muted_audio_packets']+=1
                 else:
                     if self.input_audio.full():
                         self.input_audio.get_nowait();self.counts['input_audio_drops']+=1
-                    self.input_audio.put_nowait(data)
+                    self.input_audio.put_nowait((data,source_sample))
                 self.counts['source_audio_packets']+=1
             else:
                 if (a,b)!=(self.width,self.height):raise ValueError('Native video normalizer resolution mismatch')
+                if present>1_000_000_000_000:
+                    if self.video_source_anchor is None:self.video_source_anchor=(present,source_sample)
+                    previous=self.video_clock_previous
+                    if previous is not None and (present<previous[0] or abs((present-previous[0])*48-(source_sample-previous[1]))>RATE):
+                        self.video_source_anchor=(present,source_sample)
+                        self.counts['video_pts_reanchors']+=1
+                    self.video_clock_previous=(present,source_sample)
+                    source_sample=self.video_source_anchor[1]+(present-self.video_source_anchor[0])*48
+                    self.source_publish_offsets.append(source_sample*1000/RATE-(present-self.epoch_ms))
+                if self.source_window is not None and not self.source_window_applied:
+                    self.slots.limit_source(source_sample+sum(self.source_window)*RATE//1000)
+                    self.source_window_applied=True
                 self.last_input_video=time.monotonic()
-                now=(self.last_input_video-self.epoch)*1000
+                now=source_sample*1000/RATE
                 item=(now,self.counts['source_frames'],data)
                 self.video.append(item)
                 self.counts['source_frames']+=1
@@ -358,8 +425,47 @@ class LiveSession:
     def model_read_until(self):
         """Commit silence where no translated audio arrived, through the model's read horizon."""
         until=model_horizon(self.now_sample(),self.headroom_ms)
-        self.ledger.silence_until(until)
+        self.commit_audio(until)
         return until
+
+    def received_slot_audio(self,pcm):
+        samples=np.frombuffer(pcm,'<i2').astype('f4')
+        if len(samples) and np.sqrt(np.mean(samples*samples))>12 and self.first_translated_audio_ms is None:
+            self.first_translated_audio_ms=self.now_sample()*1000/RATE
+
+    def commit_audio(self,until):
+        if not isinstance(self.translator,SlottedTranslation) or (self.source_window is not None and not self.source_window_applied):
+            self.ledger.silence_until(until)
+            return
+        start=self.ledger.tail
+        if until<=start:return
+        pcm=self.slots.commit(start,until)
+        self.ledger.append(pcm)
+        self.activity.append(pcm,start)
+        voiced=np.flatnonzero(np.frombuffer(pcm,'<i2'))
+        if len(voiced):
+            self.audio_tail=start+int(voiced[-1])+1
+            self.counts['translated_samples']+=len(voiced)
+            if self.first_translated_playout_ms is None:
+                self.first_translated_playout_ms=(start+int(voiced[0]))*1000/RATE
+
+    def source_video_at(self,output_ms):
+        cutoff=output_ms-SOURCE_VIDEO_DELAY_MS
+        return next((item for item in reversed(self.video) if item[0]<=cutoff),None)
+
+    def covered_source(self,data):
+        """Keep the current body/background; hide unregistered source-face motion.
+
+        A fixed opaque processing-region cover is deliberately conservative when
+        tracking is unavailable. No old whole-frame snapshot is ever substituted.
+        """
+        image=np.frombuffer(data,'u1').copy()
+        x,y,w,h=getattr(self.visual,'region',(0,0,self.width,self.height))
+        x,y=x//2*2,y//2*2;w,h=(w+1)//2*2,(h+1)//2*2
+        image[:self.width*self.height].reshape(self.height,self.width)[y:y+h,x:x+w]=64
+        for offset in (self.width*self.height,self.width*self.height*5//4):
+            image[offset:offset+self.width*self.height//4].reshape(self.height//2,self.width//2)[y//2:(y+h)//2,x//2:(x+w)//2]=128
+        return image.tobytes()
 
     async def model_pump(self):
         while True:
@@ -375,56 +481,99 @@ class LiveSession:
         index=0
         while True:
             await asyncio.sleep(max(0,self.epoch+index*.01-time.monotonic()))
-            self.ledger.silence_until((index+1)*480)
+            self.commit_audio((index+1)*480)
             pcm=self.ledger.read('publisher',480)
             stamp=self.epoch_ms+index*10
             await self.output.send(1,pcm,stamp,stamp,RATE,1)
             self.counts['audio_samples']+=480;index+=1
 
-    async def video_render(self):
-        index=0;last=None;last_id=0;last_source_ms=0;lead=self.headroom_ms/1000
-        blank=bytes([16])*(self.width*self.height)+bytes([128])*(self.width*self.height//2)
+    async def prepare_video(self):
+        previous=-1;last_observed_ms=-10000
+        region=getattr(self.visual,'region',None)
+        inner=self.visual.inner if region else self.visual
         while True:
-            current=next_render_index(index,time.monotonic()-self.epoch,self.fps,lead)
-            if current>index:self.counts['missed_render_deadlines']+=current-index;index=current
-            await asyncio.sleep(max(0,self.epoch+index/self.fps-lead-time.monotonic()))
-            ms=index*1000/self.fps
-            while self.video and self.video[0][0]<=ms-SOURCE_VIDEO_DELAY_MS:
-                last_source_ms,last_id,last=self.video.popleft()
+            earliest=self.now_sample()*1000/RATE-SOURCE_VIDEO_DELAY_MS+self.headroom_ms+100
+            item=next((row for row in self.video if row[1]>previous and row[0]>=earliest),None)
+            if item is None:
+                await asyncio.sleep(.002);continue
+            source_ms,source_id,raw=item;previous=source_id
+            if self.calibration_ready and source_ms-last_observed_ms<100:continue
+            last_observed_ms=source_ms
+            bgr,landmarks,elapsed,tracking_counts=await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(self.tracking_pool,
+                source_tracking.observe,raw,self.width,self.height,source_id,self.fps,region,(inner.width,inner.height),False),2)
+            for key,value in tracking_counts.items():self.counts[key]=value
+            self.observations[source_id]=(bgr,landmarks)
+            self.counts['tracked_frames']+=1
+            self.tracking_timings.append(elapsed)
+            for key in list(self.observations):
+                if key<source_id-240:del self.observations[key]
+
+    async def video_render(self):
+        previous=-1
+        while True:
+            item=next((row for row in self.video if row[1]>previous),None)
+            if item is None:
+                await asyncio.sleep(.002);continue
+            source_ms,source_id,raw=item
+            ms=source_ms+SOURCE_VIDEO_DELAY_MS
+            await asyncio.sleep(max(0,self.epoch+(ms-self.headroom_ms)/1000-time.monotonic()))
+            previous=source_id
+            if source_id<self.calibration_source_after:continue
+            if self.now_sample()*1000/RATE>ms-10:
+                self.counts['missed_render_deadlines']+=1
+                continue
+            observation=self.observations.get(source_id)
+            reference=None
+            if observation is None and self.calibration_ready:
+                # Future source observations are already inside the fixed video
+                # buffer. Track their pixels BACK to this exact current frame;
+                # never overlay a neighbour's skin, jaw or background pixels.
+                times={row[1]:row[0] for row in self.video if abs(row[1]-source_id)<=6}
+                nearby=[(abs(times[key]-source_ms),key,value) for key,value in self.observations.items()
+                    if key in times and value[1] is not None and abs(times[key]-source_ms)<=150]
+                if nearby:reference=min(nearby,key=lambda row:row[0])[2]
+            if observation is None and reference is None:
+                self.counts['missed_tracking_deadlines']+=1
+                continue
             batch,self.pending_marks=self.pending_marks,[]
             speaking=self.activity.active(round(ms*RATE/1000))
             def render():
                 t=time.perf_counter();self.visual.push_marks(batch)
-                if last is None:return blank,{'state':'warming'},(time.perf_counter()-t)*1000,None,None,None
-                bgr=(self.colour.decode(last) if self.colour else decode_i420_fast(last,self.width,self.height));t1=time.perf_counter()
-                frame,state=self.visual.render(bgr,last_id,ms,source_time_ms=last_source_ms,speech_active=speaking);t2=time.perf_counter()
-                encoded=self.colour.encode(frame) if self.colour else encode_i420_fast(frame);t3=time.perf_counter()
-                stages=dict(decode=(t1-t)*1000,visual=(t2-t1)*1000,encode=(t3-t2)*1000)
-                neutral=None
-                revision=getattr(self.visual,'neutral_revision',0)
-                if revision!=self.neutral_revision:
-                    image=getattr(self.visual,'neutral_frame',None)
-                    if image is not None:neutral=self.colour.encode(image) if self.colour else encode_i420_fast(image)
-                    self.neutral_revision=revision
-                return encoded,state,(time.perf_counter()-t)*1000,stages,neutral,getattr(self.visual,'identity_revision',0)
-            frame,state,elapsed,stages,neutral,identity=await self.owner(render)
-            if identity is not None:
-                if self.continuity is None:self.continuity=ClosedMouthVideo(blank)
-                self.continuity.update_neutral(neutral,identity)
-            if stages:
-                self.stage_timings.append(stages)
-                # The mixer held an earlier pose because the mark after this frame had not arrived.
-                newest=state.get('newest_mark_ms')
-                if newest is None or newest<ms:self.counts['pose_late_frames']+=1
-            state=dict(state,identity_revision=identity)
-            self.frames[index]=(frame,state);self.timings.append(elapsed)
-            self.last_render_state=state
+                tracked=False
+                if observation is not None:bgr,landmarks=observation
+                else:
+                    from .passive_mouth import track_observation
+                    bgr=self.colour.decode(raw) if self.colour else decode_i420_fast(raw,self.width,self.height)
+                    before,points=reference
+                    region=getattr(self.visual,'region',None)
+                    if region:
+                        x,y,w,h=region;inner=self.visual.inner
+                        before=cv2.resize(before[y:y+h,x:x+w],(inner.width,inner.height))
+                        after=cv2.resize(bgr[y:y+h,x:x+w],(inner.width,inner.height))
+                    else:after=bgr
+                    landmarks=track_observation(cv2.cvtColor(before,cv2.COLOR_BGR2GRAY),cv2.cvtColor(after,cv2.COLOR_BGR2GRAY),points)
+                    tracked=landmarks is not None
+                self.visual.worker.prepared_observation=(round(source_id*1000/self.fps),landmarks)
+                t1=time.perf_counter()
+                frame,state=self.visual.render(bgr,source_id,ms,source_time_ms=source_id*1000/self.fps,speech_active=speaking)
+                t2=time.perf_counter()
+                encoded=encode_i420_composite(raw,frame,self.visual.composite_alpha) if state.get('mouth_replaced') else raw
+                t3=time.perf_counter()
+                return encoded,dict(state,identity_revision=self.visual.identity_revision,source_frame_id=source_id,tracked_from_nearby=tracked),(t3-t)*1000,dict(decode=(t1-t)*1000,visual=(t2-t1)*1000,encode=(t3-t2)*1000),(bgr,landmarks) if tracked else None
+            frame,state,elapsed,stages,tracked_observation=await self.owner(render)
+            if tracked_observation is not None:
+                self.observations.setdefault(source_id,tracked_observation)
+                self.counts['current_flow_render_frames']+=1
+            self.stage_timings.append(stages)
+            newest=state.get('newest_mark_ms')
+            if newest is None or newest<ms:self.counts['pose_late_frames']+=1
+            self.frames[source_id]=(frame,state)
+            self.timings.append(elapsed);self.last_render_state=state
+            self.calibration_ready=state.get('samples',0)>=8
             self.render_reasons[state.get('reason') or state['state']]+=1
             self.counts['rendered_frames']+=1
-            # At most the configured lead plus transient jitter; never queue old video.
             for key in list(self.frames):
-                if key<index-8:del self.frames[key]
-            index+=1
+                if key<source_id-96:del self.frames[key]
 
     async def clear_scene(self):
         if self.closed or self.visual is None:
@@ -432,32 +581,41 @@ class LiveSession:
         revision=await self.owner(self.visual.clear_scene)
         if self.closed:raise ValueError('Session is closed')
         if self.continuity is not None:self.continuity.update_neutral(None,revision)
+        self.calibration_source_after=self.counts['source_frames'];self.calibration_ready=False
         self.counts['scene_clears']+=1
         return dict(cleared=True)
 
     async def video_publish(self):
-        index=0
-        blank=bytes([16])*(self.width*self.height)+bytes([128])*(self.width*self.height//2)
+        previous=-1
         while True:
-            current=int((time.monotonic()-self.epoch)*self.fps)
-            if current>index:self.counts['missed_video_deadlines']+=current-index;index=current
-            await asyncio.sleep(max(0,self.epoch+index/self.fps-time.monotonic()))
-            ms=index*1000/self.fps
-            frame,state=self.frames.pop(index,(None,None))
-            if frame is None:self.counts['render_fallback_frames']+=1
-            if self.continuity is None:self.continuity=ClosedMouthVideo(blank)
-            stalled=self.last_input_video is not None and time.monotonic()-self.last_input_video>SOURCE_VIDEO_DELAY_MS/1000
-            frame,state=self.continuity.choose(frame,state,ms,stalled=stalled)
-            if state.get('neutral_hold'):self.counts['neutral_hold_frames']+=1
+            source=next((row for row in self.video if row[1]>previous),None)
+            if source is None:
+                await asyncio.sleep(.002);continue
+            source_ms,source_id,raw=source
+            ms=source_ms+SOURCE_VIDEO_DELAY_MS
+            await asyncio.sleep(max(0,self.epoch+ms/1000-time.monotonic()))
+            previous=source_id
+            frame,state=self.frames.pop(source_id,(None,None))
+            if frame is None or not state.get('mouth_replaced') or state.get('source_frame_id')!=source_id or state.get('identity_revision')!=getattr(self.visual,'identity_revision',0):
+                frame=self.covered_source(raw)
+                state=dict(state='degraded',reason=(state or {}).get('reason') or 'render_deadline_missed',
+                    mouth_replaced=False,mouth_hidden=True,source_frame_id=source_id,moving_source_cover=True,
+                    samples=(state or {}).get('samples',0),face_detected=(state or {}).get('face_detected',False))
+                self.counts['moving_source_cover_frames']+=1
+            else:state=dict(state,mouth_hidden=True,neutral_hold=False)
             stamp=self.epoch_ms+round(ms)
             await self.output.send(2,frame,stamp,stamp,self.width,self.height)
             self.record_frame(state,ms)
             self.latest_state=state;self.states[state['state']]+=1
             self.counts['output_frames']+=1
             if state.get('mouth_replaced'):self.counts['replacement_frames']+=1
+            # Keep a small recent window for the render worker, never resample or
+            # skip received source frames merely to fit a separate output FPS grid.
+            while self.video and self.video[0][1]<source_id-3:self.video.popleft()
+            for key in list(self.observations):
+                if key<source_id-3:del self.observations[key]
             for key in list(self.frames):
-                if key<index:del self.frames[key]
-            index+=1
+                if key<source_id:del self.frames[key]
 
     def record_frame(self,state,ms):
         """Published-frame diagnostics, exclusively on the event-loop owner."""
@@ -486,21 +644,22 @@ class LiveSession:
         latency=dict(first_source_speech_ms=onset,first_translated_audio_ms=self.first_translated_audio_ms,first_translated_playout_ms=self.first_translated_playout_ms)
         if onset is not None and self.first_translated_audio_ms is not None:
             latency['first_provider_audio_after_source_ms']=round(self.first_translated_audio_ms-onset,1)
-            latency['first_playout_after_source_ms']=round(self.first_translated_playout_ms-onset,1)
+            latency['first_playout_after_source_ms']=round(self.first_translated_playout_ms-onset,1) if self.first_translated_playout_ms is not None else None
             measurable=self.first_translated_audio_ms>=onset
             latency['onset_status']='measured' if measurable else 'provider_preroll_before_source_speech'
-            latency['first_playout_within_video_delay']=(0<=self.first_translated_playout_ms-onset<=SOURCE_VIDEO_DELAY_MS) if measurable else None
+            latency['first_playout_within_video_delay']=(0<=self.first_translated_playout_ms-onset<=SOURCE_VIDEO_DELAY_MS) if measurable and self.first_translated_playout_ms is not None else None
         if self.translated_preroll_rms:
             latency['pre_source_rms_median']=round(float(np.median(self.translated_preroll_rms)),1)
             latency['pre_source_rms_p95']=round(float(np.percentile(self.translated_preroll_rms,95)),1)
-        return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,language_switch=self.language_state(),source_kind=self.source_kind,
+        return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,source_timing=self.slots.evidence(),source_publish_offset_ms=float(np.median(self.source_publish_offsets)) if self.source_publish_offsets else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
-            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
+            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
             first_replacement_ms=self.first_replacement_ms,reset_counts=self.last_render_state.get('reset_counts',{}),render_reasons=dict(self.render_reasons),published_reasons=dict(self.published_reasons),
             replacement_window_pct=100*sum(self.replacement_window)/len(self.replacement_window) if self.replacement_window else 0,
             post_activation_replacement_pct=100*self.counts['post_activation_replacements']/self.counts['post_activation_frames'] if self.counts['post_activation_frames'] else None,
             events=list(self.events),last_source_return=self.last_source_return,
+            tracking_p95_ms=float(np.percentile(self.tracking_timings,95)) if self.tracking_timings else None,
             render_median_ms=float(np.median(self.timings)) if self.timings else None,
             render_p95_ms=float(np.percentile(self.timings,95)) if self.timings else None,
             stage_medians_ms={k:float(np.median([t[k] for t in self.stage_timings])) for k in ('decode','visual','encode')} if self.stage_timings else {},
@@ -553,6 +712,7 @@ class LiveSession:
                 with suppress(Exception):await self.translator.close()
             for t in self.transports:
                 with suppress(Exception):await t.close()
+            with suppress(Exception):await source_tracking.shutdown(self.tracking_pool,self.tracking_started)
             # Queue cleanup even when startup's executor future was cancelled:
             # the queued builder may still assign its objects after cancellation.
             with suppress(Exception):await self.owner(self.close_visual)

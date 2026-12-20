@@ -17,11 +17,11 @@ Composite + translated audio -> separate Agora output -> browser
 
 - Source and output use separate channels to avoid subscribing to generated output as input.
 - Publisher and model readers consume the same committed translated samples; hashes compare equal sample positions.
-- The model reads the ledger through render headroom + 240ms so both poses around a frame's presentation time exist when rendering starts. New speech begins beyond that read by a bounded provider reserve: Palabra 1200ms, Gemini 120ms. With 160ms headroom the first chunk plays 1600ms/520ms after arrival respectively. Palabra trades extra latency for tolerance of measured delivery stalls.
-- A Palabra session changes between switchable targets (`SWITCH_TARGETS`, the targets enabled for its selected model) with `set_task` on the existing connection, only at a phrase boundary: Palabra truncates a phrase that is still in flight. Acknowledgement position and per-phrase segment binding decide which audio reaches the ledger.
+- The model reads the immutable ledger through render headroom +240ms. Fixed source utterance slots start at source onset +4000ms; unready starts and excess tails are dropped. Both readers consume the same committed cuts/silence. See runtime design for the effective provider budget.
+- Source VAD utterances own isolated prewarmed provider connections. This provides verified audio ownership for both providers. A Palabra target change waits for the playable source slot, then prepares a new target connection.
 - Passive closed-mouth observations adapt the reference lower face to a live speaker without a prepared presenter asset.
-- Original preview is live and silent. Dubbed video has a fixed 2.5-second source delay; provider translation latency varies.
-- EGL rendering, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.
+- Original preview is live and silent. Dubbed video has a fixed 4-second source delay; provider translation latency varies.
+- EGL rendering, isolated source tracking, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.
 
 The live composite covers calibrated skin across both cheeks and the chin, with a feather only at the lower-face boundary. Source muscle motion inside that opaque region is replaced; upper-face expression and rigid head pose remain live.
 
@@ -31,13 +31,13 @@ The live unlit mouth attenuates bright interior highlights and gently lifts cavi
 
 ## Lifetime and readiness
 
-One controller admits one session. Its lifetime includes startup and is capped at three minutes. Warm-up, replacement active and degraded states describe visual readiness separately from output FPS. Degraded publication freezes a validated closed-mouth frame; only initial calibration waits blank. Clear scene explicitly replaces calibration while keeping the previous closed whole frame visible; motion and tracking loss never clear it automatically. Translated-PCM activity gates idle poses to neutral, independently of the microphone. Pressure closes media and blocks new starts while leaving the HTTP controller available. Provider sending has a bounded queue independent of video ingest.
+One controller admits one session for at most three minutes including startup. Calibration clears only through Clear scene. Current delayed source video continues at up to 30fps; failed/missing face replacement covers the processing region on that current frame. No old whole-frame snapshot is published. Canonical rig pose refresh is bounded separately, with current-frame registration and jaw warp. Speech activity follows committed translated PCM. Pressure stops media while keeping the controller available.
 
 ## Related Deep Dives
 
 - [Runtime design and decisions](../../design.md)
 - [Channel routing and readiness](../../channels.md)
 
-Existing-channel input can use an internal processing region via `FocusedCompositor`. Only generated colour and its alpha matte return to the full original camera frame; closed holds keep the whole matching frame. This improves small-face registration without zooming the displayed view. Native resolution stays 640×360 on the shared host.
+Existing-channel input can use an internal processing region via `FocusedCompositor`. Only generated colour and its alpha matte return to the full original camera frame; the complete current source frame is preserved outside generated support or a degraded cover. This improves small-face registration without zooming the displayed view. Native resolution stays 640×360 on the shared host.
 
 The calibrated matte extends below the chin onto upper-neck texture, with a curved feather and opaque generated-chin checks. Full-frame restoration carries jaw/neck warp support as well as generated skin; otherwise a static chin seam can remain even while translated output is silent.

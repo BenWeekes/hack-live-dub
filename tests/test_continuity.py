@@ -12,7 +12,7 @@ class ContinuityChecks(unittest.TestCase):
         w.steady=steady;w.last_good=None
         w.last_time=None;w.last_landmarks=None;w.thumb=None
         w.lost_frames=0;w.lost_since=None;w.jaw_identity_delta=0.;w.jaw_identity_time=0
-        def render(frame,values,stamp):
+        def render(frame,values,stamp,output_ms=None):
             w.last_time=stamp
             if frame[0,0,0]==99:
                 w.last_landmarks=None;w.lost_frames+=1;w.lost_since=stamp

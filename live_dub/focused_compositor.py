@@ -39,11 +39,13 @@ def restore_frame(frame, focused, rendered, alpha, region):
 
 
 class FocusedCompositor:
-    def __init__(self, inner, region):
+    def __init__(self, inner, region, frame_size=None):
         self.inner=inner
         fractions=processing_region(region)
-        self.region=tuple(round(fractions[i]*(inner.width if i%2==0 else inner.height)) for i in range(4))
+        width,height=frame_size or (inner.width,inner.height)
+        self.region=tuple(round(fractions[i]*(width if i%2==0 else height)) for i in range(4))
         self.neutral_frame=None
+        self.composite_alpha=None
         self.saved_neutral_revision=-1
 
     def __getattr__(self,name):return getattr(self.inner,name)
@@ -51,8 +53,13 @@ class FocusedCompositor:
     def render(self,frame,*args,**kwargs):
         x,y,w,h=self.region
         focused=cv2.resize(frame[y:y+h,x:x+w],(self.inner.width,self.inner.height),interpolation=cv2.INTER_LINEAR)
+        self.inner.moving_video=getattr(self,'moving_video',False)
         image,state=self.inner.render(focused,*args,**kwargs)
         output=restore_frame(frame,focused,image,self.inner.composite_alpha,self.region) if state.get('mouth_replaced') else frame.copy()
+        self.composite_alpha=None
+        if state.get('mouth_replaced'):
+            self.composite_alpha=np.zeros(frame.shape[:2],np.float32)
+            self.composite_alpha[y:y+h,x:x+w]=cv2.resize(self.inner.composite_alpha,(w,h),interpolation=cv2.INTER_AREA)
         if self.saved_neutral_revision!=self.inner.neutral_revision:
             self.saved_neutral_revision=self.inner.neutral_revision
             self.neutral_frame=(restore_frame(frame,focused,self.inner.neutral_frame,self.inner.neutral_alpha,self.region)

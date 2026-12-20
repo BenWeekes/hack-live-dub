@@ -60,12 +60,8 @@ Protect deployment with HTTPS and never log credentials.
 BT.709 conversion onto the render context. `--deferred-calibration` avoids intermediate
 calibration uploads; `--adaptive-mouth-mask` uses valid captured texture beyond the fixed
 oval while retaining opacity guards. `--render-headroom-ms 160|240` defaults to 240 and
-schedules visual work earlier without changing the presentation clock or 2.5-second
-video delay. Translated audio is buffered for that headroom plus the model lookahead and provider reserve so the mouth poses
-exist when rendering starts: 1680ms/1600ms for Palabra at 240/160 headroom, 600ms/520ms for Gemini. `AGORA_BRIDGE_BINARY` selects a separately installed native binary. Run the defaults
-from the clone root; installed-wheel users can pass absolute paths. `--port`, `--public-origin`, `--work`, `--binary`, `--sdk-lib`, `--model` and
-`--landmarks` override defaults. Models and the binary are required when starting a
-session; merely opening the page does not start media or provider requests.
+schedules visual work earlier without changing the presentation clock or 4-second
+video delay. Translated audio uses fixed source slots; model lookahead consumes part of the 4-second availability budget. Late starts/tails are dropped rather than shifting video or later speech. See [runtime timing](design.md#source-clock-timing-and-audio-slots).
 
 The service allows one session at a time, capped at180s including startup. Native RTC
 workers and Palabra streams are also capped at180s; RTC token lifetime is240s. The page
@@ -81,7 +77,7 @@ Reports and native logs live under ignored
 For the hackathon pitch and recording flow, see [submission materials](../submission/README.md). The live path applies mouth-interior highlight shading independently of the A2C model; it does not require new weights. To run the optional EGL regression, set `LIVE_DUB_GPU_CHECKS=1` and run `python -m unittest discover -s tests -p test_mouth_shading.py` inside the same capped worker group as other tests.
 
 
-For the low-latency Palabra Delta2 trials, set `PALABRA_TRANSLATION_MODEL=delta2` or pass `--palabra-model delta2`. This deployment enables English → French, Spanish or German in Delta2 mode. The page filters its language choices and preserves Delta2 defaults; use standard mode explicitly for the broader target set. Gemini defaults to `gemini-4-live-translate` and supports the broader target choices independently. The source-video buffer is 2.5 seconds; provider audio arrival remains measured rather than guaranteed.
+For the low-latency Palabra Delta2 trials, set `PALABRA_TRANSLATION_MODEL=delta2` or pass `--palabra-model delta2`. This deployment enables English → French, Spanish or German in Delta2 mode. The page filters its language choices and preserves Delta2 defaults; use standard mode explicitly for the broader target set. Gemini defaults to `gemini-4-live-translate` and supports the broader target choices independently. The source-video buffer is 4 seconds; provider audio arrival remains measured rather than guaranteed.
 
 `PALABRA_INPUT_CHUNK_MS=160` and `RENDER_HEADROOM_MS=160` enable the hosted trial tuning; defaults are 320ms and 240ms. Smaller transport packets do not override Delta2 translation/queue defaults. Compare timing and generated coverage under the shared resource budget before changing these values.
 

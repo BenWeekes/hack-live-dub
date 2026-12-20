@@ -61,7 +61,10 @@ def create_app(args):
             raise web.HTTPBadRequest(text='Unsupported source')
         if provider=='palabra' and getattr(args,'palabra_model','standard')=='delta2' and language not in DELTA2_TARGETS:
             raise web.HTTPBadRequest(text='Delta2 supports French, Spanish and German in this deployment')
-        try:incoming=select_channel(data,args,source_kind)
+        from .source_slots import validate_source_window
+        try:
+            source_window=validate_source_window(data.get('source_window'),source_kind)
+            incoming=select_channel(data,args,source_kind)
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
         try:host=snapshot()
         except (OSError,ValueError,KeyError):raise web.HTTPServiceUnavailable(text='Host pressure monitor unavailable') from None
@@ -69,7 +72,7 @@ def create_app(args):
         if reason:raise web.HTTPServiceUnavailable(text=reason)
         state['starting']=True;s=None
         try:
-            s=LiveSession(args,provider,language,source_kind,incoming);state['session']=s
+            s=LiveSession(args,provider,language,source_kind,incoming);s.source_window=source_window;state['session']=s
             startup=asyncio.create_task(s.start())
             result=await asyncio.wait_for(startup,65)
             return web.json_response(result)
@@ -199,7 +202,7 @@ def arguments():
     p.add_argument('--render-fps',type=int,choices=[20,25,30],default=int(os.getenv('LIVE_DUB_RENDER_FPS','30')))
     from .focused_compositor import processing_region
     p.add_argument('--processing-region',type=processing_region,default=os.getenv('LIVE_DUB_PROCESSING_REGION') or None)
-    p.add_argument('--render-headroom-ms',type=int,choices=[160,240],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
+    p.add_argument('--render-headroom-ms',type=int,choices=[160,240,500],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
     p.add_argument('--adaptive-mouth-mask',action='store_true')
     p.add_argument('--deferred-calibration',action='store_true')
     args=p.parse_args();args.app_id=os.getenv('AGORA_APP_ID','');args.certificate=os.getenv('AGORA_APP_CERTIFICATE','')

@@ -6,10 +6,20 @@ import re
 import subprocess
 
 
+def prepare_encoded(directory):
+    subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-threads','1',
+        '-f','rawvideo','-pixel_format','yuv420p','-video_size','640x360','-framerate','30',
+        '-i',str(directory/'video.i420'),'-an','-vf','tpad=start_duration=3:start_mode=clone:stop_duration=5:stop_mode=clone',
+        '-c:v','libx264','-preset','veryfast','-b:v','1200k','-maxrate','1200k','-bufsize','2400k',
+        '-threads','1','-bf','0','-x264-params','aud=1:repeat-headers=1:keyint=30:scenecut=0',
+        '-f','h264','-y',str(directory/'padded.h264')],check=True)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,required=True)
     p.add_argument('--batch',default='ben2-20261219')
+    p.add_argument('--encoded-source',action='store_true',help='Also prepare a fixed 3s/5s padded Annex-B source without live source encoding CPU')
     p.add_argument('--include-wide',action='store_true',help='Also prepare the large optional 720p diagnostic fixture')
     args=p.parse_args()
     if 'mouth-live.slice' not in Path('/proc/self/cgroup').read_text():
@@ -35,6 +45,8 @@ def main():
         subprocess.run(base+['-vn','-ac','1','-ar','48000','-f','s16le','-y',str(directory/'audio.pcm')],check=True)
         subprocess.run(base+['-vf',filter,'-c:v','libx264','-preset','veryfast','-crf','22','-threads','1',
             '-filter_threads','1','-c:a','aac','-movflags','+faststart','-y',str(review/name_mp4)],check=True)
+    if args.encoded_source:
+        prepare_encoded(root/'.run'/'ben2-fixture')
     print('Prepared bounded room/face source fixtures under ignored .run')
 
 

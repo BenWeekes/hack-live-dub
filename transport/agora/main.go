@@ -31,19 +31,40 @@ type packet struct {
 	data             []byte
 }
 type config struct {
-	StringUIDs bool   `json:"string_uids"`
-	Mode       string `json:"mode"`
-	AppID      string `json:"app_id"`
-	Token      string `json:"token"`
-	Channel    string `json:"channel"`
-	UID        string `json:"uid"`
-	RemoteUID  string `json:"remote_uid"`
-	MediaFD    int    `json:"media_fd"`
-	Seconds    int    `json:"seconds"`
-	Width      int    `json:"width"`
-	Height     int    `json:"height"`
-	FPS        int    `json:"fps"`
-	Directory  string `json:"directory"`
+	EncodedVideo bool   `json:"encoded_video"`
+	StringUIDs   bool   `json:"string_uids"`
+	Mode         string `json:"mode"`
+	AppID        string `json:"app_id"`
+	Token        string `json:"token"`
+	Channel      string `json:"channel"`
+	UID          string `json:"uid"`
+	RemoteUID    string `json:"remote_uid"`
+	MediaFD      int    `json:"media_fd"`
+	Seconds      int    `json:"seconds"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	FPS          int    `json:"fps"`
+	Directory    string `json:"directory"`
+}
+
+// The fixture has Annex-B access units, no B frames, and repeated SPS/PPS.
+func h264KeyFrame(data []byte) bool {
+	for i := 0; i+3 < len(data); i++ {
+		if data[i] == 0 && data[i+1] == 0 && data[i+2] == 1 && data[i+3]&31 == 5 {
+			return true
+		}
+	}
+	return false
+}
+
+func preservedPTS(metadata []byte) int64 {
+	if len(metadata) >= 20 && string(metadata[:4]) == "LDT1" {
+		stamp := int64(binary.LittleEndian.Uint64(metadata[12:20]))
+		if stamp >= 0 {
+			return stamp
+		}
+	}
+	return -1
 }
 
 func readPacket(r io.Reader) (packet, error) {
@@ -105,6 +126,9 @@ func openMedia(fd int) (*os.File, error) {
 	return file, nil
 }
 func validateConfig(c config) error {
+	if c.EncodedVideo && c.Mode != "publish" {
+		return errors.New("encoded video is publish-only")
+	}
 	if (c.Mode != "publish" && c.Mode != "subscribe") || c.MediaFD < 3 || c.Seconds < 1 || c.Seconds > maxSessionSeconds || c.UID == c.RemoteUID {
 		return errors.New("invalid bounded transport settings")
 	}
@@ -153,6 +177,9 @@ func run(c config) error {
 	if pub.IsPublishAudio {
 		pub.AudioPublishType = rtc.AudioPublishTypePcm
 		pub.VideoPublishType = rtc.VideoPublishTypeYuv
+		if c.EncodedVideo {
+			pub.VideoPublishType = rtc.VideoPublishTypeEncodedImage
+		}
 	} else {
 		pub.AudioPublishType = rtc.AudioPublishTypeNoPublish
 		pub.VideoPublishType = rtc.VideoPublishTypeNoPublish
@@ -254,7 +281,12 @@ func run(c config) error {
 			if uid != c.RemoteUID || f == nil {
 				return true
 			}
-			if !limiter.allow(f.RenderTimeMs, time.Now().UnixNano(), c.FPS) {
+			originalPTS := preservedPTS(f.MetadataBuffer)
+			admissionPTS := f.RenderTimeMs
+			if originalPTS >= 0 {
+				admissionPTS = originalPTS
+			}
+			if !limiter.allow(admissionPTS, time.Now().UnixNano(), c.FPS) {
 				limitedVideo.Add(1)
 				return true
 			}
@@ -264,10 +296,6 @@ func run(c config) error {
 				return false
 			}
 			w, h := c.Width, c.Height
-			originalPTS := int64(-1)
-			if len(f.MetadataBuffer) >= 20 && string(f.MetadataBuffer[:4]) == "LDT1" {
-				originalPTS = int64(binary.LittleEndian.Uint64(f.MetadataBuffer[12:20]))
-			}
 			enqueue(packet{2, f.RenderTimeMs, originalPTS, uint32(w), uint32(h), data})
 			videoCount.Add(1)
 			return true
@@ -361,7 +389,7 @@ func run(c config) error {
 					}
 					ret = conn.PushAudioPcmData(p.data, 48000, 1, p.present)
 				} else {
-					if int(p.a) != c.Width || int(p.b) != c.Height || len(p.data) != c.Width*c.Height*3/2 {
+					if int(p.a) != c.Width || int(p.b) != c.Height || (!c.EncodedVideo && len(p.data) != c.Width*c.Height*3/2) {
 						fail(errors.New("publish video format changed"))
 						return
 					}
@@ -369,7 +397,21 @@ func run(c config) error {
 					copy(metadata, "LDT1")
 					binary.LittleEndian.PutUint64(metadata[4:12], uint64(p.capture))
 					binary.LittleEndian.PutUint64(metadata[12:20], uint64(p.present))
-					ret = conn.PushVideoFrame(&rtc.ExternalVideoFrame{MetadataBuffer: metadata, Type: rtc.VideoBufferRawData, Format: rtc.VideoPixelI420, Buffer: p.data, Stride: int(p.a), Height: int(p.b), Timestamp: p.capture, ColorSpace: rtc.ColorSpaceType{PrimariesId: 1, TransferId: 1, MatrixId: 1, RangeId: 1}})
+					if c.EncodedVideo {
+						frameType := rtc.VideoFrameTypeDeltaFrame
+						if h264KeyFrame(p.data) {
+							frameType = rtc.VideoFrameTypeKeyFrame
+						}
+						ret = conn.PushVideoEncodedData(p.data, &rtc.EncodedVideoFrameInfo{CodecType: rtc.VideoCodecTypeH264, Width: c.Width, Height: c.Height, FramesPerSecond: c.FPS, FrameType: frameType, CaptureTimeMs: p.capture, DecodeTimeMs: p.capture, PresentTimeMs: p.present, SeiData: metadata})
+						// Encoded sender returns a boolean, unlike raw/PCM zero-success APIs.
+						if ret == 1 {
+							ret = 0
+						} else if ret == 0 {
+							ret = -1
+						}
+					} else {
+						ret = conn.PushVideoFrame(&rtc.ExternalVideoFrame{MetadataBuffer: metadata, Type: rtc.VideoBufferRawData, Format: rtc.VideoPixelI420, Buffer: p.data, Stride: int(p.a), Height: int(p.b), Timestamp: p.capture, ColorSpace: rtc.ColorSpaceType{PrimariesId: 1, TransferId: 1, MatrixId: 1, RangeId: 1}})
+					}
 				}
 				if ret != 0 {
 					fail(fmt.Errorf("media send code=%d", ret))

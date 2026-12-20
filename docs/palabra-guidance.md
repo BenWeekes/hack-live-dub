@@ -13,22 +13,10 @@ Ben supplied the vendor support message on 2026-12-20. Rollout promises below ar
 | Turkish | Planned for February, year unspecified in the message. English→Turkish uses Standard until Delta2 support is confirmed. |
 | Broadcaster | Support recommends Standard with `original_delay_seconds`. Each translated phrase waits until source start plus delay; late phrases start ASAP and catch up. This is Broadcaster behavior, not a feature our current compositor already implements. |
 
-## Our measured latency includes local buffering
+## Current timing policy
 
-The latest selected Spanish Delta2 trial has about 1.84s to the voiced/resampled callback, then 1.60s local scheduling delay and about 3.51s to received energetic audio after source onset. Local scheduling is 160ms render headroom + 240ms mouth-model pose lead + 1200ms delivery reserve. The reserve was increased to tolerate measured stalls; it trades latency for continuity, not duration fitting.
+Both providers now use source VAD slots with one prewarmed connection per utterance. Source pauses reset provider context. A slot starts at source onset +4000ms; unready starts are dropped completely and unfinished tails are cut before the next source utterance. No additional Palabra continuation reserve or unsupported speed control is applied. At 160ms render headroom the model must commit about 400ms early, leaving about 3.6 seconds for first voiced provider audio. This cannot guarantee complete speech from a provider averaging around three seconds.
 
-Latest selected Gemini German/French received energetic onsets are about 2.60s/2.81s. Gemini uses 520ms local scheduling at this headroom (160 + 240 + 120). These are individual short trials, not latency percentiles or per-phrase guarantees. Earlier lower-buffer trials sometimes fit 2.5s. The fixed source-video buffer remains 2500ms; reliable end-to-end 2.5s dubbing is not established for either provider.
+The standalone Palabra adapter retains its in-place `set_task` support and vendor defaults. The live wrapper changes target by preparing a fresh connection after its source slot finishes. Gemini uses connection ownership because its tested continuous response did not provide verified audio/source association. Source VAD boundaries are pause-based, not semantic sentence or per-word timestamps.
 
-## What happens when translated audio runs late
-
-The controller appends received translated PCM in order to one immutable timeline. New speech follows already queued speech; it is not mixed over it or cut at the nominal video deadline. With insufficient translated data, explicit silence is committed and later speech is scheduled safely beyond the model horizon. Both the mouth model and audio publisher read that same PCM.
-
-Consequently, mouth/audio timing stays coupled, while source video remains at its fixed 2.5s delay. Body gestures and expressions can lead late words. Input continues to the provider; natural pauses or server-side catch-up may reduce lag, while sustained target-speech expansion can increase it. The tested one-minute streams suggest roughly real-time throughput, not a universal duration guarantee.
-
-The local ledger has an eight-second retention bound; exceeding it currently fails the session. This is a local memory/queue bound, not a source-to-listener latency ceiling: upstream provider lag can exist with a short local queue. There is no source-phrase deadline scheduler or automatic joint audio/video latency recovery policy yet.
-
-A dependable next stage needs source/phrase timing, measured end-to-end lag, a configurable base delay with a maximum-latency policy, and joint audio/video recovery at safe boundaries. Strict 2.5s, complete speech, and arbitrary late provider output cannot all be guaranteed. Delta2 speed handling should remain on the server as requested by support. Any future client audio transformation must precede both A2C and publication to preserve mouth/audio alignment.
-
-## Requested replacement policy (implementation pending)
-
-Ben subsequently chose strict source-clock slots: keep the camera moving at its original cadence, start translated utterances at source start + 2500ms, drop speech that misses its start deadline, and truncate unfinished old speech at the next utterance boundary. Lost speech is preferable to accumulating delay for this mode. Whole-frame neutral holds are not acceptable video recovery for this requirement. This replaces the earlier preserve-complete-speech FIFO behavior as the implementation target; the current backend has not yet been migrated. Accurate provider source timing must be verified before claiming sentence alignment, particularly for Gemini.
+Current source video continues at its fixed delay. Failed replacement covers the processing region on that current frame instead of freezing an old whole-frame snapshot. See [runtime design](design.md) for the timing and resource contracts and [validation](validation.md) for recorded evidence and limits.

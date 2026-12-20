@@ -11,6 +11,7 @@ ExecStart=/opt/live-dub/.venv/bin/live-dub --env /opt/live-dub/.env --deferred-c
 Environment=OPENBLAS_NUM_THREADS=1
 Environment=OMP_NUM_THREADS=1
 CPUQuota=200%
+CPUQuotaPeriodSec=20ms
 MemoryHigh=1G
 MemoryMax=1536M
 MemorySwapMax=0

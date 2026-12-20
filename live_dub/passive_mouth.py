@@ -58,26 +58,84 @@ def compact_capture(frame,projected):
     return cv2.remap(frame,points[:,:,0],points[:,:,1],cv2.INTER_LINEAR).reshape(-1,3)[:count]
 
 
+def landmark_base_options(model,delegate):
+    import mediapipe as mp
+    class BoundedCpuOptions(mp.tasks.BaseOptions):
+        def to_pb2(self):
+            options=super().to_pb2()
+            options.acceleration.Clear()
+            options.acceleration.xnnpack.num_threads=1
+            return options
+    cls=BoundedCpuOptions if delegate=='cpu' else mp.tasks.BaseOptions
+    return cls(model_asset_path=str(model),delegate=getattr(mp.tasks.BaseOptions.Delegate,delegate.upper()))
+
+
+def track_observation(previous,current,points):
+    """Track the current image for one interleaved frame; reject uncertain anchors.
+
+    Optical flow estimates registration only. Generated mouth pixels still come
+    from the rig; jaw/neck deformation is recomputed from this CURRENT image.
+    """
+    points=np.asarray(points,np.float32)
+    ids=np.unique(np.r_[ANCHORS,[61,291,13,14,0,17,152,150,379,172,397,234,454]])
+    selected=points[ids]
+    tracked,status,error=cv2.calcOpticalFlowPyrLK(previous,current,selected[:,None],None,winSize=(15,15),maxLevel=2)
+    if tracked is None:return None
+    back,back_status,_=cv2.calcOpticalFlowPyrLK(current,previous,tracked,None,winSize=(15,15),maxLevel=2)
+    good=(status[:,0]>0)&(back_status[:,0]>0)&(error[:,0]<20)&(np.linalg.norm(back[:,0]-selected,axis=1)<1.)
+    locations=np.searchsorted(ids,ANCHORS)
+    anchors=good[locations]
+    if anchors.sum()<8 or not anchors[:2].any() or not anchors[2:4].any():return None
+    matrix,_=cv2.estimateAffinePartial2D(selected[locations][anchors],tracked[:,0][locations][anchors],method=cv2.LMEDS)
+    if matrix is None or not np.isfinite(matrix).all():return None
+    scale=np.linalg.norm(matrix[:,0])
+    if not .9<scale<1.1:return None
+    aligned=cv2.transform(points[None],matrix)[0]
+    residual=np.linalg.norm(tracked[:,0]-aligned[ids],axis=1)
+    if np.median(residual[locations][anchors])>1.5:return None
+    use=good&(residual<4)
+    aligned[ids[use]]=tracked[:,0][use]
+    return aligned
+
+
+
 class Landmarks:
     def __init__(self, model, video=True, delegate="cpu"):
         import mediapipe as mp
         self.mp = mp
         options = mp.tasks.vision.FaceLandmarkerOptions(
-            base_options=mp.tasks.BaseOptions(model_asset_path=str(model),delegate=getattr(mp.tasks.BaseOptions.Delegate,delegate.upper())),
+            base_options=landmark_base_options(model,delegate),
             running_mode=mp.tasks.vision.RunningMode.VIDEO if video else mp.tasks.vision.RunningMode.IMAGE,
             num_faces=2, min_face_detection_confidence=.7, min_face_presence_confidence=.7,
             min_tracking_confidence=.7)
         self.detector = mp.tasks.vision.FaceLandmarker.create_from_options(options)
         self.video = video
+        self.flow_period_ms=0;self.flow_bucket=None;self.flow_image=None;self.flow_points=None
+        self.flow_frames=0;self.full_frames=0;self.cached_frames=0;self.cached_image=None;self.cached_points=None
 
     def detect(self, bgr, timestamp_ms=0):
+        if self.cached_image is not None and np.array_equal(bgr,self.cached_image):
+            self.cached_frames+=1
+            return self.cached_points
+        self.cached_image=bgr.copy();self.cached_points=None
+        gray=cv2.cvtColor(bgr,cv2.COLOR_BGR2GRAY)
+        bucket=int(timestamp_ms//self.flow_period_ms) if self.flow_period_ms else None
+        if bucket is not None and bucket==self.flow_bucket and self.flow_points is not None:
+            points=track_observation(self.flow_image,gray,self.flow_points)
+            if points is not None:
+                self.flow_image=gray;self.flow_points=points;self.cached_points=points;self.flow_frames+=1
+                return points
+        self.full_frames+=1
+        self.flow_bucket=bucket;self.flow_image=gray;self.flow_points=None
         image = self.mp.Image(image_format=self.mp.ImageFormat.SRGB,
                               data=np.ascontiguousarray(bgr[:, :, ::-1]))
         result = self.detector.detect_for_video(image, int(timestamp_ms)) if self.video else self.detector.detect(image)
         if len(result.face_landmarks) != 1:
             return None
         h, w = bgr.shape[:2]
-        return np.array([[p.x*w, p.y*h] for p in result.face_landmarks[0][:468]], np.float32)
+        self.flow_points=np.array([[p.x*w,p.y*h] for p in result.face_landmarks[0][:468]],np.float32)
+        self.cached_points=self.flow_points
+        return self.flow_points
 
     def close(self):
         self.detector.close()
@@ -102,6 +160,8 @@ class PassiveMouth:
         self.analytic_jaw = analytic_jaw
         self.landmark_delegate = landmark_delegate
         self.last_good = None
+        self.pose_period_ms=0
+        self.pose_cache=None
         self.identity_revision = 0
         self.reset_counts = {}
         self.jaw_correction = jaw_correction
@@ -250,6 +310,7 @@ class PassiveMouth:
         if getattr(self,'crop_landmark_model',None) and self.detector is not None:
             self.detector.reset()
         self.last_good = None
+        self.pose_cache=None
         self.jaw_identity_delta = None
         self.jaw_identity_time = None
         self.shape = None
@@ -261,7 +322,7 @@ class PassiveMouth:
 
     def render(self, frame, values, source_ms, output_ms=None, allow_hold=True):
         clock = source_ms if output_ms is None else output_ms
-        output, status = self._render(frame, values, source_ms)
+        output, status = self._render(frame, values, source_ms, output_ms)
         if getattr(self,"deferred_calibration",False):
             status=dict(status,reset_counts=dict(getattr(self,"reset_counts",{})))
         if not self.steady or not allow_hold:
@@ -290,7 +351,7 @@ class PassiveMouth:
                     held_source_ms=stamp, observation_failure=status.get('reason'))
         return output, dict(status, observation_held=False)
 
-    def _render(self, frame, values, source_ms):
+    def _render(self, frame, values, source_ms, output_ms=None):
         self._owner()
         if self.last_time != source_ms:
             if self.last_time is not None and source_ms < self.last_time:
@@ -299,7 +360,11 @@ class PassiveMouth:
             if getattr(self,'automatic_scene_reset',True) and self.thumb is not None and abs(thumb-self.thumb).mean() > 22:
                 self.reset('scene_cut')
             self.thumb = thumb
-            self.last_landmarks = self.detector.detect(frame, source_ms)
+            prepared=getattr(self,'prepared_observation',None)
+            if prepared is not None and prepared[0]==source_ms:
+                self.last_landmarks=prepared[1]
+                self.prepared_observation=None
+            else:self.last_landmarks = self.detector.detect(frame, source_ms)
             self.last_time = source_ms
             fresh = True
         else:
@@ -380,14 +445,24 @@ class PassiveMouth:
                 from .face_warp import IdentityPatch
                 self.patch = IdentityPatch(self.reference, self.shape, self.reference_domain, compact=self.jaw_correction, localized=self.local_mouth_skin,direct=self.direct_mouth_sampling,adaptive_mask=self.adaptive_mouth_mask,lower_face=self.lower_face)
             if publish_calibration:
+                self.pose_cache=None
                 texture = np.uint8(np.clip(self.texture, 0, 255))
                 for primitive in self.renderer.face_prims:
                     primitive['tex'].write(np.ascontiguousarray(texture[::-1]).tobytes())
         if self.samples < (8 if self.steady else 3):
             return frame.copy(), {'state':'warming', 'reason':'need_closed_mouth_observations', 'samples':self.samples, 'gap':float(gap)}
         # The target shape contains NO current source mouth landmarks.
-        self.renderer.submit(np.asarray(values, np.float32))
-        generated, _, _ = self.renderer.collect()
+        pose_ms=source_ms if output_ms is None else output_ms
+        cached=self.pose_cache
+        quiet=not np.any(values)
+        bucket=int(pose_ms//self.pose_period_ms) if self.pose_period_ms>0 else None
+        if cached is not None and quiet==cached[3] and (quiet or (bucket is not None and cached[0]==bucket)):
+            _,values,generated,_=cached
+        else:
+            values=np.asarray(values,np.float32).copy()
+            self.renderer.submit(values)
+            generated, _, _ = self.renderer.collect()
+            self.pose_cache=(bucket,values,generated,quiet)
         if len(self.renderer.gpu_ns) > 64:
             del self.renderer.gpu_ns[:-64]
         # Rasterize the learned neutral shape back into current image coordinates.
@@ -540,7 +615,7 @@ class PassiveCompositor:
             self.neutral_frame = None
             self.neutral_revision += 1
             self.silence_pose = SilencePose()
-        if status.get('mouth_replaced') and not status.get('observation_held'):
+        if not getattr(self,'moving_video',False) and status.get('mouth_replaced') and not status.get('observation_held'):
             if not np.any(values) and output_ms-self.neutral_time >= 500:
                 self.neutral_frame = image
                 self.neutral_alpha = self.composite_alpha

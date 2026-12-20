@@ -148,12 +148,14 @@ class PublishedMouthChecks(unittest.IsolatedAsyncioTestCase):
                 s.translator=None
                 await s.close()
 
-    async def test_actual_publisher_never_uses_failed_source_or_missing_render(self):
+    async def test_actual_publisher_moves_current_source_and_hides_failed_mouth(self):
         with tempfile.TemporaryDirectory() as directory:
             s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','fr')
             s.epoch=time.monotonic()+.01;s.epoch_ms=1000;s.last_input_video=time.monotonic()
             s.continuity=ClosedMouthVideo(b'blank');s.continuity.update_neutral(b'closed',0)
             s.frames[0]=(b'original-english',{'state':'degraded','mouth_replaced':False})
+            raw=bytes([80])*(s.width*s.height)+bytes([128])*(s.width*s.height//2)
+            for i in range(3):s.video.append((-4000+i*1000/30,i,raw))
             sent=[];done=asyncio.Event()
             async def send(kind,data,*args):
                 sent.append(data)
@@ -162,8 +164,10 @@ class PublishedMouthChecks(unittest.IsolatedAsyncioTestCase):
             task=asyncio.create_task(s.video_publish())
             try:
                 await asyncio.wait_for(done.wait(),1)
-                self.assertEqual(sent,[b'closed']*3)
-                self.assertEqual(s.counts['neutral_hold_frames'],3)
+                self.assertEqual(len(sent),3)
+                self.assertTrue(all(frame==s.covered_source(raw) for frame in sent))
+                self.assertEqual(s.counts['moving_source_cover_frames'],3)
+                self.assertEqual(s.counts['neutral_hold_frames'],0)
                 self.assertEqual(s.counts['source_return_runs'],0)
             finally:
                 task.cancel();await asyncio.gather(task,return_exceptions=True)

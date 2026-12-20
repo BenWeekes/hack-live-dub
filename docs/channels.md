@@ -42,7 +42,7 @@ channels requiring additional media-encryption keys are not currently supported.
 ## Translated output
 
 The left preview is live and silent, with no added app delay. The dubbed video on the
-right uses a fixed 2.5s source delay; translation-audio latency still depends on the provider.
+right uses a fixed 4s source clock. Admitted translated utterances start on that clock; unavailable starts and excess tails are discarded instead of accumulating delay.
 
 The server publishes the generated stream as UID1002 into `live-dub-output-<random id>`
 in its configured app. The output viewer joins as1004 with its own token. These numbers
@@ -53,13 +53,13 @@ immutable sample ledger. Opus/H.264 change received bytes; hashes verify SDK inp
 
 ## Status and mute
 
-Warm-up collects eight admitted natural closed-mouth observations, with sample count shown. The dubbed view stays blank until a valid generated frame and closed-mouth snapshot exist. **Generated mouth active** means a replacement frame was submitted. **Dubbing ready · translated audio silent** means the translated PCM is quiet and the mouth has settled to neutral.
+Warm-up collects eight natural closed-mouth observations. Until replacement is ready, the processing region is covered on the current delayed source frame. **Generated mouth active** identifies a generated frame; silent committed PCM settles its pose to neutral.
 
-**Dubbing paused · holding closed mouth** means tracking, coverage or a render deadline was uncertain. The publisher freezes a validated whole-frame closed-mouth snapshot; it does not show current source articulation or overlay an old patch at new coordinates. Recovery requires three good rendered frames and at least 100ms of hold to avoid rapid switching. Neutral snapshots cannot change mid-hold. Calibration is cleared only by **Clear scene** or a new session. Motion and tracking loss do not reset it automatically. Clear scene discards the identity calibration and rejects queued old generated frames, while preserving the previous closed whole frame as an explicitly frozen display until a new neutral snapshot and three good frames are ready. Large poses and occlusion remain unsupported; this policy is a controlled pause, not a claim of continuous lip sync.
+Tracking/coverage failure or a missed render covers the region on the CURRENT source frame, preserving body/background motion instead of substituting a frozen snapshot. Camera mode without a configured region uses a conservative full-frame cover. Clear scene explicitly discards calibration and old queued generated frames, then collects a new reference. Motion and tracking loss never clear calibration automatically. Covers are degraded output, not successful articulation.
 
 Initial acquisition requires a 30px mouth width; an already calibrated identity remains accepted down to 24px, with pose/registration/opacity checks unchanged. This hysteresis avoids repeated rejection around the acquisition boundary. Speech activity is measured from committed translated PCM, independent of the microphone. After the output becomes quiet, the last pose settles to zero over 100ms rather than following idle model fluctuations. A short activity tail preserves word endings.
 
-The last 90-frame generated share and closed-mouth hold count distinguish delivery FPS, generated motion and protective pauses. Original-mouth return counters exclude protected neutral holds. Clear scene explicitly clears calibration without restarting translation. No deadline fallback publishes the original delayed video.
+Generated share, moving-cover counts and fixed-slot drop counters distinguish delivered video from generated articulation and complete speech. Source SDK frames are published once each at their own timestamps +4000ms; they are not resampled onto another FPS grid.
 
 **Mute microphone** disables camera audio capture/publication and gates translator input.
 In existing-channel mode **Mute translation input** gates only the server input; it does
@@ -78,10 +78,8 @@ fresh session without a page reload; Reset also clears the previews/captions/cou
 A Palabra session started in a switchable target keeps the language selector live; the
 source language is English. The options it leaves enabled come from the session's
 `language_switch.switchable` list. Delta2 mode enables French, Spanish and German; standard mode retains the broader checked targets. Select another
-language during a pause. The selector shows it as "switching…" while the current dubbed
-phrase finishes playing and Palabra applies the change, then shows the plain language name
-with "ready" beside it. Speak the next line once it shows ready: speech Palabra has not yet
-confirmed when the change is applied is dubbed in the new language. The camera, Agora session and calibrated mouth keep running.
+language during a pause. The selector shows it as "switching…" while the current source slot finishes playing and a new target connection warms up, then shows the plain language name
+with "ready" beside it. Speak the next line once it shows ready: speech before readiness can be dropped. Each source VAD utterance owns a separate provider connection; a 300ms pause or eight-second source limit closes it. The camera, Agora session and calibrated mouth keep running.
 
 Selecting the same language again does nothing, and selecting the active language cancels a
 switch that is still waiting. If Palabra refuses or does not confirm the change, the selector
@@ -89,8 +87,7 @@ returns to the active language with the reason; select the language again to ret
 the page default; choose another language before Start to begin in it. Gemini sessions, and
 any listed target that is not switchable, keep the selector fixed until Stop or Reset.
 
-Provider sending runs separately from video ingest, with a32-packet input queue and a2s
-send timeout. On backlog, the oldest unsent source packet is dropped and counted in
+Provider sending runs separately from video ingest, with a32-packet source queue and bounded per-utterance send queues. On backlog, the oldest unsent source packet is dropped and counted in
 `input_audio_drops`; this can interrupt translation and is not lossless source capture.
 
 ## Compact studio layout

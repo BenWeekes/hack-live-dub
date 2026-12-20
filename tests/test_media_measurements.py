@@ -18,3 +18,11 @@ class AudioOnsetChecks(unittest.TestCase):
         pcm=np.full(480*30,2,dtype='<i2');pcm[480*5:480*8]=1000;pcm[480*25:480*25+10]=5000
         self.assertEqual(energetic_end(pcm.tobytes()),80)
         self.assertIsNone(energetic_end(b''))
+
+class EncodedFixtureChecks(unittest.TestCase):
+    def test_access_units_keep_headers_and_variable_annexb_prefixes(self):
+        from scripts.run_media_trial import annexb_access_units
+        first=b'\x00\x00\x00\x01\x09\x10\x00\x00\x01\x65\x88'
+        second=b'\x00\x00\x01\x09\x30\x00\x00\x01\x41\x99'
+        self.assertEqual(annexb_access_units(first+second),[first,second])
+        with self.assertRaises(ValueError):annexb_access_units(b'no frame delimiters')

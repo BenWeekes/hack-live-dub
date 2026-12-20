@@ -128,13 +128,20 @@ The first-audio measurement is a sustained energy onset (PCM16 RMS ≥160 for 20
     (directory/'index.html').write_text(page+''.join(sections)+'<section><h2>Palabra live language switching</h2>'+switching+'</section><details><summary>Earlier iterations and baseline failures</summary>'+history+'</details><script src="../../review-player.js" defer></script></html>')
 
 
+def annexb_access_units(data):
+    offsets=[match.start() for match in re.finditer(rb'\x00\x00(?:\x00)?\x01\x09',data)]
+    if not offsets:raise ValueError('Encoded fixture requires access-unit delimiters')
+    offsets[0]=0;offsets.append(len(data))
+    return [data[a:b] for a,b in zip(offsets,offsets[1:])]
+
+
 async def encode_recording(video_path, audio_path, target, offset, trim=0):
     command = ['ffmpeg','-hide_banner','-loglevel','error','-threads','1',
                '-f','rawvideo','-pixel_format','yuv420p','-video_size','640x360','-framerate','30',
                '-i',str(video_path),'-itsoffset',str(round(offset,6)),
                '-f','s16le','-ar','48000','-ac','1','-i',str(audio_path),
                '-ss',str(round(trim,6)),'-c:v','libx264','-preset','veryfast','-crf','19','-threads','1',
-               '-c:a','aac','-b:a','128k','-movflags','+faststart','-y',str(target)]
+               '-c:a','aac','-b:a','128k','-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-color_range','tv','-movflags','+faststart','-y',str(target)]
     process = await asyncio.create_subprocess_exec(*command,stderr=asyncio.subprocess.PIPE)
     _, error = await process.communicate()
     if process.returncode: raise RuntimeError('Recording encode failed: '+error.decode()[-300:])
@@ -159,7 +166,7 @@ async def trial(args):
     config = dict(app_id=app_id,channel=channel,seconds=120,width=WIDTH,height=HEIGHT,fps=FPS,string_uids=False)
     native = ROOT/'.build'/'agora-bridge'
     sdk = ROOT/'.deps'/'agora-sdk'/'agora_sdk'
-    source = AgoraTransport(native,private/'source',dict(config,mode='publish',uid='1101',remote_uid='0',
+    source = AgoraTransport(native,private/'source',dict(config,mode='publish',encoded_video=args.encoded_source,uid='1101',remote_uid='0',
         token=rtc_token(app_id,certificate,channel,'1101',publisher=True,ttl=240)),sdk)
     receiver = None
     session_id = None
@@ -176,6 +183,10 @@ async def trial(args):
                   status='failed')
     body = dict(provider=args.provider,language=args.language,source='channel',
                 input=dict(channel=channel,source_uid='1101',browser_uid='1104',observer_uid='1103'))
+    if args.source_window:
+        fixture=ROOT/'.run'/('ben2-wide' if args.framing=='wide' else 'ben2-framed' if args.framing=='face' else 'ben2-fixture')
+        duration=min((fixture/'video.i420').stat().st_size/FRAME_BYTES/FPS,(fixture/'audio.pcm').stat().st_size/(RATE*2))
+        body['source_window']=dict(lead_ms=3000,duration_ms=round(duration*1000))
     headers = {'Origin':'https://sa-dev.agora.io','X-Live-Dub-User':'local-media-trial'}
     base = 'http://127.0.0.1:8878'
     async with ClientSession(headers=headers,timeout=ClientTimeout(total=75)) as http:
@@ -249,6 +260,11 @@ async def trial(args):
                 frames=len(video)//FRAME_BYTES
                 duration=min(frames/FPS,len(pcm)/(RATE*2))
                 if not 0<duration<=40:raise ValueError('Use a source clip no longer than 40 seconds')
+                encoded=None
+                if args.encoded_source:
+                    if args.repeat>1 or args.switch_to or args.framing!='room' or args.tail!=5:raise ValueError('Encoded fixture requires room framing, one replay and five-second tail')
+                    encoded=annexb_access_units((fixture/'padded.h264').read_bytes())
+                result['encoded_source']=bool(encoded)
                 result['clip_seconds']=round(duration,3)
                 lead=3
                 if args.repeat>1 and args.switch_to:raise ValueError('Repeat and language switching are separate trials')
@@ -271,7 +287,7 @@ async def trial(args):
                         position=0 if elapsed<0 else elapsed%phase
                         if args.repeat>1 and elapsed>=len(sequence)*duration:position=duration
                         source_index=max(0,min(frames-1,int(position*FPS)))
-                        data=video[source_index*FRAME_BYTES:(source_index+1)*FRAME_BYTES]
+                        data=encoded[index] if encoded else video[source_index*FRAME_BYTES:(source_index+1)*FRAME_BYTES]
                         stamp=epoch_ms+round(index*1000/FPS)
                         await source.send(2,data,stamp,stamp,WIDTH,HEIGHT)
 
@@ -314,7 +330,7 @@ async def trial(args):
             await api('/api/session/'+session_id+'/stop',{})
             session_id=None
             result.update({k:report.get(k) for k in ['counts','render_median_ms','render_p95_ms',
-                'post_activation_replacement_pct','latency','render_reasons','published_reasons','reset_counts','ledger','audio_delivery']})
+                'post_activation_replacement_pct','latency','render_reasons','published_reasons','reset_counts','ledger','audio_delivery','source_timing','source_clock_fallbacks','source_publish_offset_ms','source_clock','video_fps','render_fps']})
             result['captions']=caption_events or report.get('captions',[])
             result['switch_checks']=switches
             result['language_switch']=report.get('language_switch')
@@ -333,14 +349,14 @@ async def trial(args):
             onset=energetic_onset(raw_audio.read_bytes())
             ending=energetic_end(raw_audio.read_bytes())
             if ending is not None:
-                source_end=epoch_ms+(lead+(len(sequence)-1)*phase+duration)*1000
+                source_end=epoch_ms+(lead+(len(sequence)-1)*phase+duration)*1000+(report.get('source_publish_offset_ms') or 0)
                 end_delay=a['capture']+ending-source_end
                 result['received_audio_end']=dict(after_source_end_ms=round(end_delay,1),
                     past_delayed_source_window_ms=round(max(0,end_delay-result['source_video_delay_ms']),1),
                     alignment='subscriber sample clock; sustained energy, not independent words')
             if onset is not None and report.get('latency',{}).get('first_source_speech_ms') is not None and started.get('epoch_ms'):
                 delta=a['capture']+onset-started['epoch_ms']-report['latency']['first_source_speech_ms']
-                result['received_audio_onset']=dict(after_source_ms=round(delta,1),within_2_5s=0<=delta<=2500,threshold_pcm16_rms=160,minimum_run_ms=20,alignment='subscriber render clock versus server source receipt; first energetic onset, not independent STT')
+                result['received_audio_onset']=dict(after_source_ms=round(delta,1),within_source_delay=0<=delta<=result['source_video_delay_ms'],budget_ms=result['source_video_delay_ms'],threshold_pcm16_rms=160,minimum_run_ms=20,alignment='subscriber render clock versus server source receipt; first energetic onset, not independent STT')
             target=directory/(args.label+'.mp4')
             trim=max(0,((started.get('epoch_ms') or v['present'])+(report.get('first_replacement_ms') or 0)-v['present'])/1000) if report.get('first_replacement_ms') is not None else 0
             result['view_start_seconds']=round(trim,3)
@@ -352,18 +368,20 @@ async def trial(args):
                     '-vn','-ac','1','-ar','48000','-f','s16le','-',stdout=asyncio.subprocess.PIPE)
                 encoded_pcm,_=await decoded.communicate()
                 if decoded.returncode:raise RuntimeError('Cannot measure viewing window')
-                window=max(0,(epoch_ms+(lead+result['source_video_delay_ms']/1000)*1000-v['present'])/1000-trim)
+                window=max(0,(epoch_ms+(lead+result['source_video_delay_ms']/1000)*1000+(report.get('source_publish_offset_ms') or 0)-v['present'])/1000-trim)
                 last=energetic_end(encoded_pcm)
                 overrun=max(0,(last/1000 if last is not None else 0)-window-duration)
-                length=duration+overrun+(.15 if overrun else 0)
+                strict=started.get('timing_policy')=='source_slots'
+                if strict and overrun>.04:raise RuntimeError('Live speech exceeded the source window')
+                length=duration if strict else duration+overrun+(.15 if overrun else 0)
                 full=target.with_name(args.label+'-full.mp4');target.rename(full)
                 process=await asyncio.create_subprocess_exec('ffmpeg','-v','error','-threads','1','-ss',str(window),
                     '-i',str(full),'-t',str(length),'-c:v','libx264','-preset','veryfast','-crf','19','-threads','1',
-                    '-c:a','aac','-b:a','128k','-movflags','+faststart','-y',str(target))
+                    '-c:a','aac','-b:a','128k','-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-color_range','tv','-movflags','+faststart','-y',str(target))
                 if await process.wait():raise RuntimeError('Cannot encode viewing window')
                 result.update(full_video=full.name,view_start_seconds=round(trim+window,3),
                     viewing_duration_seconds=round(length,3),speech_overrun_ms=round(overrun*1000,1),
-                    viewing_policy='delayed source window plus complete translated ending; no speed change')
+                    viewing_policy='fixed delayed source window; live deadline cuts, no offline speed change' if strict else 'delayed source window plus complete translated ending; no speed change')
             result['video']=target.name
             poster=target.with_suffix('.jpg')
             process=await asyncio.create_subprocess_exec('ffmpeg','-hide_banner','-loglevel','error','-threads','1','-ss','0','-i',str(target),'-frames:v','1','-threads','1','-y',str(poster))
@@ -396,6 +414,7 @@ def main():
     p.add_argument('--batch',default='ben2-20261219')
     p.add_argument('--switch-to',nargs='*',default=[],help='Explicit ordered targets, replaying the source after each acknowledged switch')
     p.add_argument('--repeat',type=int,choices=[1,2,3],default=1,help='Replay continuously with no inserted silence between source copies')
+    p.add_argument('--encoded-source',action='store_true',help='Use prepared no-B-frame Annex-B fixture to avoid live source encoding CPU')
     p.add_argument('--keep-raw',action='store_true',help='Retain large private raw receiver media after encoding')
     p.add_argument('--source-window',action='store_true',help='Remove test padding, retaining and measuring genuine translated speech overrun')
     p.add_argument('--framing',choices=['room','face','wide'],default='room')

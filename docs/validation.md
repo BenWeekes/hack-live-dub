@@ -32,8 +32,7 @@ Caption/audio packets and the shared PCM ledger verify the integration, not mout
 
 Single publisher/single face, mostly frontal pose, passive closed-mouth warm-up. Tracking,
 coverage, pose and missed deadlines pause publication on a validated closed-mouth frame.
-Only initial calibration waits blank. Clear scene retains a closed whole-frame display during recalibration. Source loss is explicitly
-degraded and freezes the validated closed-mouth snapshot. Token renewal and end-to-end media encryption
+Current source-clock operation uses a four-second buffer and moving source-region covers during recalibration or tracking/render failures. Previous snapshot-hold measurements below describe their named earlier recordings. Token renewal and end-to-end media encryption
 keys are not implemented. Every listed target has passed provider-only checks; camera, Agora and
 renderer runs have used French only.
 An external input app requires appropriately scoped caller-supplied tokens; testing used

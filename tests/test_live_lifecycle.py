@@ -33,7 +33,8 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
     async def test_bounded_wide_dimensions(self):
         session=self.make_session(video_width=960,render_fps=20,processing_region=(.2,.1,.6,.6))
         self.assertEqual((session.width,session.height),(960,540))
-        self.assertEqual(session.fps,20)
+        self.assertEqual(session.fps,30)
+        self.assertEqual(session.render_fps,20)
         await session.close()
         with self.assertRaises(ValueError):self.make_session(video_width=1920)
         with self.assertRaises(ValueError):self.make_session(render_fps=60)
@@ -46,8 +47,14 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(latency['onset_status'],'provider_preroll_before_source_speech')
         await session.close()
 
+    async def test_received_audio_before_first_slot_commit_has_a_valid_report(self):
+        session=self.make_session();session.epoch=time.monotonic()
+        session.first_source_speech_ms=1000;session.first_translated_audio_ms=2000
+        self.assertIsNone(session.report()['latency']['first_playout_after_source_ms'])
+        await session.close()
+
     async def test_first_audio_latency_is_measured_against_fixed_video_budget(self):
-        for now,within in [(1.5,True),(3.,False)]:
+        for now,within in [(1.5,True),(5.,False)]:
             session=self.make_session(render_headroom_ms=240);session.epoch=time.monotonic()
             session.first_source_speech_ms=1000
             session.now_sample=lambda:int(now*RATE)
@@ -62,8 +69,8 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
     async def test_fixed_video_delay_and_delta2_switch_targets(self):
         from live_dub.limits import SOURCE_VIDEO_DELAY_MS
         session=self.make_session('palabra','fr',palabra_model='delta2')
-        self.assertEqual(SOURCE_VIDEO_DELAY_MS,2500)
-        self.assertEqual(session.report()['source_video_delay_ms'],2500)
+        self.assertEqual(SOURCE_VIDEO_DELAY_MS,4000)
+        self.assertEqual(session.report()['source_video_delay_ms'],4000)
         self.assertEqual(tuple(session.switch_languages),('fr','es','de'))
         await session.close()
 
@@ -568,11 +575,12 @@ class PresentationTimingChecks(unittest.IsolatedAsyncioTestCase):
     async def test_frames_rendered_before_their_following_mark_are_counted(self):
         for behind,expected in ((40,0),(-40,None)):
             session=self.make_session();session.now_sample=lambda:0
-            session.epoch=time.monotonic()-3      # the two-second delayed source frame already exists
-            session.video.append((0.,0,bytes([16])*(640*360)+bytes([128])*(640*360//2)))
+            session.epoch=time.monotonic()-3.9    # source frame is due 100ms from now
+            for i in range(4):session.video.append((i*1000/30,i,bytes([16])*(640*360)+bytes([128])*(640*360//2)))
+            for i in range(4):session.observations[i]=(np.zeros((360,640,3),np.uint8),None)
             def render(bgr,frame_id,ms,source_time_ms=None,behind=behind,speech_active=True):
                 return bgr,{'state':'engineering_preview','mouth_replaced':True,'newest_mark_ms':ms+behind}
-            session.visual=SimpleNamespace(push_marks=lambda batch:None,render=render,close=lambda:None)
+            session.visual=SimpleNamespace(push_marks=lambda batch:None,render=render,close=lambda:None,composite_alpha=np.ones((360,640),np.float32),identity_revision=0,worker=SimpleNamespace())
             task=asyncio.create_task(session.video_render())
             await asyncio.sleep(.2);task.cancel();await asyncio.gather(task,return_exceptions=True)
             self.assertGreaterEqual(session.counts['rendered_frames'],2)

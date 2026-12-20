@@ -85,3 +85,34 @@ func TestBoundedThreeMinuteTransportLifetime(t *testing.T) {
 		t.Fatal("existing lab lifetime refused", err)
 	}
 }
+
+func TestAnnexBFrameClassification(t *testing.T) {
+	for _, data := range [][]byte{{0, 0, 1, 0x65}, {0, 0, 0, 1, 9, 0x10, 0, 0, 1, 0x65, 0x88}} {
+		if !h264KeyFrame(data) {
+			t.Fatal("IDR access unit not classified as keyframe")
+		}
+	}
+	if h264KeyFrame([]byte{0, 0, 1, 0x41, 0x88}) {
+		t.Fatal("P frame classified as keyframe")
+	}
+	c := config{Mode: "subscribe", EncodedVideo: true, MediaFD: 3, Seconds: 120, UID: "1", RemoteUID: "2", Width: 640, Height: 360, FPS: 30}
+	if validateConfig(c) == nil {
+		t.Fatal("encoded fixture accepted for subscription")
+	}
+}
+
+func TestPreservedPresentationClockForBurstAdmission(t *testing.T) {
+	metadata := make([]byte, 20)
+	copy(metadata, "LDT1")
+	binary.LittleEndian.PutUint64(metadata[12:20], 1800000000033)
+	if preservedPTS(metadata) != 1800000000033 {
+		t.Fatal("original presentation clock lost")
+	}
+	if preservedPTS([]byte("untrusted")) != -1 {
+		t.Fatal("unknown metadata accepted")
+	}
+	binary.LittleEndian.PutUint64(metadata[12:20], ^uint64(0))
+	if preservedPTS(metadata) != -1 {
+		t.Fatal("negative original clock accepted")
+	}
+}

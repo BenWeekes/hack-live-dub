@@ -167,3 +167,12 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             # A listed target outside the validated set stays fixed for its session.
             with patch('live_dub.live_session.SWITCH_TARGETS',('it','fr')):
                 self.assertEqual(await attempt('palabra','es','fr'),([],(400,'This session cannot switch to that language')))
+
+    async def test_finite_source_window_is_validated_before_start(self):
+        body={'provider':'palabra','language':'fr','source':'camera','source_window':{'lead_ms':0,'duration_ms':1000}}
+        response=await self.client.post('/api/start',json=body,headers=self.headers)
+        self.assertEqual(response.status,400);self.assertFalse(self.sessions)
+        body.update(source='channel',input={'channel':'source','source_uid':'1101','browser_uid':'1104','observer_uid':'1103'})
+        response=await self.client.post('/api/start',json=body,headers=self.headers)
+        self.assertEqual(response.status,200)
+        self.assertEqual(self.sessions[0].source_window,(0,1000))

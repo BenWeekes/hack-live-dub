@@ -32,7 +32,7 @@ In the page, Stop or Reset before changing provider/language/source. The excepti
 
 ## Media quality trials
 
-Use the opt-in `scripts/run_media_trial.py` within the shared slice for one bounded native Agora trial. Review pages identify provider/language, explicit source framing, generated coverage, protected holds and provider captions; recorded media stays ignored and authenticated. The current page compares three Delta2 targets and seven Gemini 4 targets, with a separate bounded switching replay. See operations for preparation and URLs.
+Use the opt-in `scripts/run_media_trial.py` within the shared slice for one bounded native Agora trial. Review pages identify provider/language, explicit source framing, generated coverage, source-slot drops and provider captions; recorded media stays ignored and authenticated. The current page compares three Delta2 targets and seven Gemini 4 targets, with a separate bounded switching replay. See operations for preparation and URLs.
 
 ## Hackathon delivery
 
@@ -49,6 +49,6 @@ Build the four-clip private shortlist with `python3 scripts/build_selected_revie
 
 For full-frame trials use `--framing room --source-window` against the 640×360 hosted controller. Keep `--framing face` only for explicitly labeled historical zoomed tests. The wide 1280×720 fixture is diagnostic and requires a controller configured to match. Explicit JPEG posters provide passive page previews.
 
-The shared host targets 20 rendered frames/second for the chin/neck compositor (`LIVE_DUB_RENDER_FPS=20`). This is independent of source fixture/container FPS and audio sample clocks; verify generated coverage/holds rather than inferring it from received FPS.
+The shared host targets 20 canonical pose refreshes/second for the chin/neck compositor (`LIVE_DUB_RENDER_FPS=20`). Only canonical rig poses are refreshed at that target; current-source registration, compositing and native video use up to 30fps. Audio follows fixed source slots; verify generated coverage/covers rather than inferring it from received FPS.
 
 The selected comparison page is a full-viewport 2×2 gallery containing titles and videos only (one column on mobile). Detailed evidence remains in the full review and owning validation document. [Palabra guidance](../../palabra-guidance.md) distinguishes dated vendor advice from confirmed behavior and local buffering.

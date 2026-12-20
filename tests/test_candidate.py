@@ -2,7 +2,7 @@
 import unittest
 import cv2
 import numpy as np
-from live_dub.colour709 import encode_i420,decode_i420,encode_i420_fast,decode_i420_fast
+from live_dub.colour709 import encode_i420,decode_i420,encode_i420_fast,decode_i420_fast,preserve_source_i420,encode_i420_composite
 from live_dub.passive_jaw import CONTROLS,correct_jaw
 
 
@@ -18,6 +18,26 @@ class CandidateChecks(unittest.TestCase):
             for data in [slow.astype('u1').tobytes(),rng.integers(0,256,slow.size,dtype=np.uint8).tobytes()]:
                 a=decode_i420(data,w,h).astype('i2');b=decode_i420_fast(data,w,h).astype('i2')
                 self.assertLessEqual(abs(a-b).max(),1)
+
+    def test_bounded_face_encode_equals_full_encode_with_source_retention(self):
+        rng=np.random.default_rng(931)
+        for rect in [(3,5,7,5),(0,0,12,8),(10,6,2,2)]:
+            bgr=rng.integers(0,256,(8,12,3),dtype='u1')
+            source=rng.integers(0,256,8*12*3//2,dtype='u1').tobytes()
+            alpha=np.zeros((8,12),'f4');x,y,w,h=rect;alpha[y:y+h,x:x+w]=.7
+            expected=preserve_source_i420(source,encode_i420_fast(bgr),alpha,12,8)
+            self.assertEqual(encode_i420_composite(source,bgr,alpha),expected)
+
+    def test_current_source_is_byte_identical_outside_generated_support(self):
+        rng=np.random.default_rng(930)
+        original=rng.integers(0,256,8*12*3//2,dtype='u1')
+        rendered=np.full_like(original,255)
+        alpha=np.zeros((8,12),'f4');alpha[3:5,5:7]=1
+        out=np.frombuffer(preserve_source_i420(original.tobytes(),rendered.tobytes(),alpha,12,8),'u1')
+        y=out[:96].reshape(8,12);source_y=original[:96].reshape(8,12)
+        np.testing.assert_array_equal(y[alpha==0],source_y[alpha==0])
+        self.assertTrue((y[alpha>0]==255).all())
+        self.assertEqual(out[-1],original[-1])
 
     def test_colour_bars_keep_skin_and_primaries(self):
         colours=np.array([[0,0,0],[255,255,255],[0,0,255],[0,255,0],

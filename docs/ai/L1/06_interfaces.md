@@ -24,6 +24,7 @@ Mutations require the exact configured Origin. The server accepts one session gl
 - Agora carries browser media directly; HTTP carries controls and diagnostics.
 - Input supports numeric UIDs or string accounts and a selected publisher only. Other apps require caller-supplied viewer and observer tokens.
 - Input video normalizes to the configured bounded 16:9 size (640×360 on the shared host), at up to 30fps. The output publisher has a distinct randomly named channel.
+- Existing-channel `/api/start` can declare a bounded `source_window` for a finite recording: preparation lead and clip duration in integer milliseconds. Its known EOF is enforced by the live scheduler; normal live sources omit it.
 - The PCM ledger uses 48kHz mono PCM16; model and publisher have independent sample-index readers.
 - Palabra receives English as 16kHz PCM and returns 24kHz PCM tagged with language, transcription id and `last_chunk`. `set_task` is acknowledged with `task_status` or refused with `error`; the adapter matches answers to commands in order.
 - A2C is a local external ORT file with the shape contract in setup; no remote A2C service or weights are distributed.
