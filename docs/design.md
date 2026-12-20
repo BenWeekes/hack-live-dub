@@ -150,3 +150,8 @@ The focused full-frame compositor carries the union of generated-skin coverage a
 The live frame-rate target is configurable with `--render-fps 20|25|30` / `LIVE_DUB_RENDER_FPS` (default 30). The shared deployment uses 20 to keep the wider chin/neck treatment inside its combined two-core budget. This changes visual sampling/native video admission, not the 48kHz audio clock or fixed 2.5-second source delay. Reports and trial artifacts expose the configured `render_fps`; generated share/holds still measure actual replacement separately.
 
 The analytic warp can fill a caller-provided support mask from its bounded remap displacement (using OpenCV’s 1/32-pixel interpolation grid). This carries the neck deformation without reducing an RGB difference across the full image each frame.
+
+
+## Live delay overrun policy
+
+Translated PCM remains ordered when late; new speech follows queued speech. Mouth and audio share that timeline, while source video retains its fixed 2500ms buffer. The controller does not yet implement source-phrase release deadlines or joint audio/video delay recovery. The eight-second local ledger bound is not an end-to-end latency ceiling. See [vendor guidance and measured timing](palabra-guidance.md) for the local reserve contribution, provider-managed speed and the remaining policy requirements.

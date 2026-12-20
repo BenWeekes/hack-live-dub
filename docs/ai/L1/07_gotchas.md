@@ -36,3 +36,5 @@
 - Internal focus preserves full display framing but requires the face to remain within its configured region. High-resolution native transport can exhaust the shared two-core CPU limit; keep this deployment at 640×360.
 
 - Keep the chin and upper neck visible during closed-mouth calibration. The seam treatment extends captured texture beneath the jaw; a neck reference outside the source frame is refused. This does not establish occlusion or profile robustness.
+
+- A fixed 2.5s source-video buffer is not a 2.5s translation SLA. Late PCM queues without voice overlap; the mouth follows it while body gestures can lead. Local retention bounds do not cap upstream lag. Source-phrase deadlines and joint A/V delay recovery remain unimplemented; see [provider guidance](../../palabra-guidance.md).
