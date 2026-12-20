@@ -21,6 +21,8 @@
 
 Source audio leaves the host for the chosen translation provider; Agora transports source and generated media. Runtime captions/logs are private. Closed report archives omit captions; safe provider metadata excludes raw descriptions, URLs and arbitrary reason strings. Native token configuration is removed on readiness and failure cleanup. Treat report access and source-channel access as authorized operations.
 
+The opt-in recording analyzer sends the selected final audio to Soniox for independent STT. It reads `SONIOX_API_KEY` from an explicitly supplied private file without copying that file. Uploaded audio and transcription jobs are deleted after fetching results; cleanup outcomes are recorded without credentials. Transcripts and analysis remain beside ignored authenticated review media and must not be committed.
+
 ## Related Deep Dives
 
 - [Private settings and trust configuration](../../setup.md)

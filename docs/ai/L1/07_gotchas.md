@@ -4,10 +4,10 @@
 
 ## Visual quality and timing
 
-- Received FPS is not generated coverage. The live publisher uses moving current-source covers on failures; inspect replacement share and `moving_source_cover_frames`.
-- A dark processing-region rectangle is the deliberate degraded fallback. Independent full-detection references and bounded current-frame retries reduce transient registration flashes; persistent tracking/coverage failure can still show it. Flow observations must never become references for later flow.
-- Warm-up needs eight natural closed-mouth observations. Tracking loss or a missed render covers the current processing region instead of freezing video. Only Clear scene discards calibration.
-- Source video and admitted utterance starts use the same fixed session delay: 4500ms by default, optionally longer for Gemini. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
+- Received FPS is not generated coverage. On a missing, invalid or stale overlay, the publisher sends the exact current original frame. Inspect replacement share and `source_passthrough_frames`; original mouth motion can be visible in these frames.
+- No synthetic grey rectangle or full-frame cover is used on live failures. Independent full-detection references and bounded current-frame retries improve overlay availability. Flow observations must never become references for later flow.
+- Warm-up needs eight natural closed-mouth observations. Tracking loss or a missed render leaves the original video visible. Only Clear scene discards calibration.
+- Source video and admitted utterance starts use the same fixed session delay: 4500ms by default, optionally longer per provider. Late utterances/tails are dropped; source VAD boundaries are not semantic sentence/word timestamps. Missing speech is an explicit tradeoff.
 - Broader lower-face replacement suppresses source cheek/chin motion inside its opaque core. The feathered boundary, pose changes and occlusions still need evaluation; this is not full-head expression replacement.
 - The original preview is deliberately silent and live. Do not add its source audio to translated playback.
 
@@ -40,4 +40,4 @@
 
 - A fixed 4.5s source-video buffer is not a translation SLA. Source utterance slots enforce starts and drop late speech/tails; they can lose words and do not supply semantic word alignment. See [provider guidance](../../palabra-guidance.md).
 
-Optional Gemini fitting changes only future uncommitted PCM and trims already received near-zero quiet, preserving pitch and the shared model/publisher ledger. The experimental ceiling is up to 2.5× with a separate fixed Gemini delay; this cannot guarantee complete translated speech. Inspect per-utterance required/applied rates, quiet removal, deadline reserve, last voiced arrival and sanitized provider errors, and listen to the comparison before promoting a test. Preset voice and source-language hints are optional translation settings, not API speed controls.
+Optional local speech fitting changes only future uncommitted PCM and trims already received near-zero quiet, preserving pitch and the shared model/publisher ledger. Gemini has an experimental ceiling up to 2.5× with a separate fixed delay; Palabra has a separate optional ceiling up to 1.5×; this cannot guarantee complete translated speech. Inspect per-utterance required/applied rates, quiet removal, deadline reserve, last voiced arrival and sanitized provider errors, and listen to the comparison before promoting a test. Preset voice and source-language hints are optional translation settings, not API speed controls.

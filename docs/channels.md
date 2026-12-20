@@ -53,13 +53,13 @@ immutable sample ledger. Opus/H.264 change received bytes; hashes verify SDK inp
 
 ## Status and mute
 
-Warm-up collects eight natural closed-mouth observations. Until replacement is ready, the processing region is covered on the current delayed source frame. **Generated mouth active** identifies a generated frame; silent committed PCM settles its pose to neutral.
+Warm-up collects eight natural closed-mouth observations. Until replacement is ready, the current delayed original frame remains visible. **Generated mouth active** identifies a generated frame; silent committed PCM settles its pose to neutral.
 
-Tracking/coverage failure or a missed render covers the region on the CURRENT source frame, preserving body/background motion instead of substituting a frozen snapshot. Camera mode without a configured region uses a conservative full-frame cover. Clear scene explicitly discards calibration and old queued generated frames, then collects a new reference. Motion and tracking loss never clear calibration automatically. Covers are degraded output, not successful articulation.
+Tracking/coverage failure or a missed render publishes the CURRENT original frame unchanged, with no generated overlay and no synthetic cover. Original mouth motion can be visible. Clear scene explicitly discards calibration and old queued generated frames, then collects a new reference. Motion and tracking loss never clear calibration automatically. Original-only frames are degraded output, not successful articulation.
 
 Initial acquisition requires a 30px mouth width; an already calibrated identity remains accepted down to 24px, with pose/registration/opacity checks unchanged. This hysteresis avoids repeated rejection around the acquisition boundary. Speech activity is measured from committed translated PCM, independent of the microphone. After the output becomes quiet, the last pose settles to zero over 100ms rather than following idle model fluctuations. A short activity tail preserves word endings.
 
-Generated share, moving-cover counts and fixed-slot drop counters distinguish delivered video from generated articulation and complete speech. Source SDK frames are published once each at their own timestamps +4500ms; they are not resampled onto another FPS grid.
+Generated share, `source_passthrough_frames` and fixed-slot drop counters distinguish delivered video from generated articulation and complete speech. Source SDK frames are published once each at their own timestamps plus the fixed session delay; they are not resampled onto another FPS grid.
 
 **Mute microphone** disables camera audio capture/publication and gates translator input.
 In existing-channel mode **Mute translation input** gates only the server input; it does

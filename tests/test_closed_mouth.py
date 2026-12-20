@@ -148,27 +148,34 @@ class PublishedMouthChecks(unittest.IsolatedAsyncioTestCase):
                 s.translator=None
                 await s.close()
 
-    async def test_actual_publisher_moves_current_source_and_hides_failed_mouth(self):
+    async def test_actual_publisher_preserves_each_original_on_missing_invalid_or_stale_overlay(self):
         with tempfile.TemporaryDirectory() as directory:
             s=LiveSession(SimpleNamespace(work=Path(directory)),'palabra','fr')
             s.epoch=time.monotonic()+.01;s.epoch_ms=1000;s.last_input_video=time.monotonic()
             s.continuity=ClosedMouthVideo(b'blank');s.continuity.update_neutral(b'closed',0)
             s.frames[0]=(b'original-english',{'state':'degraded','mouth_replaced':False})
-            raw=bytes([80])*(s.width*s.height)+bytes([128])*(s.width*s.height//2)
-            for i in range(3):s.video.append((-4000+i*1000/30,i,raw))
+            originals=[bytes([80+i])*(s.width*s.height)+bytes([128])*(s.width*s.height//2) for i in range(7)]
+            s.frames[2]=(b'wrong-frame',dict(state='active',mouth_replaced=True,source_frame_id=1,identity_revision=0))
+            s.frames[3]=(b'old-identity',dict(state='active',mouth_replaced=True,source_frame_id=3,identity_revision=99))
+            s.frames[4]=(b'invalid-state',None)
+            s.frames[5]=(b'valid-overlay',dict(state='active',mouth_replaced=True,source_frame_id=5,identity_revision=0))
+            for i,raw in enumerate(originals):s.video.append((-4500+i*1000/30,i,raw))
             sent=[];done=asyncio.Event()
             async def send(kind,data,*args):
                 sent.append(data)
-                if len(sent)>=3:done.set()
+                if len(sent)>=len(originals):done.set()
             s.output=SimpleNamespace(send=send)
             task=asyncio.create_task(s.video_publish())
             try:
                 await asyncio.wait_for(done.wait(),1)
-                self.assertEqual(len(sent),3)
-                self.assertTrue(all(frame==s.covered_source(raw) for frame in sent))
-                self.assertEqual(s.counts['moving_source_cover_frames'],3)
+                self.assertEqual(sent,originals[:5]+[b'valid-overlay',originals[6]])
+                self.assertEqual(s.counts['source_passthrough_frames'],6)
+                self.assertEqual(s.counts['moving_source_cover_frames'],0)
+                self.assertEqual(s.states['degraded'],6)
+                self.assertFalse(s.latest_state['mouth_hidden'])
+                self.assertTrue(s.latest_state['source_passthrough'])
                 self.assertEqual(s.counts['neutral_hold_frames'],0)
-                self.assertEqual(s.counts['source_return_runs'],0)
+                self.assertEqual(s.counts['source_return_runs'],1)
             finally:
                 task.cancel();await asyncio.gather(task,return_exceptions=True)
                 await s.close()

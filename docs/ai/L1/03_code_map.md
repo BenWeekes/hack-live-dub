@@ -23,6 +23,8 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 
 ## Supporting files
 
+- `scripts/analyse_recording.py`: opt-in full-frame checks and independent Soniox transcription of final received audio; private reports stay beside the recording. See [validation](../../validation.md).
+
 - `live_dub/focused_compositor.py`: internal tracking-region enlargement and matte restoration to the full camera frame.
 - `tests/`: Python lifecycle, HTTP, provider, geometry and synchronization checks.
 - `transport/agora/*_test.go`: native framing, normalization, rate admission and validation.

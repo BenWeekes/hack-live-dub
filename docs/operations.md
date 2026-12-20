@@ -36,7 +36,7 @@ At expiry or failure, tracks and clients close and Start again becomes available
 
 The original preview is live and silent. The dubbed view explicitly identifies its 4.5-second source delay. Inspect source capture/sending FPS, native subscriber interval FPS and received/displayed output separately. Native admission uses SDK timestamps with a two-frame burst allowance; callback arrival jitter alone must not thin valid 30fps input.
 
-Delivered output FPS does not measure generated-mouth coverage. Inspect replacement share, `moving_source_cover_frames`, source-clock fallback counters and `source_timing` admitted/missed utterance starts and discarded samples. A cover is a degraded current source view; the live publisher never holds an old whole-body frame. See [runtime design](design.md) for source VAD slots and provider connection ownership.
+Delivered output FPS does not measure generated-mouth coverage. Inspect replacement share, `source_passthrough_frames`, source-clock fallback counters and `source_timing` admitted/missed utterance starts and discarded samples. Missing/invalid/stale overlays leave the exact original frame visible, including original mouth motion; the live publisher never generates a cover or holds an old whole-body frame. See [runtime design](design.md) for source VAD slots and provider connection ownership.
 
 For missing translation, check input audio level/mute state, provider task status, translated-audio counters and output playback mute. Named component errors retain allowlisted categories/codes and numeric websocket closure codes. Raw provider descriptions, URLs and keys must not be surfaced. Palabra code 202103 indicates session revocation; investigate account/session state rather than silently replaying speech or switching providers. Accepted speech may finish after input mute. For a language switch that stays pending or fails, read `language_switch` in the report: `phase` is `draining` while a dubbed phrase is still open at the provider or queued locally, `error.reason` names a refused, unsent or unacknowledged update, and `dropped_chunks` counts audio that was not for the active target (`inactive_target`) or came from an earlier segment in the same language (`earlier_segment`). `audio_underruns` counts every phrase start after the first, so compare it with the number of phrases before reading it as mid-phrase gaps. `pose_late_frames` counts rendered frames whose following mouth mark had not arrived when rendering started; a share above a few percent of `rendered_frames` means the model read is running late on that host. Use headphones to test physical-room feedback separately from translation routing.
 
@@ -57,7 +57,7 @@ The service uses the installed NVIDIA EGL runtime matching the loaded kernel dri
 
 ## Clearing the face reference
 
-Press **Clear scene** during a session to collect a new closed-mouth reference without restarting translation or changing language. Close your mouth naturally for eight admitted observations. Current source video continues with a neutral processing-region cover until the new reference is ready. Head movement and brief or sustained tracking loss do not clear the reference automatically. Use this button when changing speaker or camera setup; Reset still stops the whole session.
+Press **Clear scene** during a session to collect a new closed-mouth reference without restarting translation or changing language. Close your mouth naturally for eight admitted observations. Current original video remains visible until the new reference is ready. Head movement and brief or sustained tracking loss do not clear the reference automatically. Use this button when changing speaker or camera setup; Reset still stops the whole session.
 
 
 ## Reviewing bounded media trials
@@ -69,7 +69,7 @@ The opt-in runner is `scripts/run_media_trial.py --provider <palabra|gemini> --l
 
 ### Current hosted trial tuning
 
-The host explicitly selects Palabra Delta2 for English → French/Spanish/German, 40ms input packets and 1000ms renderer headroom. Gemini uses `gemini-4-live-translate` with its broader targets. `--palabra-input-chunk-ms` and `--render-headroom-ms` also retain 160/320ms and 240/500ms options for comparison. The source-video clock stays fixed at +4500ms. Late translated utterances and tails are dropped; inspect source-slot counters rather than expecting complete speech.
+The host explicitly selects Palabra Delta2 for English → French/Spanish/German, 40ms input packets and 1000ms renderer headroom. Gemini uses `gemini-4-live-translate` with its broader targets. `--palabra-input-chunk-ms` and `--render-headroom-ms` also retain 160/320ms and 240/500ms options for comparison. The source-video clock stays fixed per session (4500ms standalone default; hosted review uses Palabra 6000ms and Gemini 5500ms). Late translated utterances and tails are dropped; inspect source-slot counters rather than expecting complete speech.
 
 The review player starts nothing on page load, pauses other clips when one plays, and offers chapters for the same-session switching recording. Use the existing site login. Review media directories are restricted to the service user; only allowlisted files below the runtime review root are served. Keep the recordings out of Git, including when updating submission text.
 
@@ -81,10 +81,21 @@ Use `--repeat 3` (without `--source-window` or target changes) for a bounded con
 
 The optional 720p fixture requires `prepare_media_trial.py --include-wide`; it is omitted by default to avoid allocating unused raw frames on the shared host.
 
-Current canonical pose target: `LIVE_DUB_RENDER_FPS=20`, independent of native source/publish and current-frame registration/compositing at the received source cadence (up to 30fps), using 480×270 internal focus for 640×360 output. Current source covers replace old whole-frame holds. Audio stays at 48kHz with fixed +4500ms source slots.
+Current canonical pose target: `LIVE_DUB_RENDER_FPS=20`, independent of native source/publish and current-frame registration/compositing at the received source cadence (up to 30fps), using 480×270 internal focus for 640×360 output. Failed overlays leave current original frames unchanged. Audio stays at 48kHz with fixed +4500ms source slots by default.
 
 For the selected fixed-source review, prepare `scripts/prepare_media_trial.py --source ~/ben2.mov --encoded-source`, then add `--encoded-source --tail 5` to the bounded room-framed runner. This fixture clones three seconds of its first frame and five seconds of its last, uses no B frames, and preserves the unzoomed clip. The native source sends encoded H264 to save CPU; translated output still passes through the live renderer and an independent Agora receiver. MediaPipe runs in one spawned worker process within the inherited service slice.
 
-The source/render workers use the same two-core cap with a 20ms quota period, reducing long throttle stalls without increasing the CPU allowance. The deployed render headroom is 1000ms within the four-and-a-half-second source delay. Full-frame publication retains every received source frame; tracking/render jobs may miss deadlines and then use current-region covers.
+The source/render workers use the same two-core cap with a 20ms quota period, reducing long throttle stalls without increasing the CPU allowance. The deployed render headroom is 1000ms within the four-and-a-half-second source delay. Full-frame publication retains every received source frame; tracking/render jobs may miss deadlines and then publish the original without an overlay.
 
-Gemini catch-up experiments use `GEMINI_MAX_SPEECH_RATE=2.5` with `GEMINI_SOURCE_DELAY_MS=5500`, optional `GEMINI_TRANSLATION_VOICE=Charon` and `GEMINI_SOURCE_LANGUAGE_HINT=en`; Palabra remains on its 4500ms clock and original Delta2 defaults. Exact delay and applied speech rates are reported for every trial. Pre-warmed captures use `--lead 10` and its matching encoded fixture. Keep the preserved baseline when comparing speech intelligibility and verify both runtime EOF enforcement and received output. Experimental captures have visible render fallbacks and missing speech, so they do not replace the cleaner selected recordings automatically.
+Gemini catch-up experiments use `GEMINI_MAX_SPEECH_RATE=2.5` with `GEMINI_SOURCE_DELAY_MS=5500`, optional `GEMINI_TRANSLATION_VOICE=Charon` and `GEMINI_SOURCE_LANGUAGE_HINT=en`; Palabra keeps upstream Delta2 defaults and uses `PALABRA_SOURCE_DELAY_MS=6000` with optional local catch-up via `PALABRA_MAX_SPEECH_RATE=1.5`. Exact delay and applied speech rates are reported for every trial. Pre-warmed captures use `--lead 10` and its matching encoded fixture. Keep the preserved baseline when comparing speech intelligibility and verify both runtime EOF enforcement and received output. Experimental captures have visible render fallbacks and missing speech, so they do not replace the cleaner selected recordings automatically.
+
+## Independent recording analysis
+
+After native capture stops, run the opt-in analyzer inside `mouth-live.slice`:
+
+```bash
+uv run python scripts/analyse_recording.py .run/reviews/<batch>/<clip>.mp4 \
+  --language fr --env-file /private/path/to/stt.env
+```
+
+The supplied private file must contain `SONIOX_API_KEY`. The script extracts audio from the final received MP4, uploads it to Soniox (`stt-async-v5` by default), saves timestamped independent tokens, deletes the remote job/file, and scans the entire decoded video for flat covers, black output and runs of identical frames. Audio silence/clipping and optional disagreement with provider captions are diagnostics, not a naturalness/translation/lip-sync guarantee. Read the transcript against the original, inspect problem frames and record unresolved omissions before promoting a clip. The script never loads provider captions as STT context. Private `.analysis.json` reports must stay ignored.

@@ -3,6 +3,27 @@
 These checks describe the standalone runtime and its current verification scope. They separate package and
 channel functionality from continuous mouth quality. No A2C model/data is part of the export.
 
+## Original-frame fallback and independent final-recording checks
+
+The live publisher now uses the exact current original I420 frame when the generated overlay is missing, invalid, has no state, belongs to another source frame, or has an old identity. No grey processing-region rectangle or full-frame cover is generated. Original mouth motion is visible on these degraded frames and is counted as `source_passthrough_frames`, not replacement. A publisher regression injects all failure cases, a valid overlay and a subsequent failure, checking unchanged bytes, current-frame ordering and source-return diagnostics.
+
+Every final received MP4 below was independently transcribed with Soniox `stt-async-v5`, using only a language hint and no expected transcript/provider captions as a prompt. Uploaded audio/jobs were deleted after fetching results. Every decoded content frame was scanned for the former flat grey cover and black output; none were found. No run of three identical decoded frames and no clipped audio samples were detected. The old and new French Palabra frames were visually compared at 14.9, 15.3 and 15.7 seconds; additional spot checks cover all four takes at 1, 7, 15.3, 16 and 19 seconds. The earlier grey boxes are visible in the preserved before images and absent from the replacement frames. This does not establish natural mouth motion or phoneme alignment.
+
+| Final received recording | Fixed delay | Peak local rate | Content frames scanned | Grey / black frames | Generated after activation |
+| --- | --- | --- | --- | --- | --- |
+| French / Palabra · `buffer6-fit15-palabra-fr` | 6000ms | 1.50× | 625 | 0 / 0 | 99.79% |
+| German / Palabra · `buffer6-fit15-palabra-de` | 6000ms | 1.50× | 626 | 0 / 0 | 78.14% |
+| French / Gemini · `original-fallback-v1-gemini-fr` | 5500ms | 2.50× | 625 | 0 / 0 | 81.19% |
+| German / Gemini · `original-fallback-v2-gemini-de` | 5500ms | 2.50× | 626 | 0 / 0 | 73.03% |
+
+Generated share is measured over each whole activated trial, whereas the frame scan covers the exported content window. Content remains 20.867 seconds within one-frame/container rounding; there is no offline speech speed-up or video resampling to hide a live overrun. All four passed the calibrated received energetic EOF check. Palabra retains upstream Delta2 defaults, with optional local fitting now tested at 1.5× and a 6000ms fixed buffer. Gemini uses 5500ms and a 2.5× ceiling. Different provider takes/latency/settings make this an iteration, not a controlled single-factor comparison.
+
+The independent transcripts recover the full core message and closing for both final Palabra languages. French Gemini recovers the core message and closing; German Gemini recovers the core message and thanks but omits the final “see you later,” so it fails complete speech retention. Proper-name disagreement (Ben/LiveDub/Hack Day) and occasional wording differences still require listening adjudication; STT is not a human audio audition or proof of naturalness. Earlier 4500ms German Palabra trials lost the content-consumption phrase. One measured phrase received 7.54 seconds of PCM for a 5.36-second source slot, with the last energetic delivery 1107ms after the ending commitment deadline; the modest 1.3× limit alone could not repair that missing material. The final 6000ms/1.5× test recovers that phrase in independent STT. No claim is made that every future phrase will fit.
+
+One failed German recording exposed damaged positive LDT1 metadata (approximately 5.9×10^18 ms). The native bridge now checks duplicated capture/presentation agreement and a Unix-ms 2000–2100 range before rate limiting/forwarding; corrupt metadata falls back to SDK timing. Native tests include the observed scale, mismatched fields and out-of-range epochs. Failed recordings and startup timeouts are retained as failures, not quality passes. Trial metadata now distinguishes canonical render FPS from transport FPS.
+
+[Independent transcripts, full analysis and before/after frames](https://sa-dev.agora.io/live-dub/review/ben2-quality-20261220/) accompany the updated [Palabra review](https://sa-dev.agora.io/live-dub/review/ben2-palabra-selected-20261220/) and [Gemini comparison](https://sa-dev.agora.io/live-dub/review/ben2-gemini-catchup-20261220/). Previous page versions and recordings remain linked. Current Python verification runs 211 checks with one GPU check skipped by default; native checks/build pass. Browser checks retain passive loading, full-frame posters, title/video-only 2×2 layout, seeking, one-at-a-time playback and mobile layout. Export audit covers the updated source package, excluding recordings and private STT credentials/results.
+
 ## Current source-clock comparison (December 20)
 
 The selected 2×2 page retains the clean `stable-*` native Agora recordings below plus original English. Complete viewing-copy pixel scans found zero flat processing-region cover frames in these three selected clips. This one-subject result does not establish universal no-flicker performance. All previous recordings remain available. Each uses full source framing and a finite source window; viewing copies match the 20.867-second input within container/frame rounding. Published PCM enforces the declared end. Review audio uses a sample clock anchored to published PCM onset, not an independent end-to-end latency measurement.
@@ -13,7 +34,7 @@ The selected 2×2 page retains the clean `stable-*` native Agora recordings belo
 | `stable-v1-palabra-es` | 4000ms | 100.00% | 16.812ms |
 | `stable-v5-gemini-fr` | 4500ms | 100.00% | 18.459ms |
 
-All three completed the finite-window recording check. Coverage excludes current-source protective covers and does not prove natural motion or phoneme accuracy. Current verification runs 210 Python checks, with one GPU check opt-in. Historical measurements below retain their named scope. Gallery browser checks confirm four full-framing posters, large 2×2 desktop layout, mobile layout, passive load, seeking and one-at-a-time playback.
+All three completed the finite-window recording check. Coverage excludes current-source protective covers and does not prove natural motion or phoneme accuracy. Current verification runs 211 Python checks, with one GPU check opt-in. Historical measurements below retain their named scope. Gallery browser checks confirm four full-framing posters, large 2×2 desktop layout, mobile layout, passive load, seeking and one-at-a-time playback.
 
 ## Current-frame flicker recovery
 

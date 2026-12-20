@@ -17,10 +17,10 @@ Composite + translated audio -> separate Agora output -> browser
 
 - Source and output use separate channels to avoid subscribing to generated output as input.
 - Publisher and model readers consume the same committed translated samples; hashes compare equal sample positions.
-- The model reads the immutable ledger through render headroom +240ms. Fixed source utterance slots start at source onset plus the session delay (4500ms default; optional longer Gemini buffer); unready starts and excess tails are dropped. Both readers consume the same committed cuts/silence. See runtime design for the effective provider budget.
+- The model reads the immutable ledger through render headroom +240ms. Fixed source utterance slots start at source onset plus the session delay (4500ms default; optional longer provider buffer); unready starts and excess tails are dropped. Both readers consume the same committed cuts/silence. See runtime design for the effective provider budget.
 - Source VAD utterances own isolated prewarmed provider connections. This provides verified audio ownership for both providers. A Palabra target change waits for the playable source slot, then prepares a new target connection.
 - Passive closed-mouth observations adapt the reference lower face to a live speaker without a prepared presenter asset.
-- Original preview is live and silent. Dubbed video has a fixed session source delay (4500ms default; Gemini can be configured longer); provider translation latency varies.
+- Original preview is live and silent. Dubbed video has a fixed session source delay (4500ms default; each provider can be configured longer); provider translation latency varies.
 - EGL rendering, isolated source tracking, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.
 
 The live composite covers calibrated skin across both cheeks and the chin, with a feather only at the lower-face boundary. Source muscle motion inside that opaque region is replaced; upper-face expression and rigid head pose remain live.
@@ -31,14 +31,14 @@ The live unlit mouth attenuates bright interior highlights and gently lifts cavi
 
 ## Lifetime and readiness
 
-One controller admits one session for at most three minutes including startup. Calibration clears only through Clear scene. Current delayed source video continues at up to 30fps; failed/missing face replacement covers the processing region on that current frame. No old whole-frame snapshot is published. Canonical rig pose refresh is bounded separately, with current-frame registration and jaw warp. Speech activity follows committed translated PCM. Pressure stops media while keeping the controller available.
+One controller admits one session for at most three minutes including startup. Calibration clears only through Clear scene. Current delayed source video continues at up to 30fps; failed/missing face replacement leaves that exact original frame visible. No synthetic cover or old whole-frame snapshot is published. Canonical rig pose refresh is bounded separately, with current-frame registration and jaw warp. Speech activity follows committed translated PCM. Pressure stops media while keeping the controller available.
 
 ## Related Deep Dives
 
 - [Runtime design and decisions](../../design.md)
 - [Channel routing and readiness](../../channels.md)
 
-Existing-channel input can use an internal processing region via `FocusedCompositor`. Only generated colour and its alpha matte return to the full original camera frame; the complete current source frame is preserved outside generated support or a degraded cover. This improves small-face registration without zooming the displayed view. Native resolution stays 640×360 on the shared host.
+Existing-channel input can use an internal processing region via `FocusedCompositor`. Only generated colour and its alpha matte return to the full original camera frame; the complete current source frame is preserved outside generated support, and everywhere when the overlay is unavailable. This improves small-face registration without zooming the displayed view. Native resolution stays 640×360 on the shared host.
 
 The calibrated matte extends below the chin onto upper-neck texture, with a curved feather and opaque generated-chin checks. Full-frame restoration carries jaw/neck warp support as well as generated skin; otherwise a static chin seam can remain even while translated output is silent.
 
@@ -54,15 +54,15 @@ Source frame + original PTS
          no  -> track up to 3 full detections onto this current image
                 forward/backward checks + same rigid/frontal gates
        valid composite + matching source/identity -> publish generated result
-       otherwise -> current source with opaque region cover; count degraded
+       otherwise -> exact current original, no overlay; count degraded
 ```
 
 Full detections own the reference store. Flow estimates are used for their current frame only and are never chained into future references. Future source observations may already be buffered, but their image pixels never become current output skin/body pixels. Only the calibrated generated atlas/rig supplies replacement colour. The internal focused region is restored by a support matte into the complete original frame; the page layout and display framing are independent of tracking resolution.
 
-The cover is a conservative last resort that can look like a dark flashing rectangle. It must not be confused with successful generated replacement. Recover a transient observation failure using another independently verified current-frame registration; do not freeze a whole frame, reveal the source mouth, relax frontal/coverage gates, or shift the audio clock to conceal it. Long tracking loss and invalid coverage can still require the degraded cover. See [runtime design](../../design.md) for ownership and [validation](../../validation.md) for measured limits.
+The current original is always the base image. An unavailable, invalid or stale overlay is omitted, leaving original mouth motion visible; no dark rectangle is synthesized. `source_passthrough_frames` and source-return runs measure this degraded state separately from generated replacement. Recover a transient observation failure using another independently verified current-frame registration; do not freeze a whole frame, relax frontal/coverage gates, or shift the audio clock to conceal it. See [runtime design](../../design.md) for ownership and [validation](../../validation.md) for measured limits.
 
 Calibration and its eight admitted closed-mouth samples persist through transient render/tracking failures. Readiness is scoped to the identity revision; a scene-generation boundary guards queued/in-flight rendering before and after owner work. Rejected direct poses must agree with recovery geometry, and neighbour crops are lazy. Clear scene explicitly invalidates the identity. Prepared output is admitted only for its matching source frame and current identity revision. The shared two-core budget bounds tracking/render/native work; transport FPS alone is not generated-face continuity.
 
-Gemini-only optional duration fitting sits between staged provider PCM and immutable ledger commitment. A per-utterance, single-threaded Rubber Band converter changes speech tempo with pitch scale fixed at 1; source slots, video PTS and both ledger readers retain one timeline. Unready starts, late deliveries and speech exceeding the configured rate ceiling still drop. Palabra retains its defaults. [Gemini guidance](../../gemini-guidance.md) owns the external dependency, rate settings and diagnostic interpretation.
+Optional provider-local duration fitting sits between staged provider PCM and immutable ledger commitment. A per-utterance, single-threaded Rubber Band converter changes speech tempo with pitch scale fixed at 1; source slots, video PTS and both ledger readers retain one timeline. Unready starts, late deliveries and speech exceeding the configured rate ceiling still drop. Palabra retains its upstream defaults with separate optional local fitting capped at 1.5×. [Gemini guidance](../../gemini-guidance.md) owns the external dependency, rate settings and diagnostic interpretation.
 
-Valid publisher timestamps preserve cadence, checked against recent active-video frame periods and common SDK timestamp deltas. Static warm-up gaps cannot teach the active-video cadence; bounded rejection events expose clock repairs. Rejecting one bad metadata timestamp never rebases every later frame. A verified-cadence fallback avoids squeezing a burst of frames into a few milliseconds; the original anchor still binds finite-source EOF. Gemini can use its own fixed 5500ms buffer while Palabra stays at 4500ms; both its slots and video use that same session value.
+Valid publisher timestamps preserve cadence, checked against recent active-video frame periods and common SDK timestamp deltas. Static warm-up gaps cannot teach the active-video cadence; bounded rejection events expose clock repairs. Rejecting one bad metadata timestamp never rebases every later frame. A verified-cadence fallback avoids squeezing a burst of frames into a few milliseconds; the original anchor still binds finite-source EOF. The hosted review uses fixed 5500ms for Gemini and 6000ms for Palabra; both its slots and video use that same session value.

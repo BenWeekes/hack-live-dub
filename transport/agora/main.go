@@ -59,8 +59,12 @@ func h264KeyFrame(data []byte) bool {
 
 func preservedPTS(metadata []byte) int64 {
 	if len(metadata) >= 20 && string(metadata[:4]) == "LDT1" {
+		capture := int64(binary.LittleEndian.Uint64(metadata[4:12]))
 		stamp := int64(binary.LittleEndian.Uint64(metadata[12:20]))
-		if stamp >= 0 {
+		// Publishers duplicate one Unix-ms epoch in both fields. Reject damaged
+		// SEI before rate limiting or forwarding it as the original clock. In
+		// particular, a huge positive value can overflow nanosecond arithmetic.
+		if capture == stamp && stamp >= 946684800000 && stamp < 4102444800000 {
 			return stamp
 		}
 	}

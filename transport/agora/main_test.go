@@ -104,6 +104,7 @@ func TestAnnexBFrameClassification(t *testing.T) {
 func TestPreservedPresentationClockForBurstAdmission(t *testing.T) {
 	metadata := make([]byte, 20)
 	copy(metadata, "LDT1")
+	binary.LittleEndian.PutUint64(metadata[4:12], 1800000000033)
 	binary.LittleEndian.PutUint64(metadata[12:20], 1800000000033)
 	if preservedPTS(metadata) != 1800000000033 {
 		t.Fatal("original presentation clock lost")
@@ -114,5 +115,17 @@ func TestPreservedPresentationClockForBurstAdmission(t *testing.T) {
 	binary.LittleEndian.PutUint64(metadata[12:20], ^uint64(0))
 	if preservedPTS(metadata) != -1 {
 		t.Fatal("negative original clock accepted")
+	}
+	for _, stamp := range []uint64{0, 5927150541552723000, 4102444800000} {
+		binary.LittleEndian.PutUint64(metadata[4:12], stamp)
+		binary.LittleEndian.PutUint64(metadata[12:20], stamp)
+		if preservedPTS(metadata) != -1 {
+			t.Fatal("implausible clock accepted")
+		}
+	}
+	binary.LittleEndian.PutUint64(metadata[4:12], 1800000000033)
+	binary.LittleEndian.PutUint64(metadata[12:20], 1800000000066)
+	if preservedPTS(metadata) != -1 {
+		t.Fatal("damaged duplicated clock accepted")
 	}
 }

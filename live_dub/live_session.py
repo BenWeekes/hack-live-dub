@@ -73,7 +73,8 @@ class LiveSession:
 
     def __init__(self, args, provider, language, source_kind="camera", input_channel=None):
         self.args,self.provider,self.language=args,provider,language
-        self.source_video_delay_ms=int(getattr(args,"gemini_source_delay_ms",SOURCE_VIDEO_DELAY_MS)) if provider=="gemini" else SOURCE_VIDEO_DELAY_MS
+        delay_option='gemini_source_delay_ms' if provider=='gemini' else 'palabra_source_delay_ms'
+        self.source_video_delay_ms=int(getattr(args,delay_option,SOURCE_VIDEO_DELAY_MS))
         self.width=int(getattr(args,'video_width',640))
         if self.width not in (640,960,1280):raise ValueError('Unsupported video width')
         self.height=self.width*9//16
@@ -99,6 +100,9 @@ class LiveSession:
         if provider=='gemini':
             max_rate=float(getattr(args,'gemini_max_speech_rate',1.))
             self.slots=SourceSlots(max_rate=max_rate,base_rate=min(1.1,max_rate),delay_ms=self.source_video_delay_ms)
+        elif provider=='palabra':
+            max_rate=float(getattr(args,'palabra_max_speech_rate',1.))
+            self.slots=SourceSlots(max_rate=max_rate,base_rate=1.,delay_ms=self.source_video_delay_ms)
         self.slots.on_audio=self.received_slot_audio
         self.input_run_start=None;self.input_run_received=0;self.input_run_sent=0
         self.activity=SpeechActivity();self.continuity=None;self.neutral_revision=-1
@@ -505,20 +509,6 @@ class LiveSession:
         cutoff=output_ms-self.source_video_delay_ms
         return next((item for item in reversed(self.video) if item[0]<=cutoff),None)
 
-    def covered_source(self,data):
-        """Keep the current body/background; hide unregistered source-face motion.
-
-        A fixed opaque processing-region cover is deliberately conservative when
-        tracking is unavailable. No old whole-frame snapshot is ever substituted.
-        """
-        image=np.frombuffer(data,'u1').copy()
-        x,y,w,h=getattr(self.visual,'region',(0,0,self.width,self.height))
-        x,y=x//2*2,y//2*2;w,h=(w+1)//2*2,(h+1)//2*2
-        image[:self.width*self.height].reshape(self.height,self.width)[y:y+h,x:x+w]=64
-        for offset in (self.width*self.height,self.width*self.height*5//4):
-            image[offset:offset+self.width*self.height//4].reshape(self.height//2,self.width//2)[y//2:(y+h)//2,x//2:(x+w)//2]=128
-        return image.tobytes()
-
     async def model_pump(self):
         while True:
             until=self.model_read_until()
@@ -661,12 +651,14 @@ class LiveSession:
             await asyncio.sleep(max(0,self.epoch+ms/1000-time.monotonic()))
             previous=source_id
             frame,state=self.frames.pop(source_id,(None,None))
-            if frame is None or not state.get('mouth_replaced') or state.get('source_frame_id')!=source_id or state.get('identity_revision')!=getattr(self.visual,'identity_revision',0):
-                frame=self.covered_source(raw)
+            if frame is None or not state or not state.get('mouth_replaced') or state.get('source_frame_id')!=source_id or state.get('identity_revision')!=getattr(self.visual,'identity_revision',0):
+                # The current source is the base image. An unavailable, invalid
+                # or stale overlay must never replace it with a synthetic cover.
+                frame=raw
                 state=dict(state='degraded',reason=(state or {}).get('reason') or 'render_deadline_missed',
-                    mouth_replaced=False,mouth_hidden=True,source_frame_id=source_id,moving_source_cover=True,
+                    mouth_replaced=False,mouth_hidden=False,source_frame_id=source_id,source_passthrough=True,
                     samples=(state or {}).get('samples',0),face_detected=(state or {}).get('face_detected',False))
-                self.counts['moving_source_cover_frames']+=1
+                self.counts['source_passthrough_frames']+=1
             else:state=dict(state,mouth_hidden=True,neutral_hold=False)
             stamp=self.epoch_ms+round(ms)
             await self.output.send(2,frame,stamp,stamp,self.width,self.height)

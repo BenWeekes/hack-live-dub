@@ -80,6 +80,19 @@ class SlotChecks(unittest.TestCase):
 
 
 class ConnectionChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_delay_and_fitting_settings_are_independent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args=SimpleNamespace(work=Path(directory),palabra_source_delay_ms=6000,palabra_max_speech_rate=1.5,
+                gemini_source_delay_ms=5500,gemini_max_speech_rate=2.5)
+            for provider,delay,speed in [('palabra',6000,1.5),('gemini',5500,2.5)]:
+                session=LiveSession(args,provider,'fr')
+                try:
+                    self.assertEqual(session.source_video_delay_ms,delay)
+                    session.slots.open(1,0)
+                    self.assertEqual(session.slots.slots[1].start,delay*48)
+                    self.assertEqual(session.slots.max_rate,speed)
+                finally:await session.close()
+
     async def test_provider_audio_is_owned_by_source_utterance_not_arrival_order(self):
         adapters=[]
         class Adapter:
@@ -107,19 +120,12 @@ class ConnectionChecks(unittest.IsolatedAsyncioTestCase):
         finally:await t.close()
         self.assertFalse(t.connections)
 
-    async def test_fallback_uses_current_source_body_and_hides_face_without_old_snapshot(self):
+    async def test_render_target_does_not_reduce_original_video_rate(self):
         with tempfile.TemporaryDirectory() as directory:
             session=LiveSession(SimpleNamespace(work=Path(directory),render_fps=20),'palabra','es')
             try:
                 self.assertEqual(session.fps,30)
                 self.assertEqual(session.render_fps,20)
-                session.visual=SimpleNamespace(region=(128,36,384,216))
-                raw=bytearray(pcm(640*360*3//4,321))
-                covered=session.covered_source(raw)
-                self.assertEqual(covered[:100],bytes(raw[:100]))
-                self.assertNotEqual(covered,bytes(raw))
-                raw[50]=37
-                self.assertEqual(session.covered_source(raw)[50],37)
             finally:
                 session.visual=None
                 await session.close()

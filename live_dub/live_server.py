@@ -214,6 +214,8 @@ def arguments():
     p.add_argument('--processing-region',type=processing_region,default=os.getenv('LIVE_DUB_PROCESSING_REGION') or None)
     p.add_argument('--render-headroom-ms',type=int,choices=[160,240,500,1000],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
     p.add_argument('--gemini-max-speech-rate',type=float,choices=[1.,1.25,1.5,1.6,1.8,2.,2.5],default=float(os.getenv('GEMINI_MAX_SPEECH_RATE','1')))
+    p.add_argument('--palabra-max-speech-rate',type=float,choices=[1.,1.1,1.2,1.3,1.5],default=float(os.getenv('PALABRA_MAX_SPEECH_RATE','1')))
+    p.add_argument('--palabra-source-delay-ms',type=int,choices=[4500,5000,5500,6000],default=int(os.getenv('PALABRA_SOURCE_DELAY_MS','4500')))
     p.add_argument('--gemini-source-delay-ms',type=int,choices=[4500,5000,5500,6000],default=int(os.getenv('GEMINI_SOURCE_DELAY_MS','4500')))
     p.add_argument('--adaptive-mouth-mask',action='store_true')
     p.add_argument('--deferred-calibration',action='store_true')

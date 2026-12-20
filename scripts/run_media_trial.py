@@ -111,12 +111,12 @@ a{color:#a9d4ff}button{padding:8px;margin:3px;background:#203049;color:#eef;bord
 <h1>Ben2 · Live Dub language review</h1><p><a href="../ben2-selected-20261219/">Selected German, Spanish and French clips with original English</a></p><p>Same source, two translation providers, seven target languages.
 Each recording uses real-time native Agora publication, the deployed translation/A2C renderer, and a separate native Agora receiver.
 These are measured engineering trials; generated-frame coverage and provider captions do not prove perceptual lip sync or translation accuracy.</p>
-<p><b>Video buffer: 2.5 seconds.</b> First-audio timing is measured per clip. English echo and German Delta2 exceed that budget in these runs; the recordings and numbers remain visible.</p><nav><a href="#lang-fr">French</a> · <a href="#lang-es">Spanish</a> · <a href="#lang-de">German</a> · <a href="#lang-en">English</a> · <a href="#lang-zh">Chinese</a> · <a href="#lang-ja">Japanese</a> · <a href="#lang-tr">Turkish</a></nav><details><summary>Test setup and measurement limits</summary><p><b>Source preparation:</b> your 20.9-second clip has a three-second silent closed-frame calibration lead-in and a ten-second silent tail.
+<p><b>Timing varies by recording.</b> Each report records the fixed source-video delay and first-audio timing. Historical takes can contain covers, speech cuts or freezes; they remain available for comparison.</p><nav><a href="#lang-fr">French</a> · <a href="#lang-es">Spanish</a> · <a href="#lang-de">German</a> · <a href="#lang-en">English</a> · <a href="#lang-zh">Chinese</a> · <a href="#lang-ja">Japanese</a> · <a href="#lang-tr">Turkish</a></nav><details><summary>Test setup and measurement limits</summary><p><b>Source preparation:</b> the 20.9-second clip uses a bounded silent calibration lead and drain; each report records their durations. Current pre-warmed tests use a ten-second lead excluded from viewing copies.
 Face framing uses a fixed 1120×630 crop at (400,120) from the original 1920×1080 video, then scales to 640×360.
 It gives the face enough pixels to calibrate. Room framing keeps the full image. The crop is in the source publisher.</p>
-<p><b>Viewing:</b> established output never falls back to original lips. Closed-mouth holds are protective freezes.
+<p><b>Viewing:</b> current live output uses the exact original frame when a valid matching overlay is unavailable. Original mouth motion can therefore be visible. Earlier recordings used grey covers or closed-frame freezes and retain their original behavior.
 Clips trim initial calibration only when its exact timestamp is available; view_start_seconds records that trim.
-Current dubbed source video is delayed 2.5 seconds (older baseline clips used 2.0); provider latency varies. Source/counter timing includes lead-in and tail.
+Current defaults are 4.5 seconds, with a separately configured Gemini buffer; historical delays differ. Provider latency varies. Source/counter timing includes lead-in and tail.
 The first-audio measurement is a sustained energy onset (PCM16 RMS ≥160 for 20ms), not independent speech recognition or a per-word latency guarantee. No media autoplays; playing one clip pauses the others. Reload to see completed trials.</p></details>
 <details><summary>Original source and face-framed input</summary><div class="pair"><video controls playsinline preload="none" src="source.mp4"></video>
 <video controls playsinline preload="none" src="source-face.mp4"></video></div></details>
@@ -205,7 +205,8 @@ async def trial(args):
             result['source_video_delay_ms']=started.get('source_video_delay_ms',2000)
             result['translation_model']=started.get('translation_model')
             result['render_headroom_ms']=started.get('render_headroom_ms')
-            result['render_fps']=started.get('fps')
+            result['render_fps']=started.get('render_fps')
+            result['video_fps']=started.get('fps')
             result['audio_continuation_ms']=started.get('audio_continuation_ms')
             result['provider_input_chunk_ms']=started.get('provider_input_chunk_ms')
             result['processing_region']=started.get('processing_region')
