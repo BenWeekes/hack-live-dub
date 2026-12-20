@@ -37,3 +37,5 @@ One controller admits one session. Its lifetime includes startup and is capped a
 
 - [Runtime design and decisions](../../design.md)
 - [Channel routing and readiness](../../channels.md)
+
+Existing-channel input can use an internal processing region via `FocusedCompositor`. Only generated colour and its alpha matte return to the full original camera frame; closed holds keep the whole matching frame. This improves small-face registration without zooming the displayed view. Native resolution stays 640×360 on the shared host.

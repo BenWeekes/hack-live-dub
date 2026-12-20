@@ -22,6 +22,7 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 
 ## Supporting files
 
+- `live_dub/focused_compositor.py`: internal tracking-region enlargement and matte restoration to the full camera frame.
 - `tests/`: Python lifecycle, HTTP, provider, geometry and synchronization checks.
 - `transport/agora/*_test.go`: native framing, normalization, rate admission and validation.
 - `scripts/run_media_trial.py`: opt-in native Agora publication/recording and authenticated review summaries.

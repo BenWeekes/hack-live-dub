@@ -64,13 +64,19 @@ Press **Clear scene** during a session to collect a new closed-mouth reference w
 
 Review outputs live at `/live-dub/review/<batch>/` behind the existing site login. Recordings, captions and summaries stay in ignored `.run/reviews/`, never Git. Each trial identifies provider, target, source framing, code revision and whether translated audio and generated video were actually produced. A completed transport is not automatically a quality pass. Summaries distinguish a translation-only result with no calibrated replacement.
 
-The opt-in runner is `scripts/run_media_trial.py --provider <palabra|gemini> --language <code> --label <unique-label> --framing <room|face>`. First run `scripts/prepare_media_trial.py --source ~/ben2.mov` inside the same slice. The runner uses prepared `ben2-fixture`/`ben2-framed` raw media under `.run/`; face framing is the documented fixed crop of Ben's supplied 1920×1080 clip, not a renderer-quality change. Run it inside the existing shared slice with single-threaded BLAS/OpenMP settings. Use a new label per measured iteration. Keep each invocation bounded and inspect results before selecting improvements.
+The opt-in runner is `scripts/run_media_trial.py --provider <palabra|gemini> --language <code> --label <unique-label> --framing room --source-window`. First run `scripts/prepare_media_trial.py --source ~/ben2.mov` inside the same slice. The runner uses the full-frame `ben2-fixture`; historical `ben2-framed` raw media under `.run/`; face framing is the documented fixed crop of Ben's supplied 1920×1080 clip, not a renderer-quality change. Run it inside the existing shared slice with single-threaded BLAS/OpenMP settings. Use a new label per measured iteration. Keep each invocation bounded and inspect results before selecting improvements.
 
 
 ### Current hosted trial tuning
 
-The host explicitly selects Palabra Delta2 for English → French/Spanish/German, 160ms input packets and 160ms renderer headroom. Gemini uses `gemini-4-live-translate` with its broader targets. `--palabra-input-chunk-ms` and `--render-headroom-ms` also retain 320ms/240ms options for comparison. The source-video buffer stays fixed at 2500ms. Audio delivery remains provider-dependent; the review page shows measured onset misses rather than claiming a fixed speech latency.
+The host explicitly selects Palabra Delta2 for English → French/Spanish/German, 40ms input packets and 160ms renderer headroom. Gemini uses `gemini-4-live-translate` with its broader targets. `--palabra-input-chunk-ms` and `--render-headroom-ms` also retain 160/320ms and 240ms options for comparison. The source-video buffer stays fixed at 2500ms. Audio delivery remains provider-dependent; the review page shows measured onset misses rather than claiming a fixed speech latency.
 
 The review player starts nothing on page load, pauses other clips when one plays, and offers chapters for the same-session switching recording. Use the existing site login. Review media directories are restricted to the service user; only allowlisted files below the runtime review root are served. Keep the recordings out of Git, including when updating submission text.
 
 Audio gap investigation: inspect `audio_delivery` arrival/start/gap summaries and `midphrase_audio_underruns`, not total underruns alone. New Palabra speech has a 1200ms continuation reserve beyond the model horizon; Gemini and older v3/v4 recordings use 120ms. Keep bounded media trials sequential and avoid overlapping GPU tests, browsers or compilation with timing measurements.
+
+The shared host keeps complete 640×360 display framing and enables `LIVE_DUB_PROCESSING_REGION=0.2,0.1,0.6,0.6` for existing-channel sources. This enlarges only internal tracking and restores generated colour through its matte. The primary comparison clips have explicit posters and retain only the source-time window plus any late spoken ending, with that overrun stated. The full diagnostic capture remains linked.
+
+Use `--repeat 3` (without `--source-window` or target changes) for a bounded continuous-source capacity check. It joins three copies without added silence between them, then drains once. The three-minute controller cap still applies.
+
+The optional 720p fixture requires `prepare_media_trial.py --include-wide`; it is omitted by default to avoid allocating unused raw frames on the shared host.

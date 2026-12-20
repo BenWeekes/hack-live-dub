@@ -10,6 +10,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,required=True)
     p.add_argument('--batch',default='ben2-20261219')
+    p.add_argument('--include-wide',action='store_true',help='Also prepare the large optional 720p diagnostic fixture')
     args=p.parse_args()
     if 'mouth-live.slice' not in Path('/proc/self/cgroup').read_text():
         raise SystemExit('Run inside the existing mouth-live.slice')
@@ -23,8 +24,10 @@ def main():
     root=Path(__file__).resolve().parents[1]
     review=root/'.run'/'reviews'/args.batch
     review.mkdir(parents=True,exist_ok=True,mode=0o700)
-    for name,filter,name_mp4 in [('ben2-fixture','scale=640:360,fps=30','source.mp4'),
-        ('ben2-framed','crop=1120:630:400:120,scale=640:360,fps=30','source-face.mp4')]:
+    fixtures=[('ben2-fixture','scale=640:360,fps=30','source.mp4'),
+        ('ben2-framed','crop=1120:630:400:120,scale=640:360,fps=30','source-face.mp4')]
+    if args.include_wide:fixtures.append(('ben2-wide','scale=1280:720,fps=30','source-wide.mp4'))
+    for name,filter,name_mp4 in fixtures:
         directory=root/'.run'/name;directory.mkdir(parents=True,exist_ok=True,mode=0o700)
         base=['ffmpeg','-hide_banner','-loglevel','error','-threads','1','-i',str(source)]
         subprocess.run(base+['-vf',filter,'-pix_fmt','yuv420p','-threads','1','-filter_threads','1',

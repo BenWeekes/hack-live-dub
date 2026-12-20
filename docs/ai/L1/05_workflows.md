@@ -46,3 +46,5 @@ Use `python3 scripts/build_pitch.py` for the portable HTML presentation, and the
 - [Submission and recording](../../../submission/README.md)
 
 Build the four-clip private shortlist with `python3 scripts/build_selected_review.py`; it links the original English and the selected German Gemini, Spanish Delta2 and French Gemini takes without copying media into Git. Run media trials sequentially and finish them before GPU tests/builds, so competing verification work does not distort jitter measurements.
+
+For full-frame trials use `--framing room --source-window` against the 640×360 hosted controller. Keep `--framing face` only for explicitly labeled historical zoomed tests. The wide 1280×720 fixture is diagnostic and requires a controller configured to match. Explicit JPEG posters provide passive page previews.

@@ -10,7 +10,7 @@ The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi d
 
 1. Choose your camera/microphone or an existing Agora publisher, a translation provider, and a target language. Opening the page starts no media.
 2. Press **Start dubbing**. Face forward and close your mouth naturally while eight accepted observations establish the reference.
-3. Compare the live, silent original with the dubbed output. Generated skin covers the lower face from cheek to cheek and down to the chin, with mouth motion driven by translated audio. Head pose and the upper face remain live.
+3. Compare the live, silent original with the dubbed output. Generated skin covers the lower face from cheek to cheek and down to the chin, with mouth motion driven by translated audio. Head pose and the upper face remain live. An optional internal face-processing region retains the complete displayed camera area.
 4. The hosted Palabra Delta2 mode offers French, Spanish and German; Gemini 4 Live Translate offers the broader language choices. With Palabra, choose another language during a pause. The switch waits for the current translated phrase to finish; Gemini keeps its starting language.
 5. Use **Clear scene** when changing speaker or camera setup. Translation continues while a new reference is collected. Motion and tracking loss do not clear calibration automatically. **Reset** stops the whole session and clears the previews.
 

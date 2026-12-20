@@ -193,8 +193,11 @@ def arguments():
     p.add_argument('--sdk-lib',type=Path,default=os.getenv('AGORA_SDK_LIB','.deps/agora-sdk/agora_sdk'))
     p.add_argument('--landmark-delegate',choices=['cpu','gpu'],default='cpu')
     p.add_argument('--palabra-model',choices=['standard','delta2'],default=os.getenv('PALABRA_TRANSLATION_MODEL','standard'))
-    p.add_argument('--palabra-input-chunk-ms',type=int,choices=[160,320],default=int(os.getenv('PALABRA_INPUT_CHUNK_MS','320')))
+    p.add_argument('--palabra-input-chunk-ms',type=int,choices=[40,160,320],default=int(os.getenv('PALABRA_INPUT_CHUNK_MS','320')))
     p.add_argument('--gpu-colour',action='store_true')
+    p.add_argument('--video-width',type=int,choices=[640,960,1280],default=int(os.getenv('LIVE_DUB_VIDEO_WIDTH','640')))
+    from .focused_compositor import processing_region
+    p.add_argument('--processing-region',type=processing_region,default=os.getenv('LIVE_DUB_PROCESSING_REGION') or None)
     p.add_argument('--render-headroom-ms',type=int,choices=[160,240],default=int(os.getenv('RENDER_HEADROOM_MS','240')))
     p.add_argument('--adaptive-mouth-mask',action='store_true')
     p.add_argument('--deferred-calibration',action='store_true')

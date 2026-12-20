@@ -43,6 +43,19 @@ def energetic_onset(pcm, threshold=160, minimum_ms=20):
     return None
 
 
+def energetic_end(pcm, threshold=160, minimum_ms=20):
+    """End of the last sustained energetic run; excludes isolated final clicks."""
+    samples=np.frombuffer(pcm,'<i2').astype(np.float32)
+    blocks=len(samples)//480
+    if not blocks:return None
+    rms=np.sqrt(np.mean(samples[:blocks*480].reshape(blocks,480)**2,axis=1))
+    run=0;end=None
+    for index,level in enumerate(rms):
+        run=run+1 if level>=threshold else 0
+        if run*10>=minimum_ms:end=(index+1)*10
+    return end
+
+
 def dashboard(directory):
     trials=[]
     for path in sorted(directory.glob('*.json'),key=lambda p:p.stat().st_mtime):
@@ -62,7 +75,7 @@ def dashboard(directory):
         if len(sequence)>1 and data.get('source_epoch_ms'):
             names=dict(en='English',zh='Chinese',fr='French',es='Spanish',ja='Japanese',de='German',tr='Turkish')
             for index,code in enumerate(sequence):
-                absolute=data['source_epoch_ms']+(data['lead_seconds']+index*(data['clip_seconds']+data['tail_seconds']))*1000+data['source_video_delay_ms']
+                absolute=data['source_epoch_ms']+(data['lead_seconds']+index*data.get('source_phase_seconds',data['clip_seconds']+data['tail_seconds']))*1000+data['source_video_delay_ms']
                 seconds=max(0,(absolute-data['first_packet_clocks']['video']['present'])/1000-data.get('view_start_seconds',0))
                 chapters+=f'<button type="button" data-seek="{seconds:.3f}">Play {names.get(code,code)} segment</button> '
         revision=html.escape(data.get('revision','unknown'))
@@ -157,6 +170,7 @@ async def trial(args):
                   revision=subprocess.check_output(['git','rev-parse','--short','HEAD'],cwd=ROOT,text=True).strip(),
                   source_tree_dirty=bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=no'],cwd=ROOT,text=True).strip()),
                   lead_seconds=3,clip_seconds=0,tail_seconds=args.tail,source_framing=args.framing,
+                  width=WIDTH,height=HEIGHT,
                   recording_clock='received audio sample clock and received video metadata',
                   bitrate_kbps=1200,
                   status='failed')
@@ -175,12 +189,14 @@ async def trial(args):
             await source.start()
             started = await api('/api/start',body)
             session_id = started['id']
+            if (started['width'],started['height'])!=(WIDTH,HEIGHT):raise ValueError('Controller and trial resolutions differ')
             result['media_epoch_ms']=started.get('epoch_ms')
             result['source_video_delay_ms']=started.get('source_video_delay_ms',2000)
             result['translation_model']=started.get('translation_model')
             result['render_headroom_ms']=started.get('render_headroom_ms')
             result['audio_continuation_ms']=started.get('audio_continuation_ms')
             result['provider_input_chunk_ms']=started.get('provider_input_chunk_ms')
+            result['processing_region']=started.get('processing_region')
             out = started['output']
             receiver = AgoraTransport(native,private/'receiver',dict(config,mode='subscribe',
                 app_id=out['app_id'],channel=out['channel'],uid='1105',remote_uid=str(out['publisher_uid']),
@@ -225,7 +241,7 @@ async def trial(args):
                     await asyncio.sleep(.5)
 
             tasks=[asyncio.create_task(record()),asyncio.create_task(poll())]
-            fixture=ROOT/'.run'/('ben2-framed' if args.framing=='face' else 'ben2-fixture')
+            fixture=ROOT/'.run'/('ben2-wide' if args.framing=='wide' else 'ben2-framed' if args.framing=='face' else 'ben2-fixture')
             with (fixture/'video.i420').open('rb') as file:
                 video=mmap.mmap(file.fileno(),0,access=mmap.ACCESS_READ)
                 pcm=(fixture/'audio.pcm').read_bytes()
@@ -234,11 +250,15 @@ async def trial(args):
                 if not 0<duration<=40:raise ValueError('Use a source clip no longer than 40 seconds')
                 result['clip_seconds']=round(duration,3)
                 lead=3
-                sequence=[args.language]+args.switch_to
-                phase=duration+args.tail
-                total=lead+len(sequence)*phase
+                if args.repeat>1 and args.switch_to:raise ValueError('Repeat and language switching are separate trials')
+                sequence=[args.language]*args.repeat if args.repeat>1 else [args.language]+args.switch_to
+                phase=duration if args.repeat>1 else duration+args.tail
+                total=lead+len(sequence)*phase+(args.tail if args.repeat>1 else 0)
                 if total>100:raise ValueError('Keep an explicit switching trial below 100 media seconds')
                 result['language_sequence']=sequence
+                result['repeat_count']=args.repeat
+                result['source_phase_seconds']=round(phase,3)
+                result['source_content_seconds']=round(duration*len(sequence),3)
                 epoch=time.monotonic()+.1
                 epoch_ms=int(time.time()*1000)+100
                 result['source_epoch_ms']=epoch_ms
@@ -248,6 +268,7 @@ async def trial(args):
                         await asyncio.sleep(max(0,epoch+index/FPS-time.monotonic()))
                         elapsed=index/FPS-lead
                         position=0 if elapsed<0 else elapsed%phase
+                        if args.repeat>1 and elapsed>=len(sequence)*duration:position=duration
                         source_index=max(0,min(frames-1,int(position*FPS)))
                         data=video[source_index*FRAME_BYTES:(source_index+1)*FRAME_BYTES]
                         stamp=epoch_ms+round(index*1000/FPS)
@@ -258,6 +279,7 @@ async def trial(args):
                         await asyncio.sleep(max(0,epoch+index*.01-time.monotonic()))
                         elapsed=index*.01-lead
                         position=-1 if elapsed<0 else elapsed%phase
+                        if args.repeat>1 and elapsed>=len(sequence)*duration:position=-1
                         offset=round(position*RATE)*2
                         data=pcm[offset:offset+960] if 0<=offset<len(pcm) else b''
                         data=data.ljust(960,b'\0')
@@ -265,6 +287,7 @@ async def trial(args):
                         await source.send(1,data,stamp,stamp,RATE,1)
 
                 async def switch_control():
+                    if args.repeat>1:return
                     for index,target in enumerate(sequence[1:],1):
                         request_at=lead+(index-1)*phase+min(5,duration*.5)
                         await asyncio.sleep(max(0,epoch+request_at-time.monotonic()))
@@ -307,6 +330,13 @@ async def trial(args):
                 offset=a['arrival']-v['arrival']
                 result['recording_clock']='audio sample clock; first-stream alignment by receipt time'
             onset=energetic_onset(raw_audio.read_bytes())
+            ending=energetic_end(raw_audio.read_bytes())
+            if ending is not None:
+                source_end=epoch_ms+(lead+(len(sequence)-1)*phase+duration)*1000
+                end_delay=a['capture']+ending-source_end
+                result['received_audio_end']=dict(after_source_end_ms=round(end_delay,1),
+                    past_delayed_source_window_ms=round(max(0,end_delay-result['source_video_delay_ms']),1),
+                    alignment='subscriber sample clock; sustained energy, not independent words')
             if onset is not None and report.get('latency',{}).get('first_source_speech_ms') is not None and started.get('epoch_ms'):
                 delta=a['capture']+onset-started['epoch_ms']-report['latency']['first_source_speech_ms']
                 result['received_audio_onset']=dict(after_source_ms=round(delta,1),within_2_5s=0<=delta<=2500,threshold_pcm16_rms=160,minimum_run_ms=20,alignment='subscriber render clock versus server source receipt; first energetic onset, not independent STT')
@@ -314,9 +344,28 @@ async def trial(args):
             trim=max(0,((started.get('epoch_ms') or v['present'])+(report.get('first_replacement_ms') or 0)-v['present'])/1000) if report.get('first_replacement_ms') is not None else 0
             result['view_start_seconds']=round(trim,3)
             await encode_recording(raw_video,raw_audio,target,offset,trim)
+            if args.source_window:
+                # Remove test preparation, preserving every energetic translated ending.
+                # Any real overrun stays visible instead of being cut to fake a timing pass.
+                decoded=await asyncio.create_subprocess_exec('ffmpeg','-v','error','-threads','1','-i',str(target),
+                    '-vn','-ac','1','-ar','48000','-f','s16le','-',stdout=asyncio.subprocess.PIPE)
+                encoded_pcm,_=await decoded.communicate()
+                if decoded.returncode:raise RuntimeError('Cannot measure viewing window')
+                window=max(0,(epoch_ms+(lead+result['source_video_delay_ms']/1000)*1000-v['present'])/1000-trim)
+                last=energetic_end(encoded_pcm)
+                overrun=max(0,(last/1000 if last is not None else 0)-window-duration)
+                length=duration+overrun+(.15 if overrun else 0)
+                full=target.with_name(args.label+'-full.mp4');target.rename(full)
+                process=await asyncio.create_subprocess_exec('ffmpeg','-v','error','-threads','1','-ss',str(window),
+                    '-i',str(full),'-t',str(length),'-c:v','libx264','-preset','veryfast','-crf','19','-threads','1',
+                    '-c:a','aac','-b:a','128k','-movflags','+faststart','-y',str(target))
+                if await process.wait():raise RuntimeError('Cannot encode viewing window')
+                result.update(full_video=full.name,view_start_seconds=round(trim+window,3),
+                    viewing_duration_seconds=round(length,3),speech_overrun_ms=round(overrun*1000,1),
+                    viewing_policy='delayed source window plus complete translated ending; no speed change')
             result['video']=target.name
             poster=target.with_suffix('.jpg')
-            process=await asyncio.create_subprocess_exec('ffmpeg','-hide_banner','-loglevel','error','-threads','1','-ss','1','-i',str(target),'-frames:v','1','-threads','1','-y',str(poster))
+            process=await asyncio.create_subprocess_exec('ffmpeg','-hide_banner','-loglevel','error','-threads','1','-ss','0','-i',str(target),'-frames:v','1','-threads','1','-y',str(poster))
             if await process.wait()==0:result['poster']=poster.name
             if not args.keep_raw:
                 raw_video.unlink(missing_ok=True);raw_audio.unlink(missing_ok=True)
@@ -345,10 +394,17 @@ def main():
     p.add_argument('--label',required=True)
     p.add_argument('--batch',default='ben2-20261219')
     p.add_argument('--switch-to',nargs='*',default=[],help='Explicit ordered targets, replaying the source after each acknowledged switch')
+    p.add_argument('--repeat',type=int,choices=[1,2,3],default=1,help='Replay continuously with no inserted silence between source copies')
     p.add_argument('--keep-raw',action='store_true',help='Retain large private raw receiver media after encoding')
-    p.add_argument('--framing',choices=['room','face'],default='room')
+    p.add_argument('--source-window',action='store_true',help='Remove test padding, retaining and measuring genuine translated speech overrun')
+    p.add_argument('--framing',choices=['room','face','wide'],default='room')
     p.add_argument('--tail',type=int,choices=range(5,16),default=10)
     args=p.parse_args()
+    if args.source_window and (args.repeat>1 or args.switch_to):p.error('--source-window requires one source replay')
+    if args.framing=='wide':
+        global WIDTH,HEIGHT,FRAME_BYTES
+        WIDTH,HEIGHT=1280,720
+        FRAME_BYTES=WIDTH*HEIGHT*3//2
     raise SystemExit(0 if asyncio.run(trial(args)) else 1)
 
 

@@ -122,3 +122,20 @@ The source-video delay is fixed at 2,500ms (`SOURCE_VIDEO_DELAY_MS`), independen
 
 
 Audio delivery diagnostics retain at most 2048 chunk summaries: arrival, scheduled start, duration, RMS, phrase ending and inserted gap. They contain no audio or credentials. `audio_underruns` includes later phrase starts; `midphrase_audio_underruns` excludes starts following a provider phrase-end marker. These diagnostics locate scheduling gaps separately from silence supplied by the provider. Reports also expose `audio_continuation_ms`.
+
+
+## Full-frame rendering with internal focus
+
+`--processing-region x,y,w,h` / `LIVE_DUB_PROCESSING_REGION` optionally enlarges a bounded region internally for existing-channel sources. Coordinates are fractions of the complete source, preserve aspect ratio (equal width/height fractions), fit inside the frame and cover at least one quarter per axis. The hosted Ben source uses `0.2,0.1,0.6,0.6`. Browser-camera sessions retain the ordinary full-frame compositor.
+
+`FocusedCompositor` sends the enlarged region to the existing registration/rendering path, then restores only premultiplied generated colour and its validated alpha matte to the original camera coordinates. It preserves the original image outside that matte; it does not replace a rectangular source crop. Opaque lower-face pixels remain generated after downsampling. Resizing aligns with the rational pixel grid and processes the nonzero matte bounds to avoid converting the whole image. Closed snapshots retain the entire corresponding original source frame, including its background. Clear scene is still explicit.
+
+The native transport and controller support bounded 16:9 widths of 640, 960 or 1280 (`--video-width` / `LIVE_DUB_VIDEO_WIDTH`); the shared two-core deployment remains 640×360. A 720p end-to-end trial exhausted its CPU budget and is preserved as a failed visual trial. Increasing transport resolution is not a substitute for measuring rendering and receive coverage.
+
+## Duration and live pacing
+
+`--source-window` on the opt-in media runner removes calibration/silent test padding from the viewing copy. It begins at the delayed source clip's start and retains any energetic translated ending beyond the input-length window, plus a 150ms safety tail. `speech_overrun_ms` reports that excess; `full_video` keeps the complete diagnostic capture. No words are discarded or accelerated to manufacture a duration match. The comparison page states input/output lengths and overruns. Its explicit poster images load without starting media.
+
+Palabra input batching also supports 40ms (1280 bytes of 16kHz PCM16; 25 packets/second), alongside 160/320ms. The deployment uses 40ms to reduce batching delay. Delta2 queue/tempo settings remain its published automatic defaults; no unverified tempo overrides are sent. Smaller packets and an optimized matte path changed together in the full-frame trials, so differences are iteration results rather than isolated causal measurements.
+
+The application ledger can hold audio for mouth lookahead and jitter protection. Comparing chunk arrival/start lead measures that queue separately from upstream translation availability. Client playback speed cannot deliver speech not yet received. Any future pitch-preserving catch-up must run before both A2C and publication and only consume available queued audio; it must not move video off its fixed source clock.

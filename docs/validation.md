@@ -205,3 +205,37 @@ Regression coverage includes a 1070ms mid-phrase delivery hole with burst catch-
 
 All 146 Python checks pass with the optional EGL GPU check enabled for the current source.
 The selected-page browser check passes the exact four requested primary recordings, three retests, passive load/reload, single-clip audio, seeking and mobile layout with zero page errors. Unauthenticated access returns 401; authenticated media byte ranges return 206.
+
+
+## Full original framing and finite-source duration
+
+The primary [comparison page](https://sa-dev.agora.io/live-dub/review/ben2-selected-20261219/) now uses complete camera framing for English, German Gemini, Spanish Delta2 and French Gemini. Explicit JPEG posters show previews before playback. Earlier selected cropped takes remain collapsed inside each language card. New trials use room-framed source publication at 640×360 and the controller's internal tracking region; only validated generated colour/matte returns to the complete source image.
+
+The original source is 20.867 seconds of prepared media (container padding rounds to about 20.9 seconds). Earlier ~32-second viewing files included explicit calibration and ten-second silent test tails. The new `--source-window` viewing copies remove test preparation and keep the complete energetic translated ending plus a 150ms safety tail. They are neither accelerated nor truncated to pretend to meet the live duration target.
+
+| Full-frame take | Viewing duration | Speech past delayed input-length window | Generated share after activation | Inserted mid-phrase gaps |
+| --- | --- | --- | --- | --- |
+| fullframe-fast-palabra-es | 22.27s | 1.26s | 87.2% | 0 |
+| fullframe-gemini-de | 22.94s | 1.93s | 86.6% | 0 |
+| fullframe-gemini-fr | 24.11s | 3.10s | 84.6% | 0 |
+
+All three selected full-frame trials produced zero full-black frames after activation, zero original-mouth return counters and zero inserted mid-phrase gaps. Protected holds remain, and the generated share is lower than the earlier source-cropped trials. Full framing, continuity and acoustic realism are different claims. These are single short-source trials, not proof of sustained real-time capacity or independent translation quality.
+
+The 720p end-to-end trial exceeded the shared two-core CPU budget and published no accepted generated frames despite internal calibration. It is retained as an audio-only/visual failure. The 640×360 full-frame path initially spent ~39ms in visual work. Restricting matte restoration to grid-aligned nonzero bounds reduced the selected Spanish render median to ~24.5ms; 40ms Palabra input packets were also enabled in that iteration. Overall Spanish viewing duration fell from 23.66s to 22.27s across these changing settings; this is not a controlled single-factor improvement.
+
+Chunk scheduling lead in the preceding continuity takes stayed roughly 1.0–1.6s for Palabra and 0.52–0.83s for Gemini, rather than growing throughout the clip. In the selected 40ms Spanish run it fell as low as 428ms, only ~28ms beyond the model horizon at 160ms headroom. This exposes a depleted jitter reserve, not a large local queue that can safely be played much faster. Provider waits, phrase timing and target speech duration still overrun the 2.5-second source-video window. Exact input/output duration matching is not yet met; a long continuous test is needed to assess cumulative drift.
+
+The current source passes all 152 Python checks with optional EGL enabled. New regressions check complete-frame geometry, unchanged background pixels, opaque generated coverage after downsampling, whole-frame neutral snapshots, sustained last-audio measurement, 40ms packet sample preservation and bounded dimensions.
+
+
+### Continuous pacing check
+
+Two additional one-session native trials replayed the 20.867-second room-framed source three times back to back: 62.6 seconds of content, with no added inter-copy silence, then one final drain. Both providers returned captions covering all three copies. Source discontinuities at repeat boundaries are part of this fixture.
+
+Spanish Delta2's final thanks captions were observed at 25.44s, 46.39s and 66.99s (20.95s/20.60s apart). Its last received energetic speech ended approximately 3.91 seconds after source end. Two inserted mid-phrase gaps remained in this longer run; generated share was 75.4%, with no post-activation black frames or original-mouth returns.
+
+German Gemini's final thanks/farewell captions arrived around 26.98s, 47.22s and 66.98s (20.24s/19.76s apart). Its final energetic speech ended approximately 3.08 seconds after source end, 0.58 seconds beyond the 2.5-second delayed window. It recorded zero inserted mid-phrase gaps, 78.6% generated share and no post-activation black frames or original-mouth returns.
+
+These results suggest approximately real-time throughput over this one-minute fixture rather than continually increasing backlog; they do not prove longer-run behavior or other target languages. They also show that the fixed 2.5-second latency target is not consistently met. Provider-generated silence, translated phrasing/duration and jitter protection must be separated from processing capacity. Both continuous captures and JSON reports are linked from the comparison page.
+
+The browser check verifies all four primary full-frame poster images decode before playback, the four requested comparisons, passive load/reload, seeking, single-clip audio and mobile layout without page errors.

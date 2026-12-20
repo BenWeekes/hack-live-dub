@@ -69,6 +69,9 @@ class LiveSession:
 
     def __init__(self, args, provider, language, source_kind="camera", input_channel=None):
         self.args,self.provider,self.language=args,provider,language
+        self.width=int(getattr(args,'video_width',640))
+        if self.width not in (640,960,1280):raise ValueError('Unsupported video width')
+        self.height=self.width*9//16
         self.source_kind=source_kind;self.input_muted=False;self.capture_echo_cancellation=None;self.input_events=deque(maxlen=32)
         self.input_channel=input_channel
         self.id=secrets.token_hex(8);self.channel='live-dub-output-'+self.id
@@ -105,6 +108,9 @@ class LiveSession:
         self.visual=PassiveCompositor(self.args.landmarks,self.width,self.height,self.fps,
             jaw_correction=True,steady=True,local_mouth_skin=True,direct_mouth_sampling=True,
             analytic_jaw=True,landmark_delegate=self.args.landmark_delegate,deferred_calibration=getattr(self.args,"deferred_calibration",False),adaptive_mouth_mask=getattr(self.args,"adaptive_mouth_mask",False))
+        if self.source_kind=='channel' and getattr(self.args,'processing_region',None):
+            from .focused_compositor import FocusedCompositor
+            self.visual=FocusedCompositor(self.visual,self.args.processing_region)
         if self.args.gpu_colour:
             from .gpu_colour import GpuColour
             self.colour=GpuColour(self.visual.worker.renderer.ctx,self.width,self.height)
@@ -158,7 +164,7 @@ class LiveSession:
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
                     width=self.width,height=self.height,fps=self.fps,limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -340,7 +346,7 @@ class LiveSession:
                     self.input_audio.put_nowait(data)
                 self.counts['source_audio_packets']+=1
             else:
-                if (a,b)!=(self.width,self.height):raise ValueError('Native video normalizer must produce 640x360')
+                if (a,b)!=(self.width,self.height):raise ValueError('Native video normalizer resolution mismatch')
                 self.last_input_video=time.monotonic()
                 now=(self.last_input_video-self.epoch)*1000
                 item=(now,self.counts['source_frames'],data)
@@ -488,7 +494,7 @@ class LiveSession:
         return dict(id=self.id,provider=self.provider,language=self.language,latency=latency,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
-            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
+            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=self.continuation_ms,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=SOURCE_VIDEO_DELAY_MS,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
             first_replacement_ms=self.first_replacement_ms,reset_counts=self.last_render_state.get('reset_counts',{}),render_reasons=dict(self.render_reasons),published_reasons=dict(self.published_reasons),
             replacement_window_pct=100*sum(self.replacement_window)/len(self.replacement_window) if self.replacement_window else 0,
             post_activation_replacement_pct=100*self.counts['post_activation_replacements']/self.counts['post_activation_frames'] if self.counts['post_activation_frames'] else None,

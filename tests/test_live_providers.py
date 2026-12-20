@@ -35,6 +35,17 @@ class ProviderChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(base64.b64decode(message['data']['data'])),5120)
         self.assertEqual(t.pending,b'\x03\x04')
 
+    async def test_40ms_packets_preserve_samples_at_25_packets_per_second(self):
+        t=PalabraTranslation({},'es',AsyncMock(),AsyncMock(),model='delta2',input_chunk_ms=40)
+        t.ws=SimpleNamespace(send_json=AsyncMock())
+        samples=bytes(range(256))*125
+        for index in range(0,len(samples),640):await t.send(samples[index:index+640])
+        packets=[base64.b64decode(call.args[0]['data']['data']) for call in t.ws.send_json.await_args_list]
+        self.assertEqual(len(packets),25)
+        self.assertEqual(set(map(len,packets)),{1280})
+        self.assertEqual(b''.join(packets),samples)
+        self.assertFalse(t.pending)
+
     def test_delta2_settings_are_explicit_and_preserve_its_queue_defaults(self):
         for target in DELTA2_TARGETS:
             task=task_settings(target,model='delta2')

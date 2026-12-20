@@ -79,7 +79,7 @@ class PalabraTranslation:
             raise ValueError('Unsupported target language')
         self.credentials, self.language = credentials, language
         self.model = model
-        if input_chunk_ms not in (160,320):raise ValueError('Unsupported input chunk duration')
+        if input_chunk_ms not in (40,160,320):raise ValueError('Unsupported input chunk duration')
         self.input_chunk_ms=input_chunk_ms
         self.input_chunk_bytes=input_chunk_ms*32
         self.on_audio, self.on_caption, self.on_target = on_audio, on_caption, on_target

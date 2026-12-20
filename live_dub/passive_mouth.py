@@ -481,6 +481,7 @@ class PassiveCompositor:
             self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)
             self.silence_pose = SilencePose()
             self.neutral_frame = None
+            self.composite_alpha = self.neutral_alpha = None
             self.neutral_revision = 0
             self.neutral_time = -1000
             self.identity_revision = self.worker.identity_revision
@@ -494,6 +495,7 @@ class PassiveCompositor:
         self.worker.reset('manual')
         self.identity_revision = self.worker.identity_revision
         self.neutral_frame = None
+        self.composite_alpha = self.neutral_alpha = None
         self.neutral_revision += 1
         self.neutral_time = -1000
         self.silence_pose = SilencePose()
@@ -516,6 +518,7 @@ class PassiveCompositor:
         # This clock is only the monotonic tracking observation clock. Audio poses
         # use output_ms, not this source observation ID.
         image, status = self.worker.render(bgr, values, round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms), output_ms=output_ms, allow_hold=False)
+        self.composite_alpha=(self.worker.patch.last_alpha.copy() if status.get('mouth_replaced') and self.worker.patch.last_alpha is not None else None)
         if self.identity_revision != self.worker.identity_revision:
             self.identity_revision = self.worker.identity_revision
             self.neutral_frame = None
@@ -524,6 +527,7 @@ class PassiveCompositor:
         if status.get('mouth_replaced') and not status.get('observation_held'):
             if not np.any(values) and output_ms-self.neutral_time >= 500:
                 self.neutral_frame = image
+                self.neutral_alpha = self.composite_alpha
                 self.neutral_time = output_ms
                 self.neutral_revision += 1
             elif self.neutral_frame is None or output_ms-self.neutral_time >= 1000:
@@ -531,6 +535,7 @@ class PassiveCompositor:
                 neutral, neutral_state=self.worker.render(bgr,np.zeros_like(values),stamp,output_ms=output_ms,allow_hold=False)
                 if neutral_state.get('mouth_replaced'):
                     self.neutral_frame=neutral
+                    self.neutral_alpha=self.worker.patch.last_alpha.copy()
                     self.neutral_time=output_ms
                     self.neutral_revision+=1
         rendered_id = (round(status['held_source_ms']*self.fps/1000) if source_time_ms is None else None) if status.get('observation_held') else source_frame_id

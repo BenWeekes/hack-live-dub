@@ -31,3 +31,6 @@
 - [Validation and quality limits](../../validation.md)
 - [Readiness and counters](../../channels.md)
 - [Operations](../../operations.md)
+
+- The comparison page removes calibration/silent padding, but preserves translated endings that exceed the input-length delayed window. `speech_overrun_ms` is a genuine timing miss; matching duration by dropping or retiming words is not a live validation pass.
+- Internal focus preserves full display framing but requires the face to remain within its configured region. High-resolution native transport can exhaust the shared two-core CPU limit; keep this deployment at 640×360.

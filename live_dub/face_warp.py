@@ -124,6 +124,7 @@ class IdentityPatch:
         return cv2.transform(mapped[None],transform)[0]
 
     def composite(self, frame, generated, transform, source_landmarks, source_mask=None, generated_points=None):
+        self.last_alpha=None
         if getattr(self,'adaptive_mask',False) and (source_mask is None or generated_points is None):
             raise ValueError('Adaptive mouth mask needs both source mask and generated contour')
         if getattr(self,'direct',False) and frame.dtype!=np.uint8:
@@ -191,6 +192,7 @@ class IdentityPatch:
             output=self._direct_composite(frame,generated,local_to_frame,alpha)
             if output is None:
                 return frame.copy(),dict(coverage=coverage,mouth_replaced=False,reason='direct_sampling_unsupported')
+            self.last_alpha=alpha
             return output,dict(coverage=coverage,mouth_replaced=True,direct_sampling=True,
                 identity_lock_validated=False,occlusion_gate_validated=False,lower_face_replaced=bool(getattr(self,'lower_face',False)))
         # Warp premultiplied colour to avoid dark fringes at the patch boundary.
@@ -208,6 +210,7 @@ class IdentityPatch:
         else:
             # Retain the old helper's conversion semantics for non-video callers.
             output = np.uint8(np.clip(np.rint(colour+frame.astype('f4')*(1-alpha[:, :, None])), 0, 255))
+        self.last_alpha=alpha
         return output, {
             'coverage':coverage, 'mouth_replaced':True,
             'identity_lock_validated':False, 'occlusion_gate_validated':False}
