@@ -16,7 +16,7 @@
   ],
   "repository": "https://github.com/BenWeekes/hack-live-dub",
   "pitch_file": "live_dub/web/pitch.html",
-  "demo_file": "submission/yi-demo.mp4",
+  "demo_file": "https://sa-dev.agora.io/live-dub/review/ben2-presentation-20261220/live-dub-demo-v4.mp4",
   "problem": "Language limits who can follow a live creator. Translated audio alone leaves the visible mouth speaking the source language.",
   "solution": "Subscribe to a live Agora speaker, translate speech with Palabra or Gemini, and composite an audio-driven generated mouth over the delayed live face. Palabra targets can change at phrase boundaries without rejoining Agora or recalibrating the face.",
   "launch_focus": "Improve audio-driven animation and visual consistency toward a customer pilot: broader source-articulation suppression, fewer freezes, more natural mouth shading and measured multilingual latency. Pose, occlusion, lighting robustness and perceptual evaluation remain launch gates.",
@@ -31,19 +31,17 @@
   },
   "limitations": [
     "Single mostly frontal face",
-    "Fixed 4.5-second source-video delay; unready utterances and excess translated tails are dropped to preserve source timing",
-    "Experimental lower-face replacement; tracking/render failures cover the current source region rather than freezing the whole scene",
+    "Fixed source buffer: current hosted Palabra uses 6 seconds and Gemini 5.5 seconds; accepted earlier Spanish take differs. Unready utterances and excess translated tails are dropped to preserve source timing",
+    "Experimental lower-face replacement; unavailable overlays leave the current original visible by default, with optional held-overlay or full-frame freeze recovery",
     "Live language switching is Palabra-only; current Delta2 mode covers French, Spanish and German",
     "Maximum session length three minutes including startup",
     "A2C model and credentials must be supplied separately"
   ],
   "provenance": "Reuses the existing authorized Live Dub engine and Yi Zu language-switching implementation. Hackathon packaging, presentation and rendering polish are separate additions. No claim that all underlying code was written during the event.",
   "pending": [
-    "Final reviewed short demo edit from the supplied source trials and teammate recording",
-    "Tomas Liu repository access confirmation",
     "Organizer hand-in location, presentation slot and final delivery confirmation"
   ],
-  "portable_pitch": "Build with python3 scripts/build_pitch.py; output .build/submission/live-dub.html embeds the reviewed demo.",
+  "portable_pitch": "Build with python3 scripts/build_pitch.py; .build/submission/live-dub.html embeds all five reviewed demonstrations, posters and product images",
   "reuse_status": "Reuse of the existing engine and teammate implementation is accepted, as confirmed by Ben Weekes.",
   "event_requirements": "submission/event-requirements.md",
   "product_value": "Make live creator content accessible to more language audiences, with live shopping such as a Whatnot-style show as a proposed pilot. Larger audiences and sales impact are hypotheses to validate, not measured outcomes.",
@@ -55,5 +53,7 @@
     "user_experience": 20,
     "implementation_potential": 20
   },
-  "audience_favorite": "Official website likes"
+  "audience_favorite": "Official website likes",
+  "pitch_url": "https://sa-dev.agora.io/live-dub/pitch.html",
+  "repository_access": "Ben confirms the judge has been added to the repository"
 }

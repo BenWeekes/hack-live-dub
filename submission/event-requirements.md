@@ -16,9 +16,9 @@ Live Dub's exact presentation slot is not confirmed here. Preserve real commit d
 
 ## Delivery and presentation
 
-- **Repository:** GitHub, Bitbucket or another platform is acceptable if Tomas can access the code. The website says internal repository/internal sharing; the huddle explicitly accepts GitHub, including private repositories. Our source is `BenWeekes/hack-live-dub`; confirm Tomas can access it. His GitHub ID was to be shared separately.
+- **Repository:** GitHub, Bitbucket or another platform is acceptable if Tomas can access the code. The website says internal repository/internal sharing; the huddle explicitly accepts GitHub, including private repositories. Our source is `BenWeekes/hack-live-dub`; Ben confirms the judge has been added to the repository.
 - **Presentation:** 10 minutes plus 5 minutes Q&A. Prerecorded video is allowed; a live demo performance is not mandatory. Tomas recommends roughly two minutes of demo video plus a narrated explanation, rather than ten minutes of video playback.
-- **Materials:** the website asks for an HTML pitch. The huddle also permits slides/PPT, live deployment links, local HTML, local demos and recorded video. We provide a ten-slide HTML pitch and a scripted ten-minute walkthrough containing approximately two minutes of original/translated/Yi footage; the first narrated combined video is rendered and linked from the submission package. Monday's delivery supports code/material analysis; the presentation is Tuesday.
+- **Materials:** the website asks for an HTML pitch. The huddle also permits slides/PPT, live deployment links, local HTML, local demos and recorded video. We provide a seven-section HTML pitch and a reviewed 5:15 narrated walkthrough: German opening, concise judging deck, original English, French, Spanish and Yi last. The portable HTML embeds all five demonstrations. Monday's delivery supports code/material analysis; the presentation is Tuesday.
 - **Remote setup:** share screen, verify shared audio, and join Q&A remotely. Rehearsals are available on request.
 - **Intro clip:** HR will request a separate team introduction covering goals, intended outcome and post-hackathon plans; these clips loop before the event.
 
@@ -30,4 +30,4 @@ Audience Favorite is decided by official website likes and awards RMB 3,000. Eac
 
 ## Remaining actions
 
-Confirm Tomas's repository access, the Live Dub presentation slot and organizer hand-in location. Choose and review the short combined demo from Ben's supplied source trials and Yi's recording, export the portable HTML pitch, and verify screen-sharing audio before presenting. Keep credentials, model weights and private logs out of every delivery artifact.
+Ben confirms judge repository access. The reviewed 5:15 film and portable HTML export are ready. Complete the organizer's hand-in and confirm the presentation slot, then verify screen-sharing audio before presenting. Keep provider credentials, model weights and private logs out of delivery artifacts; share the demo-server login separately with intended reviewers.
