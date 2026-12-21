@@ -10,19 +10,19 @@ The 90B monthly baseline is team-supplied. The scenario assumes one third qualif
 | 00:21 | Narrated visual deck · Live Dub · the audience expander |
 | 00:37 | Narrated visual deck · Creativity · keep the human |
 | 00:59 | Narrated visual deck · Technical breakthrough · one clock |
-| 01:34 | Narrated visual deck · Product value · Agora scale |
-| 02:05 | Narrated visual deck · User experience · speak once |
+| 01:34 | Narrated visual deck · Product value · audience and recurring revenue |
+| 02:07 | Narrated visual deck · User experience · speak once |
 | 02:34 | Narrated visual deck · Implementation potential · creator pilot |
 | 03:09 | Narrated visual deck · Original English |
 | 03:18 | Play recording · Original English |
-| 03:38 | Narrated visual deck · French · Palabra Delta2 |
+| 03:39 | Narrated visual deck · French · Palabra Delta2 |
 | 03:47 | Play recording · French · Palabra Delta2 |
-| 04:07 | Narrated visual deck · Spanish · Palabra Delta2 |
+| 04:08 | Narrated visual deck · Spanish · Palabra Delta2 |
 | 04:16 | Play recording · Spanish · Palabra Delta2 |
-| 04:36 | Narrated visual deck · Yi's language-switching demonstration |
+| 04:37 | Narrated visual deck · Yi's language-switching demonstration |
 | 04:47 | Play recording · Yi's language-switching demonstration |
 
-Rendered duration: 315.007 seconds. The main visual deck occupies 168.232 seconds (2:48), versus 7:13 in edit 2. Exact times are retained in generated presentation JSON.
+Rendered duration: 315.0 seconds. The main visual deck occupies approximately 2:48. Exact cue times are retained in the final table below and generated presentation JSON.
 
 ## Opening German
 

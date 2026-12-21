@@ -66,3 +66,5 @@ The [business case](../../../submission/business-case.md) owns the assumed quali
 Before hand-in, reconcile `submission/submission.json` and [event requirements](../../../submission/event-requirements.md) with the current reviewed film, buffer/recovery settings and user-confirmed repository access. Preparing and publishing assets does not submit them to the organizer.
 
 For narrated-film assembly, preserve audio timestamp gaps when concatenating separately encoded AAC parts. Verify audio against source parts after decoding the entire movie continuously; per-segment seeks can hide accumulated drift. The movie builder materializes gaps before final AAC encoding. [Validation](../../validation.md) owns measured assembly offsets; this check does not prove translated lip-sync accuracy.
+
+[Presentation content review](../../../submission/content-review.md) records the textual rubric assessment and presenter caveats. Distinguish it from source-code review and final-media checks.
