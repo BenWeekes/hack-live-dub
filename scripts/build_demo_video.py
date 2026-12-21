@@ -28,10 +28,11 @@ def seconds(path):
     return float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(path)],text=True))
 
 
-def build(plan_path,out,version='v1',slides_dir=None):
+def build(plan_path,out,version='v1',slides_dir=None,target_seconds=600):
     if 'mouth-live.slice' not in Path('/proc/self/cgroup').read_text():
         raise SystemExit('Run inside the existing mouth-live.slice')
     out=out.resolve()
+    if not 120<=target_seconds<=600:raise SystemExit('Presentation duration must be between two and ten minutes')
     if ROOT/'.run/reviews' not in out.parents:raise SystemExit('Keep generated presentation media under .run/reviews')
     out.mkdir(parents=True,exist_ok=True,mode=0o700)
     parts=out if version=='v1' else out/('parts-'+version)
@@ -46,18 +47,19 @@ def build(plan_path,out,version='v1',slides_dir=None):
         row['clip_path']=str(ROOT/'submission/yi-demo.mp4') if row.get('clip')=='yi-demo' else str(ROOT/'.run/reviews/ben2-20261219'/(row['clip']+'.mp4')) if row.get('clip') else None
         row['clip_start']=8.0 if row.get('clip')=='yi-demo' else 0
         row['clip_frames']=round((seconds(row['clip_path'])-row['clip_start'])*30) if row['clip_path'] else 0
-        row['narration_speed']=.9
+        row['narration_speed']=float(row.get('narration_speed',.9))
+        if not .85<=row['narration_speed']<=1.1:raise SystemExit('Narration pacing must remain natural')
         row['minimum_frames']=(0 if row.get('clip_only') else round((row['audio_seconds']/row['narration_speed']+.6)*30))+row['clip_frames']
         row['frames']=row['clip_frames'] if row.get('clip_only') else max(round(row['planned_seconds']*30),row['minimum_frames'])
     # Static VFR cards and AAC can add fractional muxing overhang. Reserve one
     # second in later edits, then pad the ending rather than cut the last demo.
-    layout_frames=18000 if version=='v1' else 17970
+    layout_frames=round(target_seconds*30)-(0 if version=='v1' else 30)
     debt=sum(x['frames'] for x in plan)-layout_frames
     for row in sorted(plan,key=lambda x:x['frames']-x['minimum_frames'],reverse=True):
         take=min(debt,max(0,row['frames']-row['minimum_frames']))
         row['frames']-=take;debt-=take
         if debt<=0:break
-    if debt:raise SystemExit('Narration and footage exceed ten minutes; revise the script instead of truncating speech.')
+    if debt:raise SystemExit('Narration and footage exceed the duration budget; revise the script instead of truncating speech.')
     pieces=[];clock=0;chapters=[];sequence=[]
     common=['-c:v','libx264','-threads','1','-preset','ultrafast','-crf','18','-pix_fmt','yuv420p','-r','30','-video_track_timescale','90000','-c:a','aac','-b:a','160k','-ar','48000','-ac','2','-movflags','+faststart']
     for row in plan:
@@ -89,20 +91,20 @@ def build(plan_path,out,version='v1',slides_dir=None):
     for item,piece in zip(sequence,pieces):
         item['start_seconds']=actual_clock;item['duration_seconds']=seconds(piece)
         actual_clock+=item['duration_seconds']
-    if version!='v1' and actual_clock>600:
-        raise SystemExit('Encoded parts exceed ten minutes; refusing to truncate the final demo.')
+    if version!='v1' and actual_clock>target_seconds:
+        raise SystemExit('Encoded parts exceed the duration budget; refusing to truncate the final demo.')
     for chapter in chapters:
         chapter['start_seconds']=next(item['start_seconds'] for item in sequence if item['title']==chapter['title'])
     listing=out/('concat-'+version+'.txt');listing.write_text(''.join("file '"+str(p.relative_to(out))+"'\n" for p in pieces))
     target=out/f'live-dub-demo-{version}.mp4'
     temporary=out/f'live-dub-demo-{version}-building.mp4'
     run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',str(listing),'-c:v','copy',
-         '-af','apad,atrim=duration=600','-c:a','aac','-b:a','160k','-t','600','-movflags','+faststart',str(temporary)])
+         '-af',f'apad,atrim=duration={target_seconds}','-c:a','aac','-b:a','160k','-t',str(target_seconds),'-movflags','+faststart',str(temporary)])
     measured=seconds(temporary)
-    if abs(measured-600)>.6:raise SystemExit('Final duration is outside final static-frame tolerance')
+    if abs(measured-target_seconds)>.6:raise SystemExit('Final duration is outside final static-frame tolerance')
     temporary.replace(target)
     run(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',str(target),'-frames:v','1',str(out/'poster.jpg')])
-    summary=dict(duration_seconds=measured,assembly_duration_seconds=actual_clock,trailing_padding_seconds=max(0,600-actual_clock),voice='Slick',voice_id=plan[0]['voice'],model=plan[0]['model'],chapters=chapters,sequence=sequence,
+    summary=dict(duration_seconds=measured,target_seconds=target_seconds,assembly_duration_seconds=actual_clock,trailing_padding_seconds=max(0,target_seconds-actual_clock),voice='Slick',voice_id=plan[0]['voice'],model=plan[0]['model'],chapters=chapters,sequence=sequence,
                  clips=[dict(title=x['title'],recording=x['clip'],start_seconds=x['clip_start']) for x in plan if x.get('clip')],
                  format='Edited narrated walkthrough; demonstration clips play at original speed without narration over their audio. Yi recording predates current changes.')
     (out/f'presentation-{version}.json').write_text(json.dumps(summary,indent=2,ensure_ascii=False)+'\n')
@@ -112,6 +114,8 @@ def build(plan_path,out,version='v1',slides_dir=None):
         page=(out/'index.html').read_text().replace('live-dub-demo-v1.mp4',target.name)
         page=page.replace('HTML pitch</a>', 'HTML pitch</a> · <a href="live-dub-demo-v1.mp4">First edit</a>')
         page=page.replace('Includes original English, German / Gemini, Spanish / Palabra Delta2, French / Gemini and Yi’s earlier language-switching demonstration.','Opens with German / Palabra Delta2, followed by the narrated deck, original English, French, Spanish, and Yi’s earlier language-switching demonstration last.')
+        if target_seconds!=600:page=page.replace('10-minute narrated walkthrough',f'{target_seconds//60}:{target_seconds%60:02} narrated walkthrough')
+        if version=='v3':page=page.replace('First edit</a>','First edit</a> · <a href="live-dub-demo-v2.mp4">Previous 10-minute cut</a>')
         (out/'index.html').write_text(page)
     print('Presentation ready:',target,'duration',measured,flush=True)
 
@@ -122,4 +126,5 @@ if __name__=='__main__':
     parser.add_argument('--out',type=Path,default=ROOT/'.run/reviews/ben2-presentation-20261220')
     parser.add_argument('--version',choices=['v1','v2','v3'],default='v1')
     parser.add_argument('--slides',type=Path,help='Prepared slide image directory; defaults to the first edit assets')
-    args=parser.parse_args();build(args.plan,args.out,args.version,args.slides)
+    parser.add_argument('--duration',type=int,default=600,help='Target seconds; narration and complete demonstrations must fit')
+    args=parser.parse_args();build(args.plan,args.out,args.version,args.slides,args.duration)

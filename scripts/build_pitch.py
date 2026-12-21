@@ -28,8 +28,8 @@ def embed(match):
     mime = 'video/mp4' if path.suffix == '.mp4' else 'image/jpeg'
     return attribute + '="data:' + mime + ';base64,' + base64.b64encode(path.read_bytes()).decode() + '"'
 html, count = re.subn(r'(src|poster)="(review/[^\"]+)"', embed, html)
-if count != 8:
-    raise SystemExit('Expected four comparison videos and four posters.')
+if count != 12:
+    raise SystemExit('Expected four comparison videos, four posters and four product stills.')
 script = (root / 'live_dub/web/review-player.js').read_text()
 html = html.replace('<script src="review-player.js" defer></script>', '<script>' + script + '</script>')
 args.out.parent.mkdir(parents=True, exist_ok=True)

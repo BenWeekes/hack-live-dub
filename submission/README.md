@@ -6,7 +6,7 @@ This directory holds the submission data and recording guidance. Team: Ben Weeke
 - [Recording guide](recording-guide.md): demo sequence and claims to cover.
 - [Ten-minute narration script](demo-script.md): slide cues, original, three translations and Yi.
 - [Claims and sources](pitch-claims.md): creator reach, Whatnot example and originality boundaries.
-- [HTML pitch](../live_dub/web/pitch.html): ten-slide presentation mapped to all five equally weighted judging criteria, with original English, three current translations and Yi.
+- [HTML pitch](../live_dub/web/pitch.html): seven-page visual presentation mapped to all five equally weighted judging criteria, with original English, three current translations and Yi.
 - `yi-demo.mp4`: supplied recording, transcoded for presentation; it demonstrates the existing switching version, before this submission's teeth shading change.
 - [Component credits](../NOTICE.md): Trulience A2C and external-model licensing boundary.
 
@@ -14,7 +14,7 @@ This directory holds the submission data and recording guidance. Team: Ben Weeke
 
 For a single-file offline presentation, run `python3 scripts/build_pitch.py`. It verifies the reviewed video hash and writes `.build/submission/live-dub.html` with inline styles and all five videos/posters embedded. The selected trial files must be present under ignored `.run/reviews/ben2-20261219/`; a clean clone without those private files cannot build the complete offline export. That file can be opened without this server, GitHub access or a network connection; external links remain optional.
 
-Ben confirms that reuse of the existing engine and teammate implementation is accepted. The selected edit opens immediately with the accepted German recording, then the narrated deck, original English, French, Spanish, and Yi last. Ben has supplied a source clip for the native Agora language trials. The timed ten-minute narration script is ready; the first combined narrated video is rendered and linked below.
+Ben confirms that reuse of the existing engine and teammate implementation is accepted. The selected edit opens immediately with the accepted German recording, then the narrated deck, original English, French, Spanish, and Yi last. Ben has supplied a source clip for the native Agora language trials. The concise judging-focused narration script is ready; the first combined narrated video is rendered and linked below.
 
 The submission story focuses on audio-driven animation and visual consistency toward a customer pilot: broader source-articulation coverage, controlled silent/degraded output, mouth shading, and measured multilingual timing. Moving-face, lighting, occlusion and perceptual evaluation remain launch gates.
 
@@ -25,6 +25,13 @@ The [first narrated walkthrough](https://sa-dev.agora.io/live-dub/review/ben2-pr
 Rebuild with `scripts/build_demo_video.py` inside `mouth-live.slice` after preparing private narration plan/audio and slide screenshots under `.run/voiceover/`. The builder verifies the supplied Yi recording hash and keeps all output under ignored `.run/reviews/`. The exported video is an edited walkthrough, not a continuous ten-minute live session. Provider credentials and the voice API key are never embedded.
 
 
-The [second narrated walkthrough](https://sa-dev.agora.io/live-dub/review/ben2-presentation-20261220/) follows the accepted order: German Palabra cold open, narrated deck, original English, French Palabra, Spanish Palabra, and Yi's active switching excerpt last. It uses the accepted `freeze-v1-palabra-de-6s`, `buffer6-fit15-palabra-fr` and `stable-v1-palabra-es` recordings without modifying those source files. Slick / ElevenLabs v4 narrates slide cards only. The demonstration audio stays at normal speed with no narration over it. Version 1 remains linked separately.
+The [second narrated walkthrough](https://sa-dev.agora.io/live-dub/review/ben2-presentation-20261220/live-dub-demo-v2.mp4) follows the accepted order: German Palabra cold open, narrated deck, original English, French Palabra, Spanish Palabra, and Yi's active switching excerpt last. It uses the accepted `freeze-v1-palabra-de-6s`, `buffer6-fit15-palabra-fr` and `stable-v1-palabra-es` recordings without modifying those source files. Slick / ElevenLabs v4 narrates slide cards only. The demonstration audio stays at normal speed with no narration over it. Version 1 remains linked separately.
 
 For this edit use `scripts/build_demo_video.py --plan .run/voiceover/v2/plan.json --slides .run/voiceover/v2/slides --version v2` inside the shared slice. Clip-only rows support the opening. Versioned part folders prevent reuse of unrelated first-edit segments. The builder checks encoded-part duration before concatenation and reserves muxing headroom so the last demo cannot be cut to meet ten minutes; a fraction of a second can hold Yi's final frame after its audio. Per-segment start times and source offsets are recorded in `presentation-v2.json`. Independent STT checks use audio extracted from the finished movie, not just its inputs. Generated plans, speech, images, recordings and keys remain ignored/private.
+
+
+The [concise visual cut](https://sa-dev.agora.io/live-dub/review/ben2-presentation-20261220/) is 5:15, with the main narrated deck reduced from 7:13 to 2:48. It has a title, one visual section per equally weighted judging criterion, then the recorded demonstrations. Images are the approved product stills; the audience diagram, shared-clock pipeline and scale illustration are native vector graphics. German still opens; original English, French, Spanish and Yi retain their normal speed and original files. Both earlier ten-minute movies remain available.
+
+The product-value slide uses the team's 90B monthly video-minute figure as internal scale context. An illustrative 1% is 900M minutes/month; the eligible share is explicitly unmeasured. See `pitch-claims.md` for provenance and the distinct public engagement-minute figure. Do not present the illustration as an adoption/revenue forecast.
+
+Rebuild with `scripts/build_demo_video.py --plan .run/voiceover/v3/plan.json --slides .run/voiceover/v3/slides --version v3 --duration 315` inside the shared slice. Narration uses Slick / ElevenLabs v4 at independent natural pacing; no narration overlays demo speech. The duration budget still refuses truncation, and versioned output preserves old edits. The portable HTML builder embeds four product images in addition to the five demonstrations/posters; source clips and private keys remain excluded from Git.

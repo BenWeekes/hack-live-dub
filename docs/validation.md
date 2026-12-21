@@ -3,6 +3,16 @@
 These checks describe the standalone runtime and its current verification scope. They separate package and
 channel functionality from continuous mouth quality. No A2C model/data is part of the export.
 
+## Concise visual judging presentation
+
+Edit 3 is 315.007 seconds (5:15). The main narrated deck is 168.232 seconds (2:48), compared with 432.966 seconds (7:13) in edit 2. Seven HTML sections contain a title, one visual section for each equally weighted judging criterion, and the recorded demos. Four approved product stills and native vector diagrams show creator-to-audience reach, the shared-clock pipeline and the scale scenario. A mobile-only decorative-glow overflow found during browser QA was corrected without changing the desktop movie images.
+
+The scale slide attributes 90B video minutes/month to the team's internal figure and explicitly labels 1% / 900M minutes as an illustration with unmeasured eligible share. The distinct public Agora engagement-minute reference is retained in `submission/pitch-claims.md`. No measured addressable-share, revenue or adoption forecast is claimed.
+
+The accepted German opens at 0.000s; original English starts at 197.599s, French at 226.632s, Spanish at 255.631s and Yi at 286.531s. All demonstration footage keeps its original speed and audio. The complete encoded assembly is 314.331s, with the final fraction holding Yi's last image. Independent Soniox STT of the finished movie recovers all five demo messages/closings plus the scale narration, including its internal attribution, 90B baseline, illustrative 1% / 900M calculation and unmeasured-share qualifier. Proper-name spelling remains a recognizer limit. Source hashes verify every accepted clip, supplied Yi and both previous ten-minute MP4s are unchanged.
+
+Browser checks cover seven sections, five 20% criterion badges, four decoded images, five passive players, media availability, single-player audio and mobile width; film checks cover 5:15 duration, ordering, seeking, 1280×720 framing, Yi last, passive load and links to both previous edits. The portable HTML contains all five videos, posters and product images (12,936,483 bytes). Generated narration, images, analysis and films remain ignored/private. The seven-section deck uses only existing approved still URLs and inline vector graphics; no new private image files enter the source package.
+
 ## German-first ten-minute presentation
 
 The second edited walkthrough is 600.016 seconds at 1280×720. It opens directly on the accepted German Palabra take, follows with the Slick / ElevenLabs v4 narrated deck, then plays original English, accepted French, accepted Spanish and Yi last. Yi uses the supplied recording from 8.0 seconds through its ending. No narration overlaps demonstration audio, and demonstration playback remains at normal speed.
