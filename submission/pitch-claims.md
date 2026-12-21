@@ -17,3 +17,7 @@ Reviewed December 21, 2026. The concise pitch maps one visual section to each ju
 | Judging and voting | Five criteria, 20% each. Audience Favorite uses official website likes. See [event requirements](event-requirements.md). |
 
 Launch work: animation, head motion, lighting, occlusion, skin/teeth detail, independently assessed translation and lip sync. Trulience A2C remains an external licensed dependency. Reuse of the existing engine and teammate implementation is disclosed.
+
+## Hack Day contribution boundary
+
+Ben confirms that live audio translation was added during Hack Day, alongside Palabra Delta2 and Gemini 4 Live tests and mesh-appearance improvements. The reused foundation is facial animation and its external Trulience model, rather than a claim that the complete live translation system predated the event. Timing/fitting, chin-seam repair, recovery choices, received-output checks and UX are additional event work. Yi’s supplied clip is an earlier version, not evidence that its implementation predates Hack Day. The selected final language examples use Palabra; Gemini tests are not presented as selected-quality proof.

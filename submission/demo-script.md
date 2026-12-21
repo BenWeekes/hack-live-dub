@@ -10,19 +10,19 @@ The 90B monthly baseline is team-supplied. The scenario assumes one third qualif
 | 00:21 | Narrated visual deck · Live Dub · the audience expander |
 | 00:37 | Narrated visual deck · Creativity · keep the human |
 | 00:59 | Narrated visual deck · Technical breakthrough · one clock |
-| 01:34 | Narrated visual deck · Product value · audience and recurring revenue |
-| 02:07 | Narrated visual deck · User experience · speak once |
-| 02:34 | Narrated visual deck · Implementation potential · creator pilot |
-| 03:09 | Narrated visual deck · Original English |
-| 03:18 | Play recording · Original English |
-| 03:39 | Narrated visual deck · French · Palabra Delta2 |
-| 03:47 | Play recording · French · Palabra Delta2 |
-| 04:08 | Narrated visual deck · Spanish · Palabra Delta2 |
+| 01:35 | Narrated visual deck · Product value · audience and recurring revenue |
+| 02:08 | Narrated visual deck · User experience · speak once |
+| 02:38 | Narrated visual deck · Implementation potential · creator pilot |
+| 03:11 | Narrated visual deck · Original English |
+| 03:20 | Play recording · Original English |
+| 03:41 | Narrated visual deck · French · Palabra Delta2 |
+| 03:48 | Play recording · French · Palabra Delta2 |
+| 04:09 | Narrated visual deck · Spanish · Palabra Delta2 |
 | 04:16 | Play recording · Spanish · Palabra Delta2 |
 | 04:37 | Narrated visual deck · Yi's language-switching demonstration |
 | 04:47 | Play recording · Yi's language-switching demonstration |
 
-Rendered duration: 315.0 seconds. The main visual deck occupies approximately 2:48. Exact cue times are retained in the final table below and generated presentation JSON.
+Rendered duration: 315.0 seconds. Exact cue times are retained below and in generated presentation JSON. Three revised narration cards use the voice’s normal 1.0× pace; other cards retain 0.95×. Demonstrations remain at normal speed, with no narration over their audio.
 
 ## Opening German
 
@@ -40,7 +40,7 @@ The creative idea is a hybrid: a real live person, with only the lower face gene
 
 ## Technical breakthrough · one clock
 
-The technical breakthrough is a shared timeline. Translated audio feeds both Agora publication and the mouth-animation model. A fixed source buffer absorbs translation and rendering time; bounded, pitch-preserving catch-up helps longer phrases fit. Speech that misses its slot is dropped, instead of building endless delay. We expose visual recovery choices and measure the final received output. This is an end-to-end live Agora pipeline, with source-clock control and generated articulation.
+Built on an existing facial-animation engine, our Hack Day work added live audio translation, tested Palabra Delta2 and Gemini 4 Live, and improved the mesh appearance. We improved face coverage and shading, repaired the chin seam, and added source-timed speech fitting, visual recovery choices and received-output checks. Translated audio feeds both Agora publication and mouth animation on one timeline. A fixed buffer absorbs processing time. Pitch-preserving catch-up helps phrases fit; late speech is dropped to prevent growing delay.
 
 ## Product value · audience and recurring revenue
 
@@ -48,11 +48,11 @@ Using our team's ninety-billion-minute baseline, suppose one third of traffic is
 
 ## User experience · speak once
 
-The user experience is straightforward: start, establish a face reference, then speak. The full camera scene stays visible. Palabra can switch target language during a session; Clear scene is an explicit control. Our accepted German, French and Spanish recordings show the experience we want to build on. The next work is smoother animation across movement and lighting, with independent checks of intelligibility and lip sync.
+Start, establish a face reference, then speak naturally. The full camera scene stays visible in normal operation. There is one target language at a time; the current Palabra path buffers about six seconds. Palabra supports switching during a session, demonstrated in Yi's earlier build. Clear scene is explicit. Automated transcription, frame and timing checks inspect received output. Human assessment of intelligibility and lip sync, and smoother movement and lighting, remain launch work.
 
 ## Implementation potential · creator pilot
 
-Implementation potential starts with a focused creator pilot. Choose one consenting audience and language pair. Measure comprehension, watch time, usable speech and operating cost. Then improve animation, head-motion recovery, lighting and face detail before expanding across Agora's verticals. Agora transport and the licensed Trulience animation dependency are already integrated. Now compare the original English with French and Spanish; we will finish with Yi switching languages inside one session.
+Start with one consenting creator, audience and language pair. Measure comprehension, watch time, usable speech and operating cost. Our German, French and Spanish examples use Palabra. We also tested Gemini 4 Live, but selected Palabra for these examples. Improve animation, head motion, lighting and face detail before expanding across Agora's verticals. Agora transport and the external licensed Trulience model are integrated. Now compare the original English with French and Spanish; we finish with Yi switching languages.
 
 ## Original English
 
@@ -90,14 +90,14 @@ Yi starts at 8.0 seconds after its startup and runs through the source ending. N
 | Live Dub · the audience expander | 0:20.867 |
 | Creativity · keep the human | 0:36.533 |
 | Technical breakthrough · one clock | 0:59.099 |
-| Product value · audience and recurring revenue | 1:34.099 |
-| User experience · speak once | 2:07.199 |
-| Implementation potential · creator pilot | 2:34.199 |
-| Original English | 3:09.199 |
-| Original English | 3:17.699 |
-| French · Palabra Delta2 | 3:38.599 |
-| French · Palabra Delta2 | 3:46.732 |
-| Spanish · Palabra Delta2 | 4:07.598 |
-| Spanish · Palabra Delta2 | 4:15.731 |
-| Yi's language-switching demonstration | 4:36.598 |
-| Yi's language-switching demonstration | 4:46.631 |
+| Product value · audience and recurring revenue | 1:34.599 |
+| User experience · speak once | 2:07.699 |
+| Implementation potential · creator pilot | 2:37.699 |
+| Original English | 3:11.199 |
+| Original English | 3:19.699 |
+| French · Palabra Delta2 | 3:40.599 |
+| French · Palabra Delta2 | 3:48.199 |
+| Spanish · Palabra Delta2 | 4:09.065 |
+| Spanish · Palabra Delta2 | 4:15.798 |
+| Yi's language-switching demonstration | 4:36.665 |
+| Yi's language-switching demonstration | 4:46.698 |

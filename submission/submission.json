@@ -37,7 +37,7 @@
     "Maximum session length three minutes including startup",
     "A2C model and credentials must be supplied separately"
   ],
-  "provenance": "Reuses the existing authorized Live Dub engine and Yi Zu language-switching implementation. Hackathon packaging, presentation and rendering polish are separate additions. No claim that all underlying code was written during the event.",
+  "provenance": "Built on an authorized existing facial-animation foundation and external Trulience A2C. Ben confirms Hack Day added live audio translation, Palabra Delta2 and Gemini 4 Live tests, and mesh appearance improvements. Additional event work includes face coverage/shading, chin-seam repair, source-timed speech fitting, recovery choices, received-output checks and UX. Yi supplied the earlier switching demonstration; earlier does not assert pre-Hack Day. No claim that all underlying code was written during the event.",
   "pending": [
     "Organizer hand-in location, presentation slot and final delivery confirmation"
   ],

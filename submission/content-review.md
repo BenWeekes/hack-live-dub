@@ -20,4 +20,12 @@ Verdict: mostly on the money, with a clear mapping to all five equally weighted 
 - Distinguish completed automated STT/frame/timing checks from future perceptual intelligibility and lip-sync assessment. “Independent” refers to a separate recognizer checking received media, not a third-party human certification.
 - A concrete before/after repair or measured check would strengthen technical proof, but the film need not become longer.
 
-These recommendations are recorded; this review itself does not alter the shared deck or film. The corrected 5:15 assembly and existing URLs remain current. The narration document's rounded cues have been reconciled with final timing metadata.
+The first review recorded these recommendations without altering shared artifacts; the approved follow-up below addresses them.
+
+## Owner correction and publication approval
+
+Ben clarified that Hack Day added live audio translation, tested Palabra Delta2 and Gemini 4 Live, and improved mesh appearance; those were not pre-existing capabilities of the reused facial-animation foundation. An earlier switching demonstration does not imply it predates Hack Day. This owner correction supersedes the first review’s broader reuse assumption.
+
+A fresh Fable 5.2 review of the corrected exact candidate deck and narration returned **APPROVED FOR PUBLICATION**, confirmed by model metadata. It found the narrated provenance, conditional revenue headline, one-target/six-second limit, automated-versus-human assessment distinction and Gemini test disclosure addressed, with no new overclaims. The reviewer’s optional Spanish 4s-take disclosure and “Automated checks” link wording were also adopted. Product segment title is metadata, and the original-English take was separately verified against ben2.mov. Approval is textual; media/browser/timing checks are separate gates.
+
+The approved update retains the 5:15 duration and shared URLs. Previous artifacts are archived privately; accepted original/translation inputs and historical movies remain unchanged.

@@ -1,5 +1,14 @@
 # Validation and current limits
 
+## Approved contribution clarification
+
+A second Fable 5.2 textual review returned APPROVED FOR PUBLICATION for the revised exact candidate deck and narration, using Ben’s correction that Hack Day added live audio translation, tested Palabra Delta2/Gemini 4 Live and improved mesh appearance. Model metadata confirms the reviewer. This approves content rather than judging media quality. The candidate was built separately; the active deck/film hashes were verified unchanged until approval and media checks passed. Its optional Spanish 4s-take disclosure and “Automated checks” link were adopted.
+
+The revised film is 315.0 seconds. Its complete assembly is 314.498 seconds; the remaining 0.502 seconds holds Yi’s ending. Clip starts are German 0.000s, original English 199.699s, French 228.199s, Spanish 255.798s and Yi 286.698s. New technical, UX and implementation cards use natural 1.0× narration, with unchanged cards at 0.95×. No demonstration is sped up or shortened. Received-film STT recovers all five demo messages and the product-value, technical/provenance, UX and implementation narration, including live translation, mesh improvements and Gemini testing. Continuous full-film waveform comparison to all five encoded demo parts remains within 0.4ms of expected audio/video timing. This is assembly alignment, not a guarantee of perceptual translated lip sync.
+
+Candidate browser checks pass seven sections, five judging badges, five passive players, available media, single-player audio and mobile layout; movie checks pass order, duration, seeking, full framing and Yi last. Published movie bytes match the verified candidate. The existing pitch URL and version-4 movie path are retained. The former pitch and corrected version-4 film are archived privately; version 1–3 films and accepted source/translation inputs remain unchanged.
+
+
 ## Continuous-playback presentation sync
 
 The original-English review clip is a full-frame transcode of `~/ben2.mov`, not generated/dubbed output. Audio cross-correlation and six video image matches at source seconds 2, 5, 8, 12, 16 and 19 show no median added source offset. The isolated English presentation part also preserves that relationship.

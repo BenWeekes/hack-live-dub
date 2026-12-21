@@ -52,6 +52,6 @@ bash scripts/build_transport.sh
 uv run python scripts/audit_export.py
 ```
 
-This entry reuses the authorized Live Dub engine and Yi's language-switching implementation. Hackathon changes include studio controls, manual calibration, continuity handling, rendering coverage/shading and presentation materials. [Submission notes](submission/README.md) cover the prerecorded demo, HTML pitch export and remaining organizer delivery details. Original commit dates and component provenance are retained.
+This entry builds on an authorized existing facial-animation foundation and incorporates Yi's switching demonstration. Ben confirms Hack Day added live audio translation, tested Palabra Delta2 and Gemini 4 Live, and improved mesh appearance. Other event work includes source-timed speech fitting, chin-seam repair, recovery choices, received-output checks, studio controls and presentation materials. [Submission notes](submission/README.md) cover the prerecorded demo, HTML pitch export and remaining organizer delivery details. Original commit dates and component provenance are retained.
 
 Project source uses the [MIT license](LICENSE), subject to [component exclusions and credits](NOTICE.md). Reference rendering assets and the supplied recording have separate permissions. A2C weights remain proprietary and external; commercial use requires an appropriate agreement with Trulience. See [included/excluded material](docs/scope.md).
