@@ -1,8 +1,8 @@
-# Live Dub — concise judging walkthrough, edit 3
+# Live Dub — concise judging walkthrough, edit 4
 
 Target: 5:15. Keep the German cold open, then six brief visual slides (title plus all five equally weighted judging criteria), original English, French, Spanish and Yi last. Slick / ElevenLabs v4 narrates cards only; accepted recordings retain their audio, framing and normal speed. Earlier ten-minute versions remain available.
 
-The 90-billion video-minute figure is team-supplied internal scale context. The 1% / 900-million-minute calculation is an illustrative scenario; eligible share and audience lift have not been measured. See [claims and evidence](pitch-claims.md).
+The 90B monthly baseline is team-supplied. The scenario assumes one third qualifies and gains 10% audience at unchanged watch time: 3B additional participant-minutes/month. At an illustrative realized $1 per thousand this is $3M/month incremental RTC usage revenue, before costs and excluding add-on fees. Full rollout is assumed; this is not a forecast. See [business case](business-case.md).
 
 | Start | Screen |
 | --- | --- |
@@ -42,9 +42,9 @@ The creative idea is a hybrid: a real live person, with only the lower face gene
 
 The technical breakthrough is a shared timeline. Translated audio feeds both Agora publication and the mouth-animation model. A fixed source buffer absorbs translation and rendering time; bounded, pitch-preserving catch-up helps longer phrases fit. Speech that misses its slot is dropped, instead of building endless delay. We expose visual recovery choices and measure the final received output. This is an end-to-end live Agora pipeline, with source-clock control and generated articulation.
 
-## Product value · Agora scale
+## Product value · audience and recurring revenue
 
-Agora already carries around ninety billion video minutes a month, using the internal figure supplied by our team. A large opportunity sits wherever visible speakers and multilingual audiences meet: live shopping, education, creators and events. Even an illustrative one percent is nine hundred million minutes a month. We still need to measure the eligible share. The pilot question is simple: does understanding the creator help more viewers stay, participate and buy?
+Using our team's ninety-billion-minute baseline, suppose one third of traffic is suitable for Live Dub and reaches ten percent more viewers. With unchanged average watch time, that adds three billion video minutes each month. At an illustrative realized rate of one dollar per thousand participant-minutes, that is three million dollars a month in incremental RTC usage revenue. This assumes full rollout to the qualifying third. Costs still need validation. Live Dub add-on fees are further upside to price in a pilot.
 
 ## User experience · speak once
 
@@ -80,4 +80,24 @@ Yi's earlier demo changes language within one session. It predates these visual 
 
 ## Delivery
 
-Yi starts at 8.0 seconds after its startup and runs through the source ending. No narrated outro follows it. The original clips and prior movies stay unchanged. Exact timings are owned by generated presentation JSON; update the cue table after rendering. The HTML deck uses real approved product stills and native vector diagrams. No arbitrary eligible-share, revenue or measured growth claim is made.
+Yi starts at 8.0 seconds after its startup and runs through the source ending. No narrated outro follows it. The original clips and prior movies stay unchanged. Exact timings are owned by generated presentation JSON; update the cue table after rendering. The HTML deck uses real approved product stills and native vector diagrams. Eligibility, audience growth and realized rates are explicit assumptions, not measured results.
+
+## Final movie cues
+
+| Segment | Start |
+| --- | ---: |
+| Opening German | 0:00.000 |
+| Live Dub · the audience expander | 0:20.867 |
+| Creativity · keep the human | 0:36.533 |
+| Technical breakthrough · one clock | 0:59.099 |
+| Product value · audience and recurring revenue | 1:34.099 |
+| User experience · speak once | 2:07.199 |
+| Implementation potential · creator pilot | 2:34.199 |
+| Original English | 3:09.199 |
+| Original English | 3:17.699 |
+| French · Palabra Delta2 | 3:38.599 |
+| French · Palabra Delta2 | 3:46.732 |
+| Spanish · Palabra Delta2 | 4:07.598 |
+| Spanish · Palabra Delta2 | 4:15.731 |
+| Yi's language-switching demonstration | 4:36.598 |
+| Yi's language-switching demonstration | 4:46.631 |

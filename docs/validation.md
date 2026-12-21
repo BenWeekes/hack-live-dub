@@ -1,5 +1,14 @@
 # Validation and current limits
 
+## Audience and recurring-usage scenario, edit 4
+
+The current film is 315.000333 seconds, with a 314.431-second encoded assembly and a final 0.569-second hold of Yi's ending. Only the product-value image and narration change. German opens at 0.000s; original English starts at 197.699s, French at 226.732s, Spanish at 255.731s and Yi at 286.631s. All clips remain normal speed. SHA-256 checks confirm accepted inputs, Yi and all three earlier films remain unchanged.
+
+The slide and Slick narration model the team-supplied 90B baseline × one third suitable × 10% audience uplift = 3B additional participant-minutes/month, assuming full rollout and unchanged average watch time. At assumed realized rates of $0.50/$1/$2 per thousand, incremental monthly RTC usage revenue is $1.5M/$3M/$6M. The [business case](../submission/business-case.md) owns assumptions, provenance, adoption sensitivity and production-versus-viewer units. These figures exclude costs and add-on fees; they are not measured uplift, contracted MRR or profit.
+
+Browser checks pass seven sections, five 20% judging badges, four decoded images, passive players, media availability, single-player audio, mobile width, film order/seeking, 1280×720 framing and Yi last. The portable HTML embeds five videos, posters and product images in 12,937,347 bytes. Python checks pass 217 tests with one GPU opt-in skipped. Independent STT checks the five demo segments and business-case narration extracted from the finished film; generated transcripts remain private. Previous named validation sections below describe their respective archived cuts.
+
+
 These checks describe the standalone runtime and its current verification scope. They separate package and
 channel functionality from continuous mouth quality. No A2C model/data is part of the export.
 

@@ -116,6 +116,7 @@ def build(plan_path,out,version='v1',slides_dir=None,target_seconds=600):
         page=page.replace('Includes original English, German / Gemini, Spanish / Palabra Delta2, French / Gemini and Yi’s earlier language-switching demonstration.','Opens with German / Palabra Delta2, followed by the narrated deck, original English, French, Spanish, and Yi’s earlier language-switching demonstration last.')
         if target_seconds!=600:page=page.replace('10-minute narrated walkthrough',f'{target_seconds//60}:{target_seconds%60:02} narrated walkthrough')
         if version=='v3':page=page.replace('First edit</a>','First edit</a> · <a href="live-dub-demo-v2.mp4">Previous 10-minute cut</a>')
+        if version=='v4':page=page.replace('First edit</a>','First edit</a> · <a href="live-dub-demo-v3.mp4">Previous concise cut</a> · <a href="live-dub-demo-v2.mp4">10-minute cut</a>')
         (out/'index.html').write_text(page)
     print('Presentation ready:',target,'duration',measured,flush=True)
 
@@ -124,7 +125,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plan',type=Path,default=ROOT/'.run/voiceover/plan.json')
     parser.add_argument('--out',type=Path,default=ROOT/'.run/reviews/ben2-presentation-20261220')
-    parser.add_argument('--version',choices=['v1','v2','v3'],default='v1')
+    parser.add_argument('--version',choices=['v1','v2','v3','v4'],default='v1')
     parser.add_argument('--slides',type=Path,help='Prepared slide image directory; defaults to the first edit assets')
     parser.add_argument('--duration',type=int,default=600,help='Target seconds; narration and complete demonstrations must fit')
     args=parser.parse_args();build(args.plan,args.out,args.version,args.slides,args.duration)
