@@ -1,5 +1,14 @@
 # Validation and current limits
 
+## Continuous-playback presentation sync
+
+The original-English review clip is a full-frame transcode of `~/ben2.mov`, not generated/dubbed output. Audio cross-correlation and six video image matches at source seconds 2, 5, 8, 12, 16 and 19 show no median added source offset. The isolated English presentation part also preserves that relationship.
+
+The final version-4 concat previously dropped AAC timestamp gaps while flattening decoded samples into its final audio encode. Full-film decoding (not independently seeking each segment) measured audio ahead of its original part by 0.792s at English, 0.811s at French, 0.862s at Spanish and 0.935s at Yi. Independent seeking obscured the accumulated error; STT and playable chapters did not establish sync. The final encoder now materializes timestamp discontinuities using `aresample=async=1:min_hard_comp=0.001:first_pts=0` before padding and encoding. Correlation against all five demonstration parts from continuously decoded final audio is within 0.4ms of expected video timing. This checks added assembly offset, not inherent translated lip synchronization.
+
+The corrected 315.0-second movie replaces the existing version-4 URL atomically. Video stream SHA-256 is identical; no video frame, source clip, accepted translation or prior version 1–3 movie was changed. The former version-4 file is retained privately as `live-dub-demo-v4-before-sync.mp4`. Browser checks cover seeking, full framing, passive load, mobile layout and Yi last; final-movie STT is repeated after replacement. Generated timing evidence stays private. For future movies compare audio against its source parts over continuous playback and source-image timing; per-segment seeks alone are insufficient.
+
+
 ## Audience and recurring-usage scenario, edit 4
 
 The current film is 315.000333 seconds, with a 314.431-second encoded assembly and a final 0.569-second hold of Yi's ending. Only the product-value image and narration change. German opens at 0.000s; original English starts at 197.699s, French at 226.732s, Spanish at 255.731s and Yi at 286.631s. All clips remain normal speed. SHA-256 checks confirm accepted inputs, Yi and all three earlier films remain unchanged.

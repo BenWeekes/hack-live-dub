@@ -98,8 +98,10 @@ def build(plan_path,out,version='v1',slides_dir=None,target_seconds=600):
     listing=out/('concat-'+version+'.txt');listing.write_text(''.join("file '"+str(p.relative_to(out))+"'\n" for p in pieces))
     target=out/f'live-dub-demo-{version}.mp4'
     temporary=out/f'live-dub-demo-{version}-building.mp4'
+    # Separately encoded AAC parts carry priming/padding timestamp gaps.
+    # Materialize those gaps before the final encode so audio follows video PTS.
     run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',str(listing),'-c:v','copy',
-         '-af',f'apad,atrim=duration={target_seconds}','-c:a','aac','-b:a','160k','-t',str(target_seconds),'-movflags','+faststart',str(temporary)])
+         '-af',f'aresample=async=1:min_hard_comp=0.001:first_pts=0,apad,atrim=duration={target_seconds}','-c:a','aac','-b:a','160k','-t',str(target_seconds),'-movflags','+faststart',str(temporary)])
     measured=seconds(temporary)
     if abs(measured-target_seconds)>.6:raise SystemExit('Final duration is outside final static-frame tolerance')
     temporary.replace(target)
