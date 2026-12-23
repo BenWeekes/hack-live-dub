@@ -70,3 +70,5 @@ For narrated-film assembly, preserve audio timestamp gaps when concatenating sep
 [Presentation content review](../../../submission/content-review.md) records the textual rubric assessment and presenter caveats. Distinguish it from source-code review and final-media checks.
 
 Prepare presentation revisions as separate candidates and complete required content approval before replacing shared artifacts. Check the exact rendered narration, passive browser behavior, source hashes and continuous-playback timing. Preserve previous films and keep established public paths when updating shared submissions. [Content review](../../../submission/content-review.md) owns provenance clarifications confirmed by the project owner.
+
+For a supplied presentation cover, preserve the video and original artwork, copy the image to ignored review storage and set the player poster explicitly. Recheck authenticated image delivery and passive playback. [Operations](../../operations.md#presentation-cover-image) owns the workflow and LinkedIn thumbnail distinction.

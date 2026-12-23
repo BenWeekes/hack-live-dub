@@ -165,7 +165,7 @@ def create_app(args):
         batch=request.match_info['batch']
         name=request.match_info.get('file','index.html')
         if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}',batch):raise web.HTTPNotFound()
-        if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,95}\.(?:html|mp4|jpg|json|vtt)',name) or '..' in name:
+        if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,95}\.(?:html|mp4|jpg|png|json|vtt)',name) or '..' in name:
             raise web.HTTPNotFound()
         root=(args.work.parent/'reviews').resolve()
         path=(root/batch/name).resolve()

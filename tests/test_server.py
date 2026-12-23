@@ -59,6 +59,7 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         directory.mkdir(parents=True,exist_ok=True)
         (directory/'index.html').write_text('<h1>Review</h1>')
         (directory/'clip.mp4').write_bytes(b'0123456789')
+        (directory/'cover.png').write_bytes(b'\x89PNG\r\n\x1a\n')
         try:
             self.assertEqual((await self.client.get('/review/test-review/')).status,401)
             response=await self.client.get('/review/test-review/',headers=self.headers)
@@ -66,10 +67,17 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             self.assertIn('Review',await response.text())
             response=await self.client.get('/review/test-review/clip.mp4',headers=dict(self.headers,Range='bytes=0-3'))
             self.assertEqual(response.status,206);self.assertEqual(await response.read(),b'0123')
+            self.assertEqual((await self.client.get('/review/test-review/cover.png')).status,401)
+            response=await self.client.get('/review/test-review/cover.png',headers=self.headers)
+            self.assertEqual(response.status,200);self.assertEqual(response.content_type,'image/png')
+            self.assertEqual(await response.read(),b'\x89PNG\r\n\x1a\n')
+            self.assertFalse(self.sessions)
             self.assertEqual((await self.client.get('/review/test-review/.env',headers=self.headers)).status,404)
+            (directory/'escape.png').symlink_to(self.args.work.parent/'private.mp4')
             (directory/'escape.mp4').symlink_to(self.args.work.parent/'private.mp4')
             (self.args.work.parent/'private.mp4').write_bytes(b'private')
             self.assertEqual((await self.client.get('/review/test-review/escape.mp4',headers=self.headers)).status,404)
+            self.assertEqual((await self.client.get('/review/test-review/escape.png',headers=self.headers)).status,404)
         finally:
             import shutil
             shutil.rmtree(directory)
