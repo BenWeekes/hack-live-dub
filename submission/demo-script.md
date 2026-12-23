@@ -101,3 +101,7 @@ Yi starts at 8.0 seconds after its startup and runs through the source ending. N
 | Spanish · Palabra Delta2 | 4:15.798 |
 | Yi's language-switching demonstration | 4:36.665 |
 | Yi's language-switching demonstration | 4:46.698 |
+
+## Sharing version with embedded cover
+
+The current shared MP4 prepends the supplied cover for 2.000 seconds, making its duration 317.0 seconds (5:17). All cues above describe the approved walkthrough body; add 2.000 seconds for the current shared file. Original demo video frames and audio packets are preserved, with equal timestamp shifts. Generated presentation JSON includes the cover and owns current absolute cues.

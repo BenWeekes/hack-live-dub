@@ -1,5 +1,12 @@
 # Validation and current limits
 
+## Embedded cover for uploaded MP4 previews
+
+The supplied 2.png is now the first actual video frame at PTS zero, held for 60 frames/two seconds with no demo speech. The cover-bearing movie is 317.0 seconds. All 3,744 decoded body-frame hashes match the prior movie, every AAC packet hash is identical, and every original video/audio packet timestamp shifts by exactly +2s (within floating-point print precision). The complete approved 315-second walkthrough is retained. Original sample gap/priming semantics are preserved; the new cover introduces no relative audio/video shift. The prior movie is archived as `live-dub-demo-v4-before-embedded-cover.mp4`. The existing direct MP4 and page URLs now reference this verified candidate, and a local upload copy is `~/live-dub-linkedin-demo.mp4`.
+
+The opt-in real FFmpeg regression creates an offset video track plus AAC input, adds a cover, and checks first PTS, original video timing and identical AAC packets/timing. Run with `LIVE_DUB_MEDIA_TESTS=1` inside the shared slice. The image itself is not regenerated or edited; only the MP4 gains a silent prefix.
+
+
 ## Approved contribution clarification
 
 A second Fable 5.2 textual review returned APPROVED FOR PUBLICATION for the revised exact candidate deck and narration, using Ben’s correction that Hack Day added live audio translation, tested Palabra Delta2/Gemini 4 Live and improved mesh appearance. Model metadata confirms the reviewer. This approves content rather than judging media quality. The candidate was built separately; the active deck/film hashes were verified unchanged until approval and media checks passed. Its optional Spanish 4s-take disclosure and “Automated checks” link were adopted.
