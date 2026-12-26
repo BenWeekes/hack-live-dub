@@ -76,3 +76,5 @@ For a supplied presentation cover, preserve the video and original artwork, copy
 For native-upload previews, use `scripts/add_video_cover.py` on a separate candidate, then verify zero first-frame PTS, lossless demo/audio content and equal timestamp shifts before replacement. [Operations](../../operations.md#presentation-cover-image) owns the workflow. The real mux regression is opt-in with `LIVE_DUB_MEDIA_TESTS=1`.
 
 For appearance A/B work, follow [the controlled replay workflow](../../progressive-appearance.md#controlled-comparison-workflow). Share a separate authenticated comparison page and preserve accepted recordings. Reject zero-update trials as no result, validate PCM/pose/placement equality, and report periodic material-update costs separately from ordinary rendering.
+
+Use `scripts/build_appearance_frames.py` for matched still crops and same-position toggles. Its ranking measures decoded pixel change, not quality; the owning appearance document describes compression and low-resolution limits.
