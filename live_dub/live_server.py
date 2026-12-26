@@ -213,6 +213,7 @@ def arguments():
     loaded,_=pre.parse_known_args();load_dotenv(loaded.env)
     p=argparse.ArgumentParser(description=__doc__,parents=[pre])
     p.add_argument('--port',type=int,default=int(os.getenv('PORT','8878')))
+    p.add_argument('--progressive-appearance',action='store_true',help='Experimental bounded background exterior refinement; off by default')
     p.add_argument('--public-origin',default=os.getenv('PUBLIC_ORIGIN','http://localhost:8878'))
     p.add_argument('--work',type=Path,default=Path('.run/sessions'))
     p.add_argument('--model',type=Path,default=os.getenv('A2C_MODEL_PATH'))

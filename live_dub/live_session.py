@@ -19,6 +19,7 @@ import soxr
 from .a2c52 import FPS as MARK_FPS, LOOKAHEAD_MS
 from .agora_transport import AgoraTransport
 from .live_audio import LiveAudio
+from .source_activity import SourceQuietTimeline
 from .pcm_ledger import PcmLedger, RATE
 from .continuity import SpeechActivity, ClosedMouthVideo
 from .source_slots import SourceSlots, MediaClock
@@ -115,7 +116,7 @@ class LiveSession:
         self.audio_delivery=deque(maxlen=2048)
         self.audio_phrase_ended=True
         self.first_source_speech_ms=self.first_translated_audio_ms=self.first_translated_playout_ms=None
-        self.source_audio_rms=0.0;self.source_run=0;self.last_source_return=None;self.last_input_video=None;self.last_poll=time.monotonic()
+        self.source_quiet=SourceQuietTimeline();self.source_audio_rms=0.0;self.source_run=0;self.last_source_return=None;self.last_input_video=None;self.last_poll=time.monotonic()
         self.epoch=None;self.epoch_ms=None;self.latest_state={'state':'warming'};self.closed=False;self.started=time.monotonic()
         self.first_published_energy_sample=None;self.published_energy_run=0
         self.audio_tail=None;self.start_task=None;self.background=None;self.error=None;self.error_details=None;self.failed_component=None;self.end_reason=None;self.ended=None;self.finished=False;self._close_task=None
@@ -139,7 +140,7 @@ class LiveSession:
         processing_width=480 if focused else self.width
         self.visual=PassiveCompositor(self.args.landmarks,processing_width,processing_width*9//16,self.fps,
             jaw_correction=True,steady=True,local_mouth_skin=True,direct_mouth_sampling=True,
-            analytic_jaw=True,landmark_delegate=self.args.landmark_delegate,deferred_calibration=getattr(self.args,"deferred_calibration",False),adaptive_mouth_mask=getattr(self.args,"adaptive_mouth_mask",False))
+            analytic_jaw=True,landmark_delegate=self.args.landmark_delegate,deferred_calibration=getattr(self.args,"deferred_calibration",False),adaptive_mouth_mask=getattr(self.args,"adaptive_mouth_mask",False),progressive_appearance=getattr(self.args,'progressive_appearance',False))
         if self.source_kind=='channel' and getattr(self.args,'processing_region',None):
             from .focused_compositor import FocusedCompositor
             self.visual=FocusedCompositor(self.visual,self.args.processing_region,(self.width,self.height))
@@ -418,13 +419,16 @@ class LiveSession:
                 # positions remain valid. Re-anchoring must not discard the
                 # next four seconds of already-buffered body frames or speech.
                 self.counts['source_clock_reanchors']+=1
+                if getattr(self.args,'progressive_appearance',False):self.source_quiet.clear()
             if kind==1:
+                quiet_sample=source_sample
                 if self.source_audio_cursor is None or abs(source_sample-self.source_audio_cursor)>RATE//4:
                     self.source_audio_cursor=source_sample
                     self.counts['source_audio_clock_anchors']+=1
                 source_sample=self.source_audio_cursor
                 self.source_audio_cursor+=len(data)//2
                 if (a,b)!=(RATE,1):raise ValueError('Unexpected source PCM format')
+                if getattr(self.args,'progressive_appearance',False):self.source_quiet.add(quiet_sample,data,known=not self.input_muted)
                 samples=np.frombuffer(data,'<i2').astype('f4')/32768
                 self.source_audio_rms=float(np.sqrt(np.mean(samples*samples))) if len(samples) else 0.0
                 if self.first_source_speech_ms is None and self.source_audio_rms>.005:
@@ -439,6 +443,7 @@ class LiveSession:
                 if (a,b)!=(self.width,self.height):raise ValueError('Native video normalizer resolution mismatch')
                 sdk_sample=source_sample
                 clock_event=None
+                minor_correction=False
                 period=round(float(np.mean(self.video_periods))) if self.video_periods else RATE//self.fps
                 predicted=self.video_last_sample+period if self.video_last_sample is not None else sdk_sample
                 if present>1_000_000_000_000:
@@ -470,6 +475,7 @@ class LiveSession:
                 if self.video_last_sample is not None and source_sample<=self.video_last_sample:
                     source_sample=self.video_last_sample+RATE//1000
                     self.counts['video_pts_minor_corrections']+=1
+                    minor_correction=True
                 self.video_last_sample=source_sample
                 if clock_event is not None:
                     clock_event['chosen_ms']=source_sample*1000/RATE
@@ -477,6 +483,8 @@ class LiveSession:
                 self.apply_source_window(source_sample)
                 self.last_input_video=time.monotonic()
                 now=source_sample*1000/RATE
+                if getattr(self.args,'progressive_appearance',False):
+                    self.source_quiet.note_video(self.counts['source_frames'],clock_event is None and not minor_correction and abs(source_sample-sdk_sample)<=RATE//10)
                 item=(now,self.counts['source_frames'],data)
                 self.video.append(item)
                 self.counts['source_frames']+=1
@@ -587,6 +595,7 @@ class LiveSession:
                 continue
             batch,self.pending_marks=self.pending_marks,[]
             speaking=self.activity.active(round(ms*RATE/1000))
+            source_quiet=(self.source_quiet.video_quiet(source_id,round(source_ms*RATE/1000)) if not self.input_muted else None) if getattr(self.args,'progressive_appearance',False) else None
             def render():
                 if scene_generation!=self.scene_generation or source_id<self.calibration_source_after:return None
                 t=time.perf_counter();self.visual.push_marks(batch)
@@ -604,7 +613,10 @@ class LiveSession:
                     ((focus(before),points) for before,points in references),admit)
                 self.visual.worker.prepared_observation=(round(source_id*1000/self.fps),landmarks)
                 t1=time.perf_counter()
-                frame,state=self.visual.render(bgr,source_id,ms,source_time_ms=source_id*1000/self.fps,speech_active=speaking)
+                visual_kwargs=dict(source_time_ms=source_id*1000/self.fps,speech_active=speaking)
+                if getattr(self.args,'progressive_appearance',False):visual_kwargs.update(source_quiet=None if tracked else source_quiet,appearance_time_ms=source_ms)
+                frame,state=self.visual.render(bgr,source_id,ms,**visual_kwargs)
+                if getattr(self.args,'progressive_appearance',False):state['appearance_source_quiet']=visual_kwargs['source_quiet']
                 t2=time.perf_counter()
                 encoded=encode_i420_composite(raw,frame,self.visual.composite_alpha) if state.get('mouth_replaced') else raw
                 t3=time.perf_counter()
@@ -615,6 +627,9 @@ class LiveSession:
                 self.counts['stale_scene_renders_discarded']+=1
                 continue
             frame,state,elapsed,stages,tracked_observation,matte=result
+            if getattr(self.args,'progressive_appearance',False):
+                quiet_label={True:'quiet',False:'speech',None:'unknown'}[state.get('appearance_source_quiet')]
+                self.counts['appearance_source_'+quiet_label]+=1
             self.render_lateness.append(self.now_sample()*1000/RATE-ms)
             if self.render_lateness[-1]>0:self.counts['renders_finished_after_publication']+=1
             if tracked_observation:

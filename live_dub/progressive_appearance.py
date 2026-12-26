@@ -55,6 +55,8 @@ class ProgressiveAtlas:
         self.last_attempt=-1e9;self.admitted_time=None;self.observed_texels=0
         self.max_drift_srgb=0.;self.max_drift_linear=0.
         self.revision=0;self.stats=Counter();self.last_gain=np.ones(3,np.float32)
+        self.last_changed_ids=np.empty(0,np.int32)
+        self.drift_srgb=np.zeros(len(baseline),np.float32);self.drift_linear=np.zeros(len(baseline),np.float32)
 
     def admit(self,source_ms,*,identity_revision,source_quiet,
               gap,velocity,registration_p90,sharpness,expression_error):
@@ -103,35 +105,37 @@ class ProgressiveAtlas:
         self.stats['last_valid_skin_anchors']=int(anchors.sum())
         self.stats['skin_anchor_count']=int(self.anchors.sum())
         if anchors.sum()<max(4,int(self.anchors.sum()*.50)):return reject('insufficient_skin_anchors')
-        observed=to_linear(np.clip(observed,0,255))
-        ratio=observed[anchors]/np.maximum(self.baseline[anchors],.015)
+        active=np.flatnonzero(valid)
+        observed=to_linear(observed[active])
+        anchor_local=self.anchors[active]
+        ratio=observed[anchor_local]/np.maximum(self.baseline[active[anchor_local]],.015)
         gain=np.median(ratio,axis=0)
-        # Large lighting/identity changes pause learning rather than entering an atlas.
         if (gain<.75).any() or (gain>1.33).any():return reject('exposure_jump')
         spread=np.median(np.max(abs(ratio-gain),axis=1))
         if spread>.20:return reject('incoherent_skin_colour')
         normalized=observed/np.maximum(gain,.01)
-        delta=normalized-self.linear
-        good=valid & (np.max(abs(delta),axis=1)<.10) & (np.max(abs(normalized-self.baseline),axis=1)<.10)
-        if valid.sum()<4 or good.sum()<valid.sum()*.60:return reject('sample_outliers')
-        rate=np.maximum(.035,1/(self.count.astype('f4')+9))
-        candidate=np.clip(self.linear+delta*rate[:,None],self.baseline-.035,self.baseline+.035)
-        # Tiny per-update display changes replace an expensive full-atlas crossfade.
-        previous=self.srgb
+        delta=normalized-self.linear[active]
+        good=(np.max(abs(delta),axis=1)<.10)&(np.max(abs(normalized-self.baseline[active]),axis=1)<.10)
+        if len(active)<4 or good.sum()<len(active)*.60:return reject('sample_outliers')
+        ids=active[good];delta=delta[good]
+        rate=np.maximum(.035,1/(self.count[ids].astype('f4')+9))
+        candidate=np.clip(self.linear[ids]+delta*rate[:,None],self.baseline[ids]-.035,self.baseline[ids]+.035)
+        previous=self.srgb[ids];initial=self.baseline_srgb[ids]
         bounded=np.clip(to_srgb(candidate),previous-2,previous+2)
-        initial=self.baseline_srgb
         bounded=np.clip(bounded,initial-12,initial+12)
-        changed=good & (np.max(abs(bounded-previous),axis=1)>.01)
+        changed=np.max(abs(bounded-previous),axis=1)>.01
         if not changed.any():return reject('no_material_change')
-        self.linear[changed]=to_linear(bounded[changed])
-        self.srgb[changed]=bounded[changed]
-        self.count[good]=np.minimum(self.count[good].astype('u4')+1,65535)
+        changed_ids=ids[changed];colours=bounded[changed]
+        self.linear[changed_ids]=to_linear(colours);self.srgb[changed_ids]=colours
+        self.last_changed_ids=changed_ids
+        self.count[ids]=np.minimum(self.count[ids].astype('u4')+1,65535)
         self.last_update=source_ms;self.revision+=1;self.last_gain=gain
         self.observed_texels=int(np.count_nonzero(self.count))
-        self.max_drift_srgb=float(abs(self.srgb-initial).max())
-        self.max_drift_linear=float(abs(self.linear-self.baseline).max())
-        self.stats['accepted_updates']+=1;self.stats['texel_updates']+=int(changed.sum())
-        return self.srgb.copy()
+        self.drift_srgb[changed_ids]=np.max(abs(colours-self.baseline_srgb[changed_ids]),axis=1)
+        self.drift_linear[changed_ids]=np.max(abs(self.linear[changed_ids]-self.baseline[changed_ids]),axis=1)
+        self.max_drift_srgb=float(self.drift_srgb.max());self.max_drift_linear=float(self.drift_linear.max())
+        self.stats['accepted_updates']+=1;self.stats['texel_updates']+=len(changed_ids)
+        return self.srgb
 
     def report(self):
         return dict(revision=self.revision,identity_revision=self.identity_revision,

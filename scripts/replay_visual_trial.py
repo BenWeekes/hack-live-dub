@@ -22,6 +22,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 def replay(args):
+    startup_begin=time.monotonic()
     if 'mouth-live.slice' not in Path('/proc/self/cgroup').read_text():raise SystemExit('Run inside mouth-live.slice')
     out=args.out.resolve()
     if ROOT/'.run/reviews' not in out.parents:raise SystemExit('Use ignored review storage')
@@ -89,13 +90,17 @@ def replay(args):
         begin=time.monotonic();image,state=compositor.render(frame,frame_id,stamp,source_time_ms=stamp,speech_active=speaking,source_quiet=quiet)
         return image,state,(time.monotonic()-begin)*1000
     try:
-        for k in range(12):image,state,_=render(first,points[0],k,None,False)
+        warmup_costs=[]
+        for k in range(12):
+            image,state,cost=render(first,points[0],k,None,False)
+            warmup_costs.append(cost)
         if inner.worker.samples!=8:raise RuntimeError('Warmup did not establish eight-sample baseline: '+str(state))
+        startup_ms=(time.monotonic()-startup_begin)*1000
         frozen=inner.worker.shape.copy();patch=inner.worker.patch
         frozen_samples=inner.worker.samples;frozen_shapes=len(inner.worker.shapes)
         for cycle in range(args.cycles):
             if cycle and inner.worker.appearance is not None:
-                inner.worker.appearance.eligible_since=None;inner.worker.appearance_motion=None
+                inner.worker.pause_appearance_sampling()
             cap.set(cv2.CAP_PROP_POS_FRAMES,0)
             for i in range(n):
                 ok,frame=cap.read()
@@ -122,7 +127,8 @@ def replay(args):
             encoder.stdin.close();encoder.terminate();encoder.wait()
     target=out/(args.variant+'-full.mp4')
     subprocess.run(['ffmpeg','-v','error','-y','-i',str(silent),'-i',str(common),'-map','0:v:0','-map','1:a:0','-c','copy','-t',str(duration),'-movflags','+faststart',str(target)],check=True)
-    report=dict(kind='deterministic local replay, not a live provider or Agora capacity test',variant=args.variant,source=str(args.source),cycles=args.cycles,
+    report=dict(kind='controlled local replay, not a live provider or Agora capacity test',variant=args.variant,source=str(args.source),cycles=args.cycles,
+        material_activation='asynchronous CPU completion; source frames and poses are fixed, activation frames can vary',warmup_render_ms=warmup_costs,startup_ms=startup_ms,
         repeated_source_disclosure=f'{args.cycles} repetitions of the same {n/30:.3f}s clip; no new speaker observations are invented',duration_seconds=duration,
         counts=dict(counts),frozen_identity_geometry=True,source_video_sha256=manifest['source_video_sha256'],source_observations_sha256=manifest['files']['landmarks.npy'],body_pcm_sha256=hashlib.sha256(raw.read_bytes()).hexdigest(),model_warmup_pcm_samples=19200,model_body_offset_ms=400,
         model_padded_input_f32_sha256=padded_hash,model_marks_source_body_pcm_sha256=pcm_hash,quiet_gate='33ms source RMS <160 with separate sustained closure/motion dwell; not semantic VAD',

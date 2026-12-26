@@ -47,4 +47,4 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 
 [Next-phase experiment plan](../../next-phase-plan.md) owns proposed browser execution, progressive mouth appearance and placement diagnostics. It describes gated future work, not currently available runtime features.
 
-`progressive_appearance.py` owns default-off bounded exterior-material learning and motion admission. `scripts/prepare_visual_replay.py`, `replay_visual_trial.py` and `build_visual_review.py` prepare cached evidence, render controlled variants and export short matched comparisons. [Experiment owner](../../progressive-appearance.md).
+`progressive_appearance.py` owns default-off bounded exterior-material learning and motion admission; `appearance_worker.py` owns the single CPU job and revision guards, and `source_activity.py` owns source-time quiet evidence. `scripts/prepare_visual_replay.py`, `replay_visual_trial.py`, `build_visual_review.py` and `build_appearance_frames.py` prepare cached evidence, render controlled variants and export matched comparisons. [Experiment owner](../../progressive-appearance.md).
