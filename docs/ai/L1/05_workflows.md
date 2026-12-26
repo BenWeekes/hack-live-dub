@@ -78,3 +78,5 @@ For native-upload previews, use `scripts/add_video_cover.py` on a separate candi
 For appearance A/B work, follow [the controlled replay workflow](../../progressive-appearance.md#controlled-comparison-workflow). Share a separate authenticated comparison page and preserve accepted recordings. Reject zero-update trials as no result, validate PCM/pose/placement equality, and report periodic material-update costs separately from ordinary rendering.
 
 Use `scripts/build_appearance_frames.py` for matched still crops and same-position toggles. Its ranking measures decoded pixel change, not quality; the owning appearance document describes compression and low-resolution limits.
+
+The [local browser replay](../../browser-render-replay.md) and [placement experiments](../../placement-diagnostics.md) have separate opt-in workflows. Keep browser reference/pose bundles outside served review storage. Compare raw output hashes and actual renderer transforms, not only input-derived traces; keep any following-frame chin-filter effects visible in the report. `scripts/build_progress_review.py` exports only allowlisted rendered artifacts and summary evidence.
