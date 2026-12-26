@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>LiveDub · local browser render replay</title>
+<style>body{background:#0b1119;color:#edf5ff;font:17px/1.5 system-ui;margin:24px auto;max-width:1200px;padding:0 20px}button{font:inherit;padding:10px 20px;margin:5px}.views{display:flex;gap:20px;align-items:start;flex-wrap:wrap}video{width:min(100%,640px)}canvas{width:min(100%,512px)}p,pre{color:#b7c8db}pre{white-space:pre-wrap}</style>
+<h1>Browser render replay · local experiment</h1>
+<p>The browser renders the demonstration mesh from cached translated-audio pose outputs. Tracking, translation and inference are precomputed. This does not replace the lower face in the source video, and does not publish to Agora.</p>
+<p>Reference asset/client-output distribution is not approved by this experiment. Keep this bundle on loopback. No proprietary model weights or provider keys are included.</p>
+<button id="start">Play replay</button><button id="stop" disabled>Stop and release</button>
+<div class="views"><video id="source" controls playsinline preload="none"></video><canvas id="rig" width="512" height="512"></canvas></div>
+<pre id="status">Stopped. No media requested.</pre><script src="browser-lab.js" defer></script></html>

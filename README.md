@@ -58,6 +58,6 @@ Project source uses the [MIT license](LICENSE), subject to [component exclusions
 
 ## Next experiments
 
-The [reviewed next-phase plan](docs/next-phase-plan.md) separates a hybrid browser prototype, progressively improved mouth appearance and placement diagnostics into bounded experiments. These are proposed capabilities with licensing, timing and quality gates, not current product promises.
+The [reviewed next-phase plan](docs/next-phase-plan.md) separates a hybrid browser prototype, progressively improved mouth appearance and placement diagnostics into bounded experiments. The [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/) shows a local-only WebGL2 render-replay recording, an isolated placement-dropout candidate and fixed-pose interior diagnostics. Full browser tracking/compositing/RTC and perceptual appearance improvement remain unproven. The experiments retain licensing, timing and quality gates; hosted defaults are preserved.
 
 A first [appearance comparison](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) provides two matched ten-second local-renderer trials: interior lighting and bounded progressive exterior refinement. [Workflow and limits](docs/progressive-appearance.md) distinguish this default-off experiment from the live service.
