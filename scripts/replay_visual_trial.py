@@ -17,6 +17,7 @@ from dotenv import dotenv_values
 from live_dub.passive_mouth import PassiveCompositor,balanced_similarity,ANCHORS
 from live_dub.focused_compositor import FocusedCompositor
 from live_dub.live_audio import LiveAudio
+from live_dub.replay_evidence import region_masks
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -43,6 +44,8 @@ def replay(args):
     if points.ndim!=3 or points.shape[1:]!=(468,2) or not 1<=len(points)<=1200:raise SystemExit('Invalid observation cache')
     source_audio=np.load(cache/'source-audio.npy');dub_audio=np.load(cache/'dub-audio.npy')
     n=len(points);duration=n*args.cycles/30
+    dump_frames=set(args.dump_frames)
+    if len(dump_frames)>32 or any(i<0 or i>=n*args.cycles for i in dump_frames):raise ValueError('At most32 valid diagnostic frame exports')
     total=n*1600
     dub=np.tile(np.pad(dub_audio[:total],(0,max(0,total-len(dub_audio)))),args.cycles)
     pcm_hash=hashlib.sha256(dub.astype('<i2').tobytes()).hexdigest()
@@ -68,7 +71,7 @@ def replay(args):
         print('Prepared',len(marks),'audio marks',flush=True)
     inner=PassiveCompositor(ROOT/'.models/face_landmarker.task',480,270,30,jaw_correction=True,steady=True,
         local_mouth_skin=True,direct_mouth_sampling=True,analytic_jaw=True,landmark_delegate='gpu',
-        deferred_calibration=True,adaptive_mouth_mask=True,progressive_appearance=args.variant=='progressive')
+        deferred_calibration=True,adaptive_mouth_mask=True,progressive_appearance=args.variant=='progressive',rigid_size_gate=args.variant=='placement')
     inner.moving_video=True;inner.worker.pose_period_ms=50
     if args.variant=='interior':
         inner.worker.renderer.mouth_shadow_fill=(.025,.032,.045)
@@ -116,7 +119,16 @@ def replay(args):
                 encoder.stdin.write(image.tobytes())
                 row=dict(frame=idx,source_frame=i,source_seconds=i/30,elapsed_seconds=idx/30,source_quiet=quiet,render_ms=cost,
                     mouth_replaced=bool(state.get('mouth_replaced')),reason=state.get('reason'),registration_error=state.get('registration_error'),appearance=state.get('appearance'),pose_weights=inner.worker.pose_cache[1].tolist() if inner.worker.pose_cache else None)
-                if np.isfinite(points[i]).all():row['rigid_transform']=balanced_similarity(frozen,points[i]).tolist()
+                row['rigid_transform']=state.get('rigid_transform')
+                row['raw_output_sha256']=hashlib.sha256(image.tobytes()).hexdigest()
+                row['jaw_identity_delta']=inner.worker.jaw_identity_delta
+                if idx in dump_frames:cv2.imwrite(str(out/f'{args.variant}-raw-{idx}.png'),image)
+                if quiet and compositor.composite_alpha is not None:
+                    full_points=points[i]*.8+[128,36]
+                    row['region_opaque_fraction']={name:float(np.mean(compositor.composite_alpha[mask]>=.98))
+                        for name,mask in region_masks(full_points,image.shape).items() if mask.any()}
+                for key in ['size_gate_width','measured_mouth_width','admitted_by_rigid_size']:
+                    if key in state:row[key]=state[key]
                 rows.append(row);counts['frames']+=1;counts['generated' if row['mouth_replaced'] else 'original_only']+=1
                 if idx%300==0:print(args.variant,'frame',idx,'appearance',(state.get('appearance') or {}).get('revision'),flush=True)
         encoder.stdin.close();encoder.wait()
@@ -139,5 +151,6 @@ def replay(args):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,required=True);p.add_argument('--cache',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
-    p.add_argument('--variant',choices=['baseline','progressive','interior'],required=True);p.add_argument('--cycles',type=int,choices=[1,2,3],default=3)
+    p.add_argument('--variant',choices=['baseline','progressive','interior','placement'],required=True);p.add_argument('--cycles',type=int,choices=[1,2,3],default=3)
+    p.add_argument('--dump-frames',type=int,nargs='*',default=[])
     replay(p.parse_args())

@@ -143,7 +143,7 @@ class Landmarks:
 
 
 class PassiveMouth:
-    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True, lower_face=False, progressive_appearance=False):
+    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True, lower_face=False, progressive_appearance=False, rigid_size_gate=False):
         if landmark_delegate not in ("cpu","gpu") or (crop_landmark_model and landmark_delegate=="gpu"):
             raise ValueError("GPU delegate requires the original task model")
         if deferred_calibration and not steady:
@@ -151,6 +151,7 @@ class PassiveMouth:
         if adaptive_mouth_mask and not (jaw_correction and steady and local_mouth_skin and direct_mouth_sampling):
             raise ValueError("Adaptive mouth mask requires jaw correction and steady localized direct mouth")
         self.progressive_appearance = progressive_appearance
+        self.rigid_size_gate = rigid_size_gate
         self.appearance = None
         self.appearance_motion = None
         self.appearance_texture_u8 = None
@@ -353,7 +354,9 @@ class PassiveMouth:
         mouth_width=np.linalg.norm(landmarks[61]-landmarks[291])
         axis=landmarks[263]-landmarks[33]
         nose_fraction=np.dot(landmarks[1]-landmarks[33],axis)/max(np.dot(axis,axis),1)
-        return bool(mouth_width>=minimum_mouth_width(self.samples) and .3<nose_fraction<.7 and np.percentile(residual,90)<=(8 if self.samples>=3 else 12))
+        from .placement import registration_width
+        size_width=registration_width(landmarks,self.shape,transform,self.samples,rigid=getattr(self,'rigid_size_gate',False))
+        return bool(size_width>=minimum_mouth_width(self.samples) and .3<nose_fraction<.7 and np.percentile(residual,90)<=(8 if self.samples>=3 else 12))
 
     def render(self, frame, values, source_ms, output_ms=None, allow_hold=True):
         clock = source_ms if output_ms is None else output_ms
@@ -431,9 +434,13 @@ class PassiveMouth:
         # Frontal-only gate; explicitly fails rather than using source lip motion.
         eye_axis = landmarks[263]-landmarks[33]
         nose_fraction = np.dot(landmarks[1]-landmarks[33], eye_axis)/max(np.dot(eye_axis, eye_axis), 1)
-        if mouth_width < minimum_mouth_width(self.samples) or not .3 < nose_fraction < .7 or np.percentile(residual, 90) > (8 if self.samples >= 3 else 12):
+        from .placement import registration_width
+        size_width=registration_width(landmarks,self.shape,transform,self.samples,rigid=getattr(self,'rigid_size_gate',False))
+        if size_width < minimum_mouth_width(self.samples) or not .3 < nose_fraction < .7 or np.percentile(residual, 90) > (8 if self.samples >= 3 else 12):
             return frame.copy(), {'state':'degraded', 'reason':'frontal_registration_required', 'samples':self.samples,
                                   'mouth_width':float(mouth_width), 'nose_fraction':float(nose_fraction),
+                                  'rigid_transform':transform.tolist(),
+                                  'size_gate_width':float(size_width),
                                   'registration_p90':float(np.percentile(residual,90))}
         if fresh:
             self.observations += 1
@@ -578,6 +585,9 @@ class PassiveMouth:
         else:self.composite_support=None
         self.ever_ready |= diagnostics['mouth_replaced']
         return output, dict(state=state, samples=self.samples, gap=float(gap),
+                            rigid_transform=transform.tolist(),
+                            size_gate_width=float(size_width),measured_mouth_width=float(mouth_width),
+                            admitted_by_rigid_size=bool(size_width>=minimum_mouth_width(self.samples) and mouth_width<minimum_mouth_width(self.samples)),
                             registration_error=float(np.median(residual)), **diagnostics)
 
     def _prepare_appearance(self):
@@ -709,8 +719,8 @@ class PassiveMouth:
 class PassiveCompositor:
     """Same owner-thread interface as CalibratedCompositor, engineering use only."""
 
-    def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, progressive_appearance=False):
-        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False,lower_face=True,progressive_appearance=progressive_appearance)
+    def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, progressive_appearance=False, rigid_size_gate=False):
+        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False,lower_face=True,progressive_appearance=progressive_appearance,rigid_size_gate=rigid_size_gate)
         try:
             self.width, self.height, self.fps = width, height, fps
             self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)
