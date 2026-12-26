@@ -18,3 +18,5 @@ Load the relevant owning project document only when its L1 summary is insufficie
 [Gemini translation and duration fitting](../../../gemini-guidance.md) owns verified API controls, optional local pitch-preserving catch-up and per-utterance speed measurements.
 
 [Next-phase plan](../../../next-phase-plan.md) owns the reviewed experiment sequence for browser execution, progressive exterior/interior appearance and placement stability; consult it before planning those changes.
+
+[Progressive appearance and visual replay](../../../progressive-appearance.md) owns the implemented default-off exterior trial, material gates and paired short-clip workflow.

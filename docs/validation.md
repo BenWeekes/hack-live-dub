@@ -1,5 +1,16 @@
 # Validation and current limits
 
+## First paired appearance replay
+
+The [appearance review](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) contains two ten-second, synchronized before/candidate comparisons, with full scene and separately labeled detail crops. Original source seconds 8–18 are used. The progressive excerpt starts at 49.733s of a 62.6s local replay, three repetitions of the same 20.867s supplied clip. Twelve cloned frame-zero warm-up frames and 400ms silent model input are excluded from viewing. This is local deterministic rendering, not a new provider/Agora performance result.
+
+All variants use identical source-observation/PCM hashes and exactly matching per-frame rigid transforms, applied mouth-pose weights, replacement flags and rejection reasons. Generated coverage is 1,875/1,878 frames; source frame 191 is refused on every pass for frontal registration. Selected excerpts avoid that shared failure. Every full-variant AAC packet/timestamp matches, and each short pair/montage uses identical AAC packets/timestamps. No transcription claim is added: accepted French audio is reused unchanged across the pairs.
+
+The interior candidate changes only cavity fill/highlight material settings. Progressive refinement protects the moving lip core and changes calibrated stable exterior skin only: 3 bounded updates, all from source frame 13 repeated, covering 61,790 texels. These are repeated steps toward one observation, not three independent neutral samples or convergence. Maximum stored change is 5.916 sRGB levels / 0.02723 linear against the original atlas. Protected display values remain exact rather than undergoing a float colour-roundtrip. Geometry/sample-count/patch identity stay frozen. Numeric atlas bounds do not establish perceptual quality, and MP4 pixel differences include compression effects.
+
+Final progressive render-owner work: median 6.52ms, p95 8.61ms, max 445.62ms. The periodic material-update spike blocks live rollout; no live switch enables it. Fable 5.2 reviewed twice and found no blocker to default-off experimental code and paired offline comparisons, with remaining pose/shading/occlusion and performance limitations owned by [the experiment document](progressive-appearance.md). Browser checks pass the authenticated page, passive load, posters, ten-second durations, seeking, single active audio and mobile layout.
+
+
 ## Embedded cover for uploaded MP4 previews
 
 The supplied 2.png is now the first actual video frame at PTS zero, held for 60 frames/two seconds with no demo speech. The cover-bearing movie is 317.0 seconds. All 3,744 decoded body-frame hashes match the prior movie, every AAC packet hash is identical, and every original video/audio packet timestamp shifts by exactly +2s (within floating-point print precision). The complete approved 315-second walkthrough is retained. Original sample gap/priming semantics are preserved; the new cover introduces no relative audio/video shift. The prior movie is archived as `live-dub-demo-v4-before-embedded-cover.mp4`. The existing direct MP4 and page URLs now reference this verified candidate, and a local upload copy is `~/live-dub-linkedin-demo.mp4`.

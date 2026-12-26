@@ -46,3 +46,5 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 `live_dub/speech_rate.py` wraps the external Rubber Band C API for optional Gemini duration fitting. `source_slots.py` owns fitting decisions and bounded per-utterance speed evidence before immutable ledger commitment. `scripts/build_demo_video.py` assembles the private narrated walkthrough from cached speech, slides and selected native recordings.
 
 [Next-phase experiment plan](../../next-phase-plan.md) owns proposed browser execution, progressive mouth appearance and placement diagnostics. It describes gated future work, not currently available runtime features.
+
+`progressive_appearance.py` owns default-off bounded exterior-material learning and motion admission. `scripts/prepare_visual_replay.py`, `replay_visual_trial.py` and `build_visual_review.py` prepare cached evidence, render controlled variants and export short matched comparisons. [Experiment owner](../../progressive-appearance.md).

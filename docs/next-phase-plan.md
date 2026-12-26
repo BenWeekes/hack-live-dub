@@ -1,6 +1,6 @@
 # Next phase: browser execution, adaptive appearance and stable placement
 
-Status: proposed experiments, not implemented capabilities. Owner: Ben Weekes. Prepared December 23, 2026. Preserve accepted recordings and the shared demo while developing candidates separately. Review outcome and acceptance decisions are recorded at the end.
+Status: reviewed experiment plan. An initial default-off server appearance slice and paired local replays are implemented; see [current experiment scope](progressive-appearance.md). Browser execution, live progressive rollout and personalized interiors remain proposed work. Owner: Ben Weekes. Prepared December 23, 2026. Preserve accepted recordings and the shared demo while developing candidates separately. Review outcome and acceptance decisions are recorded at the end.
 
 ## Recommendation
 

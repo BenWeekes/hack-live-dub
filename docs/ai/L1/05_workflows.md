@@ -74,3 +74,5 @@ Prepare presentation revisions as separate candidates and complete required cont
 For a supplied presentation cover, preserve the video and original artwork, copy the image to ignored review storage and set the player poster explicitly. Recheck authenticated image delivery and passive playback. [Operations](../../operations.md#presentation-cover-image) owns the workflow and LinkedIn thumbnail distinction.
 
 For native-upload previews, use `scripts/add_video_cover.py` on a separate candidate, then verify zero first-frame PTS, lossless demo/audio content and equal timestamp shifts before replacement. [Operations](../../operations.md#presentation-cover-image) owns the workflow. The real mux regression is opt-in with `LIVE_DUB_MEDIA_TESTS=1`.
+
+For appearance A/B work, follow [the controlled replay workflow](../../progressive-appearance.md#controlled-comparison-workflow). Share a separate authenticated comparison page and preserve accepted recordings. Reject zero-update trials as no result, validate PCM/pose/placement equality, and report periodic material-update costs separately from ordinary rendering.

@@ -143,13 +143,17 @@ class Landmarks:
 
 
 class PassiveMouth:
-    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True, lower_face=False):
+    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True, lower_face=False, progressive_appearance=False):
         if landmark_delegate not in ("cpu","gpu") or (crop_landmark_model and landmark_delegate=="gpu"):
             raise ValueError("GPU delegate requires the original task model")
         if deferred_calibration and not steady:
             raise ValueError("Deferred calibration requires steady mouth mode")
         if adaptive_mouth_mask and not (jaw_correction and steady and local_mouth_skin and direct_mouth_sampling):
             raise ValueError("Adaptive mouth mask requires jaw correction and steady localized direct mouth")
+        self.progressive_appearance = progressive_appearance
+        self.appearance = None
+        self.appearance_motion = None
+        self.appearance_screen = None
         self.lower_face = lower_face
         self.automatic_scene_reset = automatic_scene_reset
         self.adaptive_mouth_mask=adaptive_mouth_mask
@@ -228,6 +232,7 @@ class PassiveMouth:
             raise ValueError('Insufficient visible reference mouth texels')
         from .face_warp import neck_controls
         self.atlas_map = LandmarkMap(neck_controls(self.reference) if self.lower_face else self.reference, screen)
+        self.appearance_screen = screen.copy() if self.progressive_appearance else None
         from .face_warp import ReferenceDomain
         self.reference_domain = ReferenceDomain(self.reference,lower_face=self.lower_face)
         self.texture = original.astype(np.float32)
@@ -306,6 +311,8 @@ class PassiveMouth:
 
     def reset(self, reason='manual'):
         self.identity_revision = getattr(self, 'identity_revision', 0)+1
+        self.appearance = None
+        self.appearance_motion = None
         if hasattr(self,'reset_counts') and (self.samples or self.patch is not None or self.last_good is not None):
             self.reset_counts[reason]=self.reset_counts.get(reason,0)+1
         if getattr(self,'crop_landmark_model',None) and self.detector is not None:
@@ -559,6 +566,90 @@ class PassiveMouth:
         return output, dict(state=state, samples=self.samples, gap=float(gap),
                             registration_error=float(np.median(residual)), **diagnostics)
 
+    def refine_appearance(self, frame, source_ms, source_quiet, state):
+        """Observe AFTER rendering: new texture applies only to a later source frame."""
+        self._owner()
+        if not self.progressive_appearance or self.samples<8:return None
+        if source_quiet is not True:
+            self.appearance_motion=None
+            if self.appearance is not None:
+                self.appearance.eligible_since=None
+                self.appearance.stats['source_speech_or_unknown']+=1
+            return self.appearance.report() if self.appearance else None
+        from .progressive_appearance import ProgressiveAtlas
+        from .face_warp import neck_controls
+        landmarks=self.last_landmarks
+        if landmarks is None or not state.get('mouth_replaced'):
+            self.appearance_motion=None
+            if self.appearance is not None:self.appearance.eligible_since=None
+            return self.appearance.report() if self.appearance else None
+        transform=balanced_similarity(self.shape,landmarks)
+        aligned=cv2.transform(landmarks[None],cv2.invertAffineTransform(transform))[0]
+        residual=np.linalg.norm(aligned[ANCHORS]-self.shape[ANCHORS],axis=1)
+        width=max(float(np.linalg.norm(landmarks[61]-landmarks[291])),1)
+        gap=float(np.linalg.norm(landmarks[13]-landmarks[14])/width)
+        if self.appearance is None:
+            center=(self.reference[0]+self.reference[17])/2
+            rw=np.linalg.norm(self.reference[61]-self.reference[291])
+            anchors=(abs(self.appearance_screen[:,0]-center[0])>rw*.70)&(self.appearance_screen[:,1]<center[1]+rw*.25)
+            if anchors.sum()<4:return None
+            calibrated=self.count[self.ys,self.xs]>0
+            # Exclude the inner-lip seam where filtering can pick up cavity/teeth.
+            seam=np.zeros((512,512),np.uint8)
+            inner_ids=[78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191]
+            cv2.fillPoly(seam,[np.rint(self.reference[inner_ids]).astype('i4')],1)
+            seam=cv2.dilate(seam,np.ones((5,5),np.uint8))
+            q=np.rint(self.appearance_screen).astype(int).clip(0,511)
+            learnable=calibrated & ~seam[q[:,1],q[:,0]].astype(bool)
+            anchors &= learnable & (self.texture[self.ys,self.xs]>20).all(1) & (self.texture[self.ys,self.xs]<235).all(1)
+            if anchors.sum()<4:return None
+            self.appearance=ProgressiveAtlas(self.texture[self.ys,self.xs],anchors,self.identity_revision,learnable=learnable)
+        from .progressive_appearance import NeutralMotionWindow
+        if self.appearance_motion is None:self.appearance_motion=NeutralMotionWindow()
+        ids=np.r_[ANCHORS,[50,101,205,280,330,425]]
+        velocity=self.appearance_motion.observe(aligned[ids],source_ms,max(np.linalg.norm(self.shape[61]-self.shape[291]),1))
+        # Cheap geometric/dwell/rate gates run before atlas remapping.
+        width_ref=max(float(np.linalg.norm(self.shape[61]-self.shape[291])),1)
+        expression_error=float(np.percentile(np.linalg.norm(aligned[[50,101,205,280,330,425]]-self.shape[[50,101,205,280,330,425]],axis=1),90)/width_ref)
+        h,w=frame.shape[:2]
+        low=np.maximum(np.floor(landmarks.min(0)).astype(int),0);high=np.minimum(np.ceil(landmarks.max(0)).astype(int)+1,[w,h])
+        # Registration/dwell admission first; sharpness is evaluated only for an attempt.
+        metadata=dict(identity_revision=self.identity_revision,source_quiet=source_quiet,gap=gap,
+            velocity=velocity,registration_p90=float(np.percentile(residual,90)),sharpness=20,expression_error=expression_error)
+        if not self.appearance.admit(source_ms,**metadata):return self.appearance.report()
+        crop=frame[low[1]:high[1],low[0]:high[0]]
+        sharpness=float(cv2.Laplacian(cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY),cv2.CV_32F).var()) if crop.size else 0.
+        if sharpness<20:
+            self.appearance.eligible_since=None;self.appearance.admitted_time=None
+            self.appearance.stats['blur_gate']+=1
+            return self.appearance.report()
+        capture_points=neck_controls(landmarks) if self.lower_face else landmarks
+        projected=self.atlas_map.apply(capture_points)
+        valid=self.atlas_map.valid&(projected[:,0]>=0)&(projected[:,0]<w-1)&(projected[:,1]>=0)&(projected[:,1]<h-1)
+        neutral_points=neck_controls(self.shape) if self.lower_face else self.shape
+        current_aligned=neck_controls(aligned) if self.lower_face else aligned
+        local_motion=np.linalg.norm(self.atlas_map.apply(current_aligned)-self.atlas_map.apply(neutral_points),axis=1)/width_ref
+        valid &= local_motion<.025
+        # First trial refines stable exterior skin, keeping the moving lip core fixed.
+        center=(self.reference[0]+self.reference[17])/2
+        ref_width=np.linalg.norm(self.reference[61]-self.reference[291])
+        lip_core=(abs(self.appearance_screen[:,0]-center[0])<ref_width*.70)&(abs(self.appearance_screen[:,1]-center[1])<ref_width*.45)
+        valid &= ~lip_core
+
+        samples=compact_capture(frame,projected)
+        metadata['sharpness']=sharpness
+        update=self.appearance.update(samples,valid,source_ms,**metadata)
+        if update is not None:
+            self.texture[self.ys,self.xs]=update
+            texture=np.uint8(np.clip(self.texture,0,255))
+            for primitive in self.renderer.face_prims:primitive['tex'].write(np.ascontiguousarray(texture[::-1]).tobytes())
+            if self.pose_cache is not None:
+                bucket,weights,_,quiet=self.pose_cache
+                self.renderer.submit(weights)
+                generated,_,_=self.renderer.collect()
+                self.pose_cache=(bucket,weights,generated,quiet)
+        return self.appearance.report()
+
     def close(self):
         self._owner()
         try:
@@ -579,8 +670,8 @@ class PassiveMouth:
 class PassiveCompositor:
     """Same owner-thread interface as CalibratedCompositor, engineering use only."""
 
-    def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False):
-        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False,lower_face=True)
+    def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, progressive_appearance=False):
+        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False,lower_face=True,progressive_appearance=progressive_appearance)
         try:
             self.width, self.height, self.fps = width, height, fps
             self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)
@@ -614,7 +705,7 @@ class PassiveCompositor:
         if newest is not None:
             self.mixer.discard_before(newest-2000)
 
-    def render(self, bgr, source_frame_id, output_ms, source_time_ms=None, speech_active=True):
+    def render(self, bgr, source_frame_id, output_ms, source_time_ms=None, speech_active=True, source_quiet=None):
         self.worker._owner()
         if bgr.shape != (self.height, self.width, 3):
             raise ValueError('Resolution change requires passive compositor reset')
@@ -643,6 +734,11 @@ class PassiveCompositor:
                     self.neutral_alpha=self.worker.composite_support.copy()
                     self.neutral_time=output_ms
                     self.neutral_revision+=1
+        if getattr(self.worker,'progressive_appearance',False):
+            old_revision=self.worker.appearance.revision if self.worker.appearance else 0
+            status['appearance']=self.worker.refine_appearance(bgr,round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms),source_quiet,status)
+            if self.worker.appearance and self.worker.appearance.revision!=old_revision:
+                self.neutral_frame=None;self.neutral_alpha=None;self.neutral_revision+=1
         rendered_id = (round(status['held_source_ms']*self.fps/1000) if source_time_ms is None else None) if status.get('observation_held') else source_frame_id
         return image, dict(status, speech_active=bool(speech_active), face_detected=self.worker.last_landmarks is not None, rendered_source_frame_id=rendered_id,
                            animation_time_ms=output_ms, newest_mark_ms=self.mixer.newest_ms())

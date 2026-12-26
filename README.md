@@ -59,3 +59,5 @@ Project source uses the [MIT license](LICENSE), subject to [component exclusions
 ## Next experiments
 
 The [reviewed next-phase plan](docs/next-phase-plan.md) separates a hybrid browser prototype, progressively improved mouth appearance and placement diagnostics into bounded experiments. These are proposed capabilities with licensing, timing and quality gates, not current product promises.
+
+A first [appearance comparison](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) provides two matched ten-second local-renderer trials: interior lighting and bounded progressive exterior refinement. [Workflow and limits](docs/progressive-appearance.md) distinguish this default-off experiment from the live service.

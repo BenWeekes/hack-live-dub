@@ -80,6 +80,12 @@ class CalibrationChecks(unittest.TestCase):
         self.assertEqual(worker.samples,0)
         self.assertEqual(worker.reset_counts,{'manual':1})
 
+    def test_manual_clear_discards_progressive_identity_and_motion(self):
+        worker=self.calibrated_worker();worker.appearance=object();worker.appearance_motion=object()
+        worker.reset('manual')
+        self.assertIsNone(worker.appearance);self.assertIsNone(worker.appearance_motion)
+        self.assertEqual(worker.samples,0);self.assertIsNone(worker.shape)
+
     def test_deferred_requires_existing_eight_sample_gate(self):
         with self.assertRaises(ValueError):PassiveMouth('unused',deferred_calibration=True)
 
