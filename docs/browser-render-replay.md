@@ -2,18 +2,21 @@
 
 ## Product integration target
 
-Use the existing Trulience client video/mesh/A2C pipeline for the hybrid implementation. The standalone canonical replay below is a renderer diagnostic, not the desired user experience. The product target is the complete original camera view with the personalized lower-face mesh rendered over the speaker, with appearance comparable to the accepted server composite.
+Keep LiveDub standalone in this repository. Extract or adapt only the needed rendering, morph, material and timing pieces from the authorized Trulience client reference; do not embed or depend on the whole client. The product target is a live Agora subscription with the personalized lower face rendered **entirely in the receiving browser**, over the complete original scene, matching the accepted server appearance. The canonical replay below is a component diagnostic, not that product.
 
-Start with both additional services on the server:
+Use a browser-first pipeline:
 
-- **Live tracking:** produce current-frame pose, validity and source-frame/timestamp metadata. Use the client's existing frame-associated video metadata path rather than arrival-time placement. Its tracked video already drives the face transform; the required addition is live observations rather than prerecorded tracking.
-- **Session personalization:** fit the existing rig and prepare its captured texture, UV/identity mapping and coverage mask from the admitted neutral observations. This is calibration of the reusable rig, not generation of a new mesh every frame. If geometric fitting or a per-session mesh export is needed for the client, compute it server-side first.
+- Subscribe to source video/audio using Agora's public track APIs.
+- Track each source video frame locally, fit the reusable rig and prepare its captured texture, UV/identity mapping and mask locally.
+- Use WebGPU for rendering and suitable image/atlas compute. JavaScript/WASM may own small numerical fits, supported tracking libraries, audio processing and scheduling; those are still client-side.
+- Test the supplied A2C model locally with ONNX Runtime Web, comparing WebGPU and WASM, including the exact mel/resampling frontend and recurrent output state. No claim of model compatibility or client performance is made before running it.
+- Maintain bounded local video delay and one translated-audio/animation timeline. Cloud translation is a provider dependency, distinct from the location of visual processing.
 
-The browser receives the session assets and matched tracking metadata, then renders the mesh over video using translated-audio articulation. Translation, texture calculation and A2C inference may remain server-side initially. Moving tracking or calibration on-device is an optional optimization after visual parity, not an entry requirement.
+**Server assistance is a measured fallback, not the initial assignment.** Test the local implementation on the target browser/device first. Record the concrete failure (model operator/format, sustained deadline misses, memory pressure, tracking/appearance regression or an unsupported browser capability), the source/model configuration and attempted local alternatives. Offload only the affected stage when that evidence justifies it. A WebGPU limitation should first be compared with a local WASM/WebGL alternative where appropriate.
 
-The existing LiveDub calibration uses a canonical 3D rig plus a personalized 2D identity mapping. Its rigid observation transform is 2D; it cannot simply be renamed as the client's 3D face matrix. The adapter must define matching camera/coordinate conventions and preserve the fitted identity mapping, feathered cheek/chin mask, source-jaw/neck correction and interior shading. Texture upload alone does not reproduce those operations. Establish this conversion with matched source frames before enabling live transport.
+Existing LiveDub calibration combines a canonical 3D rig with a personalized 2D identity mapping. The standalone browser implementation must preserve camera conventions, fitted mapping, feathered cheek/chin coverage, source-jaw/neck correction and interior shading. Texture upload alone does not reproduce those operations. Reuse the rig; do not generate a new anatomical model every frame or claim unseen teeth can be recovered from a closed-mouth observation.
 
-Use one source timeline for delayed video and tracking, and the committed translated-audio timeline for A2C. Each metadata entry needs a source frame/timestamp and identity generation; each asset revision has an activation boundary. Clear scene invalidates old calibration without resetting continuing translated audio. Tracking loss retains calibration and follows an explicit original/held recovery policy. Do not feed source-mouth movement into translated articulation, or apply the client mixer/filter/offset chain a second time to already processed server weights.
+Use one source timeline for buffered video and its local tracking observations, and the committed translated-audio timeline for A2C. Each observation needs a source frame/timestamp and identity generation; each asset revision has an activation boundary. Clear scene invalidates old calibration without resetting continuing translated audio. Tracking loss retains calibration and follows an explicit original/held recovery policy. Do not feed source-mouth movement into translated articulation or apply a mixer/filter/offset chain twice.
 
 Acceptance: compare full-frame client composite against the server reference using the same source, committed translated PCM, articulation and identity. Inspect mouth/skin appearance, chin boundary, rigid placement and missing-tracking behavior, then record the independently received output. A generic avatar beside the video does not meet this target.
 
@@ -64,6 +67,20 @@ The AAC binding compares packet payloads, not edit-list/sample timing, and depen
 
 1. Investigate worst parity pixels, compress/deduplicate the bundle and measure real-client startup, GPU memory and sustained rendering.
 2. Confirm permission for client reference assets and model-output streaming before a hosted interactive bundle.
-3. Integrate server session calibration and frame-associated live tracking with the existing Trulience client renderer; compare the full-frame composite, including lower-face/jaw support and coverage rejection.
-4. Evaluate browser tracking only after the server-tracked path matches visually, with explicit source-PTS/identity association and measured landmark parity.
-5. Establish one committed audio/sample owner, epoch handling and independent Agora receiver recording before claiming a live hybrid browser pipeline.
+3. Build the standalone live Agora-to-local-tracking/calibration/composite slice in this repo, preserving lower-face/jaw support and coverage rejection; compare complete source-frame output with the server reference.
+4. Measure actual browser/device startup, stage deadlines, generated replacement, memory, thermal stability, hidden-state behavior and appearance. Identify local limits before proposing any server stage.
+5. Establish one committed audio/sample owner, epoch handling and independent Agora receiver recording before claiming a synchronized live browser pipeline.
+
+## WebGPU feasibility and practical boundaries
+
+WebGPU can implement mesh morphing, skin/interior shading, alpha/mask compositing, image warps and atlas accumulation. Its external-texture API accepts decoded video/VideoFrames. Agora subscription, media decoding, audio timing, networking and device lifecycle remain responsibilities of other browser APIs, not GPU shaders. [MDN external video textures](https://developer.mozilla.org/en-US/docs/Web/API/GPUDevice/importExternalTexture), [Agora remote tracks](https://api-ref.agora.io/en/video-sdk/web/4.x/interfaces/iremotevideotrack.html).
+
+Browser face tracking is supported by MediaPipe, but that does not establish a WebGPU backend or equivalent quality/performance for our input. Preserve input resolution, model/delegate, topology and temporal state when comparing; source compression, blur and occlusion cannot be repaired merely by changing GPU APIs. [Face Landmarker Web](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker?tab=Web).
+
+ONNX Runtime Web's WebGPU provider supports a subset of operators; WASM supports a broader set. Test the actual model and full recurrent stream rather than assuming native ORT success proves browser success. Lightweight inference may be faster on local WASM than after GPU dispatch/copy overhead. [ORT Web](https://onnxruntime.ai/docs/tutorials/web/), [WebGPU execution](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html).
+
+Existing custom GLSL/Three.js `ShaderMaterial` and `onBeforeCompile` code does not directly run under `WebGPURenderer`; adapt the required effects to WGSL/TSL or retain a local WebGL path while comparing. This is porting work, not a reason to send rendering to a server. [Three.js migration boundary](https://threejs.org/manual/pages/webgpurenderer).
+
+The likely system bottlenecks are decoded-frame movement, fixed-delay buffer memory, audio/video clock mapping, tracking/inference concurrency and sustained mobile/background behavior. Six seconds of720p RGBA at30fps alone is approximately633MiB; compare bounded encoded and GPU-buffer designs before concluding that a server is required. WebGPU API availability is not a sustained frame-rate or cross-browser guarantee.
+
+The authenticated progress gallery offers an explicit **Check this browser** button. It queries local GPU-adapter/API availability and reports selected allocation limits; it starts no media, creates no subscription and uploads nothing. It does not benchmark the pipeline, validate a model or determine free GPU memory. Worker API exposure and codec configurations are not tested. The shared host's headless Chrome exposes the WebGPU API but returned no adapter in this check; local WebGL2 was available. That is evidence about the headless host configuration, not a reason to offload visual work from a target user's browser. The UI check verifies no media start, no upload/network request and no page error.

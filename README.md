@@ -60,4 +60,6 @@ Project source uses the [MIT license](LICENSE), subject to [component exclusions
 
 The [reviewed next-phase plan](docs/next-phase-plan.md) separates a hybrid browser prototype, progressively improved mouth appearance and placement diagnostics into bounded experiments. The [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/) shows a local-only WebGL2 render-replay recording, an isolated placement-dropout candidate and fixed-pose interior diagnostics. Full browser tracking/compositing/RTC and perceptual appearance improvement remain unproven. The experiments retain licensing, timing and quality gates; hosted defaults are preserved.
 
+The product target is standalone LiveDub with a live Agora subscription and fully client-rendered mouth, adapting only needed Trulience components. Test tracking, rig/texture calibration and A2C locally first; server assistance requires a measured browser/device limitation. [Browser-first scope and boundaries](docs/browser-render-replay.md#product-integration-target).
+
 A first [appearance comparison](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) provides two matched ten-second local-renderer trials: interior lighting and bounded progressive exterior refinement. [Workflow and limits](docs/progressive-appearance.md) distinguish this default-off experiment from the live service.

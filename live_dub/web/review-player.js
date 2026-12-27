@@ -14,3 +14,34 @@ document.addEventListener('click',async event=>{
  video.currentTime=Number(button.dataset.seek);
  try{await video.play()}catch{}
 });
+
+// Explicit, local-only capability inspection; never starts capture or playback.
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-browser-capabilities]');if(!button)return;
+ const output=button.closest('details')?.querySelector('[data-capability-result]');if(!output)return;
+ button.disabled=true;output.textContent='Checking this browser locally…';
+ const report={scope:'API and adapter availability only; not a speed, quality or end-to-end compatibility test',
+  secure_context:isSecureContext,webgpu_api:!!navigator.gpu,
+  video_frame:typeof VideoFrame==='function',video_decoder:typeof VideoDecoder==='function',
+  video_encoder:typeof VideoEncoder==='function',offscreen_canvas:typeof OffscreenCanvas==='function',
+  video_frame_callback:typeof HTMLVideoElement.prototype.requestVideoFrameCallback==='function',
+  track_processor_in_window:typeof MediaStreamTrackProcessor==='function',
+  worker_api_exposure:'not probed',audio_worklet:typeof AudioWorkletNode==='function',
+  webgpu_adapter:null,note:'Reported limits are API allocation limits, not free GPU memory. Nothing is uploaded.'};
+ let timeout;
+ try{
+  const canvas=document.createElement('canvas'),gl=canvas.getContext('webgl2');report.webgl2=!!gl;
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  if(navigator.gpu){
+   const adapter=await Promise.race([navigator.gpu.requestAdapter(),new Promise((_,reject)=>{
+    timeout=setTimeout(()=>reject(new DOMException('Adapter request timed out','TimeoutError')),5000);
+   })]);
+   report.webgpu_adapter=!!adapter;
+   if(adapter){report.webgpu_features=Array.from(adapter.features);report.webgpu_limits={
+    max_texture_dimension_2d:adapter.limits.maxTextureDimension2D,
+    max_buffer_size:adapter.limits.maxBufferSize,
+    max_storage_buffer_binding_size:adapter.limits.maxStorageBufferBindingSize};}
+  }
+ }catch(error){report.check_error=error.name;report.webgpu_adapter='unresolved';}
+ finally{clearTimeout(timeout);button.disabled=false;output.textContent=JSON.stringify(report,null,2);}
+});
