@@ -157,8 +157,18 @@ def create_app(args):
 
     async def static(request):
         name=request.match_info.get('name','index.html')
-        if name not in ('index.html','app.js','style.css','pitch.html','review-player.js'):raise web.HTTPNotFound()
+        if name not in ('index.html','app.js','style.css','pitch.html','review-player.js',
+                        'browser-test.html','browser-test.js','browser-tracker.js',
+                        'browser-audio.js','browser-model.js'):raise web.HTTPNotFound()
         return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
+
+    async def browser_landmarks(request):
+        # Public MediaPipe landmark task only. Never expose A2C_MODEL_PATH or arbitrary assets.
+        authorize(request)
+        path=getattr(args,'landmarks',None)
+        if not path or not Path(path).is_file():raise web.HTTPNotFound()
+        return web.FileResponse(path,headers={'Cache-Control':'no-store',
+            'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff'})
 
     async def review(request):
         authorize(request)
@@ -203,6 +213,7 @@ def create_app(args):
     app.router.add_get('/review/{batch}/',review)
     app.router.add_get('/review/{batch}/{file}',review)
     app.router.add_get('/yi-demo.mp4',demo)
+    app.router.add_get('/browser-assets/face_landmarker.task',browser_landmarks)
     app.router.add_get('/',static);app.router.add_get('/{name}',static)
     return app
 

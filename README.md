@@ -58,6 +58,12 @@ Project source uses the [MIT license](LICENSE), subject to [component exclusions
 
 ## Next experiments
 
+The [browser pipeline test](https://sa-dev.agora.io/live-dub/browser-test.html) runs
+local video decoding, face tracking, neutral capture and a WebGPU video pass, with an
+optional local audio/A2C model benchmark. Press Start, then copy the device report.
+Personalized rig fitting and mouth compositing are still unfinished; see
+[scope, measurements and local-only processing](docs/browser-pipeline-test.md).
+
 The [reviewed next-phase plan](docs/next-phase-plan.md) separates a hybrid browser prototype, progressively improved mouth appearance and placement diagnostics into bounded experiments. The [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/) shows a local-only WebGL2 render-replay recording, an isolated placement-dropout candidate and fixed-pose interior diagnostics. Full browser tracking/compositing/RTC and perceptual appearance improvement remain unproven. The experiments retain licensing, timing and quality gates; hosted defaults are preserved.
 
 The product target is standalone LiveDub with a live Agora subscription and fully client-rendered mouth, adapting only needed Trulience components. Test tracking, rig/texture calibration and A2C locally first; server assistance requires a measured browser/device limitation. [Browser-first scope and boundaries](docs/browser-render-replay.md#product-integration-target).

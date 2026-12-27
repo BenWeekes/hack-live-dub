@@ -1,0 +1,273 @@
+import {runModelTest} from './browser-model.js';
+const $=id=>document.getElementById(id), video=$('video');
+const names={decode:'Video decode / cadence',tracking:'Face tracking',calibration:'Neutral capture',render:'WebGPU video rendering',a2c:'Local audio → A2C',rig:'Personalized rig / texture fitting',composite:'Generated-mouth composite',translation:'Live translation / output RTC'};
+let report, current=null, modelWorker=null, modelTimer=null;
+function resetReport(){
+  report={version:1,created:new Date().toISOString(),environment:{userAgent:navigator.userAgent,
+    secureContext:isSecureContext,webgpu:!!navigator.gpu,offscreenCanvas:typeof OffscreenCanvas!=='undefined',
+    videoFrameCallback:typeof video.requestVideoFrameCallback==='function',crossOriginIsolated},
+    stages:Object.fromEntries(Object.keys(names).map(k=>[k,{status:'not tested',detail:''}])),metrics:{},events:[]};
+  for(const k of ['rig','composite','translation'])setStage(k,'not implemented','This diagnostic does not execute this stage.');
+}
+function log(message){
+  const event={at:new Date().toISOString(),message};report.events.push(event);if(report.events.length>100)report.events.shift();
+  $('log').textContent=report.events.map(e=>e.at.slice(11,23)+' '+e.message).join('\n');
+  console.info('[LiveDub browser test]',message);
+}
+function setStage(key,status,detail=''){report.stages[key]={status,detail};}
+function stat(values){if(!values?.length)return null;const a=[...values].sort((x,y)=>x-y);return {count:a.length,p50_ms:+a[Math.floor((a.length-1)*.5)].toFixed(2),p95_ms:+a[Math.floor((a.length-1)*.95)].toFixed(2),max_ms:+a.at(-1).toFixed(2)};}
+function sample(run,key,value){const a=run.samples[key]??=[];if(a.length<2000)a.push(value);}
+function refresh(){
+  const r=current;
+  if(r){
+    report.metrics={...report.metrics,frames:r.frames,trackingSent:r.sent,trackingResults:r.results,gpuBusySkips:r.gpuSkips??0,
+      trackingBusySkips:r.busySkips,decodedFramesSkipped:r.skipped,faceMissing:r.missing,multipleFaces:r.multiple,
+      calibrationAccepted:r.calibration.count,calibrationRejected:r.calibration.rejected,
+      trackingResolution:r.trackSize,sourceSize:[video.videoWidth,video.videoHeight],
+      timings:Object.fromEntries(Object.entries(r.samples).map(([k,v])=>[k,stat(v)]))};
+  }
+  $('stages').replaceChildren(...Object.entries(names).map(([key,name])=>{
+    const tr=document.createElement('tr');for(const text of [name,report.stages[key].status,report.stages[key].detail]){const td=document.createElement('td');td.textContent=text;tr.append(td);}return tr;
+  }));
+  $('report').value=JSON.stringify(report,null,2);
+}
+function active(r){return current===r&&!r.abort.signal.aborted;}
+function cleanupLateStream(stream,r){if(!active(r)){stream.getTracks().forEach(t=>t.stop());throw new DOMException('Stopped','AbortError');}return stream;}
+function deadline(promise,r,ms,label){
+  return new Promise((resolve,reject)=>{
+    const done=()=>{clearTimeout(timer);r.abort.signal.removeEventListener('abort',cancel);};
+    const cancel=()=>{done();reject(new DOMException('Stopped','AbortError'));};
+    const timer=setTimeout(()=>{done();reject(new Error(label+' timed out'));},ms);
+    r.abort.signal.addEventListener('abort',cancel,{once:true});
+    if(r.abort.signal.aborted)cancel();
+    Promise.resolve(promise).then(x=>{done();resolve(x);},e=>{done();reject(e);});
+  });
+}
+async function loadScript(src,r){
+  if(window.AgoraRTC)return;
+  await deadline(new Promise((resolve,reject)=>{
+    const script=document.createElement('script');script.src=src;script.onload=resolve;script.onerror=()=>reject(new Error('Agora SDK load failed'));
+    r.script=script;document.head.append(script);
+  }),r,20000,'Agora SDK');
+}
+async function openSource(r){
+  const source=$('source').value;report.input=source;
+  if(source==='camera'){
+    const stream=cleanupLateStream(await deadline(navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720}},audio:false}).then(s=>cleanupLateStream(s,r)),r,30000,'Camera permission'),r);
+    r.stream=stream;video.srcObject=stream;
+  }else if(source==='agora'){
+    const appId=$('appId').value.trim(),channel=$('channel').value.trim(),token=$('token').value.trim(),publisher=$('publisher').value.trim();
+    if(!/^[a-f0-9]{32}$/i.test(appId)||!channel||!publisher)throw new Error('Enter App ID, channel and publisher UID');
+    await loadScript('https://download.agora.io/sdk/release/AgoraRTC_N-4.23.4.js',r);
+    if(!active(r))throw new DOMException('Stopped','AbortError');
+    AgoraRTC.setLogLevel(4);AgoraRTC.disableLogUpload();
+    const rtc=AgoraRTC.createClient({mode:'rtc',codec:'vp8'});r.rtc=rtc;
+    let resolveTrack;
+    const ready=new Promise(resolve=>resolveTrack=resolve);
+    let subscribing=false;
+    const subscribe=async(user,type)=>{
+      if(!active(r)||type!=='video'||String(user.uid)!==publisher||subscribing)return;
+      subscribing=true;
+      try{await rtc.subscribe(user,'video');if(!active(r))return;const track=user.videoTrack.getMediaStreamTrack();r.stream=new MediaStream([track]);video.srcObject=r.stream;resolveTrack();}
+      catch{log('Agora video subscription failed');subscribing=false;}
+    };
+    rtc.on('user-published',subscribe);
+    // Stop during join still leaves the eventual channel immediately.
+    try{await deadline(rtc.join(appId,channel,token||null,null).then(async()=>{if(!active(r))await rtc.leave();}),r,30000,'Agora join');}
+    catch{throw new Error('Agora join failed or timed out; verify channel and subscriber token locally');}
+    if(!active(r))throw new DOMException('Stopped','AbortError');
+    for(const user of rtc.remoteUsers)if(user.hasVideo)subscribe(user,'video');
+    await deadline(ready,r,30000,'Selected publisher');
+    rtc.on('user-unpublished',(user,type)=>{if(type==='video'&&String(user.uid)===publisher)stop('Selected publisher stopped video');});
+  }else{
+    if(source==='file'){
+      const file=$('file').files[0];if(!file)throw new Error('Select a local video first');
+      r.url=URL.createObjectURL(file);video.src=r.url;
+    }else video.src='review/ben2-20261219/source.mp4';
+  }
+  video.muted=true;
+  await deadline(video.play(),r,30000,'Video startup');
+  if(!active(r))throw new DOMException('Stopped','AbortError');
+  report.source={width:video.videoWidth,height:video.videoHeight,duration:Number.isFinite(video.duration)?video.duration:null};
+  setStage('decode','running','Cadence uses decoded media timestamps; wall-clock gaps are measured separately.');
+}
+async function initTracker(r){
+  if($('delegate').value==='Off'){setStage('tracking','not tested','Disabled by selection');return;}
+  const t=performance.now();
+  try{
+    // MediaPipe's pinned WASM loader calls importScripts; it needs a classic worker.
+    const worker=new Worker(new URL('./browser-tracker.js',import.meta.url));r.worker=worker;
+    await deadline(new Promise((resolve,reject)=>{
+      worker.onmessage=({data})=>{
+        if(!active(r)){data.image?.close();return;}
+        if(data.type==='ready'){r.trackerReady=true;resolve();}
+        else if(data.type==='init-error')reject(new Error(data.error));
+        else if(data.type==='result'){r.busy=false;r.results++;sample(r,'trackingInference',data.ms);sample(r,'trackingRoundTrip',performance.now()-r.sentAt);try{onLandmarks(r,data);}finally{data.image.close();}}
+        else if(data.type==='frame-error'){r.busy=false;setStage('tracking','failed',data.error);log('Tracking frame failed: '+data.error);r.trackerReady=false;worker.terminate();refresh();}
+      };
+      worker.onerror=()=>{r.busy=false;r.trackerReady=false;reject(new Error('Tracking worker failed'));if(active(r)){setStage('tracking','failed','Tracking worker failed');refresh();}};
+      worker.postMessage({type:'init',delegate:$('delegate').value,model:new URL('browser-assets/face_landmarker.task',location.href).href});
+    }),r,45000,'Tracking initialization');
+    if(active(r)){report.tracking={requestedDelegate:$('delegate').value,library:'MediaPipe Tasks Vision 0.10.21',model:'face_landmarker.task',init_ms:performance.now()-t};setStage('tracking','ready','Local worker; one frame in flight. Requested delegate: '+$('delegate').value);}
+  }catch(error){if(active(r)){r.worker?.terminate();r.trackerReady=false;setStage('tracking','failed',String(error.message).slice(0,300));log('Tracking initialization failed: '+String(error.message).slice(0,300));}}
+}
+async function initGPU(r){
+  try{
+    if(!navigator.gpu)throw new Error('WebGPU API unavailable');
+    const adapter=await navigator.gpu.requestAdapter();if(!active(r))return;
+    if(!adapter)throw new Error('No WebGPU adapter returned');
+    const device=await adapter.requestDevice();if(!active(r)){device.destroy();return;}
+    r.device=device;
+    const info=adapter.info;report.gpu={vendor:info?.vendor,architecture:info?.architecture,description:info?.description,isFallbackAdapter:adapter.isFallbackAdapter};
+    const ctx=$('gpu').getContext('webgpu');if(!ctx)throw new Error('WebGPU canvas unavailable');r.gpuContext=ctx;
+    const format=navigator.gpu.getPreferredCanvasFormat();ctx.configure({device,format,alphaMode:'opaque'});
+    const module=device.createShaderModule({code:`
+      @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+        var p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);
+      }
+      @group(0) @binding(0) var smp:sampler;
+      @group(0) @binding(1) var tex:texture_external;
+      @fragment fn fs(@builtin(position) pos:vec4f)->@location(0) vec4f {
+        let dims=vec2f(textureDimensions(tex));return textureSampleBaseClampToEdge(tex,smp,pos.xy/dims);
+      }`});
+    const pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]},primitive:{topology:'triangle-list'}});
+    if(!active(r))return;
+    r.pipeline=pipeline;r.sampler=device.createSampler({magFilter:'linear',minFilter:'linear'});
+    device.addEventListener('uncapturederror',e=>{if(active(r))gpuFailed(r,e.error.message);});
+    device.lost.then(info=>{if(active(r))gpuFailed(r,'Device lost: '+info.reason);});
+    setStage('render','ready','Actual WebGPU external-video texture pass; no mesh/warp yet.');$('gpuState').textContent='Ready';
+  }catch(error){if(active(r))gpuFailed(r,error.message);}
+}
+function gpuFailed(r,message){r.pipeline=null;setStage('render','failed',String(message).slice(0,250));$('gpuState').textContent='WebGPU unavailable · original video remains above';log('WebGPU: '+String(message).slice(0,250));refresh();}
+function drawGPU(r){
+  if(!r.pipeline)return;
+  // Bound submissions as well as tracking. A slow GPU must not accumulate work.
+  if((r.gpuInFlight??0)>=2){r.gpuSkips=(r.gpuSkips??0)+1;return;}
+  const t=performance.now();
+  try{
+    const canvas=$('gpu');if(canvas.width!==video.videoWidth||canvas.height!==video.videoHeight){canvas.width=video.videoWidth;canvas.height=video.videoHeight;}
+    const externalTexture=r.device.importExternalTexture({source:video});
+    const group=r.device.createBindGroup({layout:r.pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:r.sampler},{binding:1,resource:externalTexture}]});
+    const encoder=r.device.createCommandEncoder(),pass=encoder.beginRenderPass({colorAttachments:[{view:r.gpuContext.getCurrentTexture().createView(),clearValue:{r:0,g:0,b:0,a:1},loadOp:'clear',storeOp:'store'}]});
+    pass.setPipeline(r.pipeline);pass.setBindGroup(0,group);pass.draw(3);pass.end();r.device.queue.submit([encoder.finish()]);
+    sample(r,'gpuEncodeSubmit',performance.now()-t);r.rendered++;setStage('render','running',r.rendered+' full-frame WebGPU passes; queue completion is not a hardware GPU timestamp.');
+    r.gpuInFlight=(r.gpuInFlight??0)+1;
+    const start=performance.now(),measure=r.frames%10===0;
+    r.device.queue.onSubmittedWorkDone().then(()=>{if(active(r)&&measure)sample(r,'gpuQueueCompletion',performance.now()-start);}).catch(()=>{}).finally(()=>r.gpuInFlight--);
+  }catch(error){gpuFailed(r,error.message);}
+}
+function clearCalibration(r){r.calibration={count:0,rejected:{},last:null,lastAccepted:-Infinity};$('neutral').removeAttribute('src');$('neutral').style.display='none';$('calibration').textContent='Calibration: waiting for stable frontal closed-mouth observations.';setStage('calibration','waiting','Eight stable neutral samples required; capture only, rig/atlas fit is not implemented.');}
+function onLandmarks(r,data){
+  r.lastPoints=data.points;r.lastPointTime=data.sourceTime;
+  if(data.count!==1){if(data.count>1)r.multiple++;else r.missing++;return;}
+  const p=data.points,c=r.calibration,dist=(a,b)=>Math.hypot(p[a].x-p[b].x,p[a].y-p[b].y);
+  const width=dist(61,291),gap=dist(13,14)/width,left=p[33].x,right=p[263].x;
+  const frontal=(p[1].x-left)/(right-left),anchors=[33,133,362,263,168,6,197,195,5,4,1,98,327];
+  const motion=c.last ? Math.max(...anchors.map(i=>Math.hypot(p[i].x-c.last[i].x,p[i].y-c.last[i].y))) : Infinity;
+  c.last=p;
+  let reason=width<.035?'small face':gap>=.075?'mouth open':frontal<.3||frontal>.7?'turned face':motion>.012?'moving':null;
+  if(p[152].y>.94||Math.min(...p.map(x=>x.x))<.01||Math.max(...p.map(x=>x.x))>.99)reason='face clipped';
+  if(c.count>=8)return;
+  if(reason){c.rejected[reason]=(c.rejected[reason]||0)+1;return;}
+  if(data.sourceTime-c.lastAccepted<.1)return;
+  c.lastAccepted=data.sourceTime;c.count++;
+  if(c.count===1){
+    // Diagnostic crop of the current source, not a synthesized texture or replacement.
+    const xs=p.map(v=>v.x),ys=p.map(v=>v.y),x=Math.max(0,Math.min(...xs)),y=Math.max(0,Math.min(...ys));
+    const w=Math.min(1-x,Math.max(...xs)-x),h=Math.min(1-y,Math.max(...ys)-y);
+    const canvas=document.createElement('canvas');canvas.width=160;canvas.height=Math.round(160*h*video.videoHeight/(w*video.videoWidth));
+    canvas.getContext('2d').drawImage(data.image,x*data.image.width,y*data.image.height,w*data.image.width,h*data.image.height,0,0,canvas.width,canvas.height);
+    $('neutral').src=canvas.toDataURL('image/jpeg',.85);$('neutral').style.display='block';
+  }
+  setStage('calibration',c.count===8?'capture complete':'collecting',c.count+'/8 stable neutral observations; personalized rig/atlas fitting still required.');
+  $('calibration').textContent='Neutral capture: '+c.count+'/8. Thumbnail is an observation from the source, not a generated mouth.';
+}
+function drawMarkers(r,time){
+  const canvas=$('markersCanvas');canvas.width=video.videoWidth;canvas.height=video.videoHeight;const ctx=canvas.getContext('2d');
+  if(!$('markers').checked||!r.lastPoints||time-r.lastPointTime>.25)return;
+  ctx.fillStyle='#63f7bd';for(const i of [1,4,33,263,61,291,13,14,152,234,454]){const p=r.lastPoints[i];ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,2.5,0,Math.PI*2);ctx.fill();}
+}
+function tick(r,now,metadata){
+  if(!active(r))return;
+  const time=metadata?.mediaTime??video.currentTime;
+  if(time!==r.lastMedia){
+    if(r.lastMedia!==null){sample(r,'mediaFrameInterval',(time-r.lastMedia)*1000);sample(r,'callbackWallInterval',now-r.lastWall);}
+    if(metadata&&r.presented!==null)r.skipped+=Math.max(0,metadata.presentedFrames-r.presented-1);
+    r.presented=metadata?.presentedFrames??null;r.lastMedia=time;r.lastWall=now;r.frames++;
+    drawGPU(r);drawMarkers(r,time);
+    if(r.trackerReady){
+      if(r.busy)r.busySkips++;
+      else{
+        r.busy=true;r.sentAt=performance.now();
+        const w=Math.min(640,video.videoWidth),h=Math.round(video.videoHeight*w/video.videoWidth);r.trackSize=[w,h];
+        createImageBitmap(video,{resizeWidth:w,resizeHeight:h}).then(image=>{
+          if(!active(r)){image.close();return;}
+          sample(r,'bitmapTransferPrep',performance.now()-r.sentAt);r.sent++;r.worker.postMessage({type:'frame',image,timestamp:now,sourceTime:time},[image]);
+        }).catch(()=>{r.busy=false;if(active(r)){setStage('tracking','failed','Video frame transfer failed');r.trackerReady=false;}});
+      }
+    }
+  }
+  if(video.requestVideoFrameCallback)r.callback=video.requestVideoFrameCallback((n,m)=>tick(r,n,m));else r.raf=requestAnimationFrame(n=>tick(r,n));
+}
+async function start(){
+  if(current)return;
+  if(modelWorker){$('state').textContent='Stop the model test before starting video.';return;}
+  resetReport();
+  const r={abort:new AbortController(),samples:{},frames:0,sent:0,results:0,rendered:0,busySkips:0,skipped:0,missing:0,multiple:0,lastMedia:null,presented:null};current=r;
+  $('start').disabled=true;$('stop').disabled=false;$('clear').disabled=false;$('modelRun').disabled=true;
+  for(const id of ['source','file','delegate','duration'])$(id).disabled=true;
+  clearCalibration(r);$('state').textContent='Starting local stages…';log('Local test requested');refresh();
+  r.initLimit=setTimeout(()=>{if(active(r))stop('Initialization deadline');},60000);
+  try{
+    // Warm tracker/GPU before playback so clip time is spent measuring, not downloading.
+    await Promise.all([initTracker(r),deadline(initGPU(r),r,45000,'WebGPU initialization').catch(error=>{if(active(r))gpuFailed(r,error.message);})]);
+    if(!active(r))return;
+    await openSource(r);if(!active(r))return;
+    clearTimeout(r.initLimit);r.started=performance.now();report.started=new Date().toISOString();
+    r.timer=setTimeout(()=>stop('Duration limit'),Number($('duration').value)*1000);
+    r.ui=setInterval(refresh,1000);video.onended=()=>stop('Media ended');video.onerror=()=>stop('Media playback error');
+    $('state').textContent='Running · all visual processing is local';log('Playback and local pipeline started');tick(r,performance.now());refresh();
+  }catch(error){if(active(r)){setStage('decode','failed',String(error.message).slice(0,250));stop('Input failed: '+String(error.message).slice(0,250));}}
+}
+async function stop(reason='Stopped by user'){
+  const r=current;if(!r)return;
+  refresh();r.abort.abort();clearTimeout(r.timer);clearTimeout(r.initLimit);clearInterval(r.ui);
+  if(r.callback!==undefined)video.cancelVideoFrameCallback(r.callback);if(r.raf!==undefined)cancelAnimationFrame(r.raf);
+  r.worker?.terminate();r.device?.destroy();r.gpuContext?.unconfigure();r.script?.remove();
+  video.pause();video.onended=null;video.onerror=null;
+  if(r.rtc){r.rtc.removeAllListeners();r.rtc.leave().catch(()=>{});}else r.stream?.getTracks().forEach(t=>t.stop());
+  video.srcObject=null;video.removeAttribute('src');video.load();if(r.url)URL.revokeObjectURL(r.url);
+  report.ended=new Date().toISOString();report.stopReason=reason;report.elapsed_ms=r.started?performance.now()-r.started:0;
+  if(report.stages.decode.status==='running')setStage('decode',r.frames?'measured':'no frames',r.frames+' observed decoded frames; '+r.skipped+' callback presentation gaps.');
+  if(report.stages.tracking.status==='ready')setStage('tracking',r.results?'measured':'no results',r.results+' local results / '+r.sent+' submitted; '+r.missing+' no-face, '+r.multiple+' multi-face results.');
+  if(report.stages.render.status==='running')setStage('render','measured',r.rendered+' actual video passes. Timings exclude personalized mouth rendering.');
+  if(r.calibration.count<8)setStage('calibration',r.results?'incomplete':'not tested',r.calibration.count+'/8 admitted neutral observations; rejection counts are in the report.');
+  log(reason);current=null;$('state').textContent=reason+' · report ready';
+  $('start').disabled=false;$('stop').disabled=true;$('clear').disabled=true;$('modelRun').disabled=false;
+  for(const id of ['source','file','delegate','duration'])$(id).disabled=false;refresh();
+}
+function stopModel(reason='Stopped by user'){
+  if(!modelWorker)return;modelWorker.terminate();modelWorker=null;clearTimeout(modelTimer);
+  if(report.stages.a2c.status==='running')setStage('a2c','stopped',reason);
+  $('modelState').textContent=report.stages.a2c.detail;$('modelRun').disabled=false;$('modelStop').disabled=true;$('start').disabled=false;refresh();
+}
+$('modelRun').onclick=()=>{
+  if(current||modelWorker)return;
+  const model=$('model').files[0],audio=$('audio').files[0];if(!model||!audio){$('modelState').textContent='Select both a local model and an audio file.';return;}
+  setStage('a2c','running','Loading local audio/model; no upload');$('modelState').textContent='Loading local model and audio…';
+  $('modelRun').disabled=true;$('modelStop').disabled=false;$('start').disabled=true;
+  modelWorker=runModelTest({model,audio,backend:$('backend').value},data=>{
+    if(data.type==='progress'){$('modelState').textContent=data.message;return;}
+    if(data.type==='done'){report.model=data.report;setStage('a2c','measured','Five-second recurrent inference test; real audio, no rendered mouth.');log('Local audio/model benchmark completed');}
+    else{setStage('a2c','failed',data.error);log('Local model failed: '+data.error);}
+    stopModel();
+  });
+  modelTimer=setTimeout(()=>stopModel('Model test initialization/runtime exceeded 90 seconds'),90000);refresh();
+};
+$('modelStop').onclick=()=>stopModel();$('start').onclick=start;$('stop').onclick=()=>stop();
+$('clear').onclick=()=>{if(current){clearCalibration(current);log('Calibration cleared explicitly');refresh();}};
+$('copy').onclick=async()=>{refresh();try{await navigator.clipboard.writeText($('report').value);$('state').textContent='Report copied';}catch{$('reportDetails').open=true;$('report').select();$('state').textContent='Select and copy the report below';}};
+$('download').onclick=()=>{refresh();const url=URL.createObjectURL(new Blob([$('report').value],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='live-dub-browser-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stop('Tab hidden');stopModel('Tab hidden');}});
+window.addEventListener('pagehide',()=>{stop('Page left');stopModel('Page left');});
+resetReport();refresh();window.liveDubBrowserReport=()=>{refresh();return structuredClone(report);};

@@ -24,6 +24,11 @@ Mutations require the exact configured Origin. The server accepts one session gl
 
 ## Media and inference
 
+- `/browser-test.html` starts client-only stage work after explicit Start; no session
+  API is called. Authenticated `/browser-assets/face_landmarker.task` serves only the
+  configured public landmark task. It cannot serve A2C weights or arbitrary paths.
+  [Diagnostic scope and reports](../../browser-pipeline-test.md).
+
 - Agora carries browser media directly; HTTP carries controls and diagnostics.
 - Input supports numeric UIDs or string accounts and a selected publisher only. Other apps require caller-supplied viewer and observer tokens.
 - Input video normalizes to the configured bounded 16:9 size (640×360 on the shared host), at up to 30fps. The output publisher has a distinct randomly named channel.

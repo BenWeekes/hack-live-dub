@@ -45,6 +45,21 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get('/../.env')).status,404)
         self.assertFalse(self.sessions)
 
+    async def test_browser_pipeline_page_and_public_landmark_task(self):
+        for name in ('browser-test.html','browser-test.js','browser-tracker.js',
+                     'browser-audio.js','browser-model.js'):
+            self.assertEqual((await self.client.get('/'+name)).status,200)
+        task=Path(self.temp.name)/'public.task'
+        task.write_bytes(b'public-landmark-task')
+        self.args.landmarks=task
+        self.assertEqual((await self.client.get('/browser-assets/face_landmarker.task')).status,401)
+        response=await self.client.get('/browser-assets/face_landmarker.task',headers=self.headers)
+        self.assertEqual(response.status,200)
+        self.assertEqual(await response.read(),b'public-landmark-task')
+        self.assertEqual((await self.client.get('/browser-assets/model.ort',headers=self.headers)).status,404)
+        self.assertEqual((await self.client.get('/browser-assets/.env',headers=self.headers)).status,404)
+        self.assertFalse(self.sessions)
+
     async def test_delta2_configuration_limits_targets_before_start(self):
         self.args.palabra_model='delta2'
         config=await (await self.client.get('/api/config',headers=self.headers)).json()

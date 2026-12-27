@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveDub · Browser pipeline test</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#101620;color:#edf3fa}body{max-width:1480px;margin:auto;padding:24px}h1{margin-bottom:8px}p{color:#b6c8da;line-height:1.5}button,select,input{font:inherit;padding:9px;border-radius:6px;border:1px solid #50647a;background:#1a2b3e;color:inherit}button{cursor:pointer;background:#215683}button:disabled{opacity:.45;cursor:default}label{display:inline-flex;gap:8px;align-items:center;margin:6px}input[type=file]{max-width:300px}input[type=password]{width:230px}.controls{padding:12px;background:#172332;border-radius:10px}.views{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}video,canvas{width:100%;display:block;background:#080d13;object-fit:contain}figure{margin:0;position:relative}figcaption{padding:8px 0}.stack{position:relative}.stack canvas{position:absolute;inset:0;background:transparent;height:100%}#gpu{aspect-ratio:16/9}#neutral{width:160px;height:auto;display:none}table{width:100%;border-collapse:collapse;font-size:14px;margin:18px 0}td,th{text-align:left;padding:10px;border-bottom:1px solid #304256;vertical-align:top}pre,textarea{width:100%;box-sizing:border-box;background:#07101a;color:#b3d8f4;white-space:pre-wrap;padding:12px;font:12px ui-monospace,monospace;max-height:260px;overflow:auto}details{margin:12px 0}.note{color:#ffdb93}#state{font-weight:600}a{color:#8dc9ff}@media(max-width:850px){.views{grid-template-columns:1fr}body{padding:12px}td,th{padding:6px}}
+</style>
+<h1>LiveDub · Browser pipeline test</h1>
+<p>Run the visual stages locally and share the report. No video, camera frames or model files are uploaded. This diagnostic does not yet generate a personalized mouth or translate speech.</p>
+<div class="controls">
+<label>Input <select id="source"><option value="clip">Ben reference clip</option><option value="file">Local video</option><option value="camera">Camera</option><option value="agora">Agora subscription</option></select></label>
+<label>Local video <input id="file" type="file" accept="video/*"></label>
+<label>Tracking <select id="delegate"><option>CPU</option><option>GPU</option><option>Off</option></select></label>
+<label>Duration <select id="duration"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
+<label><input id="markers" type="checkbox" checked> Tracking markers</label>
+<details><summary>Agora subscriber settings · no publishing</summary>
+<p>A video publisher must already be in the channel. Credentials stay in this tab and are excluded from reports. Remote audio is not subscribed.</p>
+<label>App ID <input id="appId" autocomplete="off"></label><label>Channel <input id="channel" autocomplete="off"></label>
+<label>Subscriber token <input id="token" type="password" autocomplete="off"></label>
+<label>Publisher UID <input id="publisher" placeholder="Required numeric or string UID"></label>
+</details>
+<details><summary>Optional local A2C test</summary>
+<p>Select your separately supplied A2C.5.2 model and an audio file. Both remain local. This independent test measures the mel frontend and recurrent inference; it does not animate or synchronize a mouth. No proprietary model download is provided.</p>
+<label>Model <input id="model" type="file"></label><label>Audio <input id="audio" type="file" accept="audio/*,video/mp4"></label>
+<label>Backend <select id="backend"><option value="wasm">WASM</option><option value="webgpu">WebGPU</option></select></label>
+<button id="modelRun">Run 5-second audio/model test</button><button id="modelStop" disabled>Stop model test</button>
+<div id="modelState">Not tested · no model selected</div>
+</details>
+<p><button id="start">Start local test</button> <button id="stop" disabled>Stop</button> <button id="clear" disabled>Clear calibration</button> <button id="copy">Copy report</button> <button id="download">Download JSON</button></p>
+<div id="state">Idle · media starts only when you press Start</div>
+</div>
+<div class="views">
+<figure><div class="stack"><video id="video" muted playsinline preload="none"></video><canvas id="markersCanvas"></canvas></div><figcaption>Original source · tracking markers are diagnostics</figcaption></figure>
+<figure><canvas id="gpu"></canvas><figcaption>WebGPU full-frame video pass · no generated mouth yet</figcaption><div id="gpuState"></div></figure>
+</div>
+<table><thead><tr><th>Stage</th><th>Result</th><th>Measurements / limits</th></tr></thead><tbody id="stages"></tbody></table>
+<img id="neutral" alt="First admitted neutral face crop"><p id="calibration">Calibration: waiting for a stable, frontal, closed-mouth observation.</p>
+<p class="note">Tracking uses local MediaPipe WASM (or its GPU delegate), which is separate from WebGPU rendering. Neutral capture is not rig fitting. Video cadence and inference speed do not establish continuous mouth replacement or lip sync. Runs stop at the duration limit, on media end, on hiding this tab, or on Stop.</p>
+<details><summary>Local event log</summary><pre id="log"></pre></details>
+<details id="reportDetails"><summary>Report JSON · copy fallback</summary><textarea id="report" rows="15" readonly></textarea></details>
+<script type="module" src="browser-test.js"></script>
+</html>

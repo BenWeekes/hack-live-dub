@@ -1,5 +1,10 @@
 # Local browser render replay
 
+The separate [client-side pipeline diagnostic](browser-pipeline-test.md) now exercises
+real browser tracking, neutral capture, video rendering and optional local-model
+inference. Its hosted URL is usable without the local replay asset bundle below.
+Personalized rig fitting and generated-mouth compositing remain separate next gates.
+
 ## Product integration target
 
 Keep LiveDub standalone in this repository. Extract or adapt only the needed rendering, morph, material and timing pieces from the authorized Trulience client reference; do not embed or depend on the whole client. The product target is a live Agora subscription with the personalized lower face rendered **entirely in the receiving browser**, over the complete original scene, matching the accepted server appearance. The canonical replay below is a component diagnostic, not that product.
