@@ -1,5 +1,22 @@
 # Local browser render replay
 
+## Product integration target
+
+Use the existing Trulience client video/mesh/A2C pipeline for the hybrid implementation. The standalone canonical replay below is a renderer diagnostic, not the desired user experience. The product target is the complete original camera view with the personalized lower-face mesh rendered over the speaker, with appearance comparable to the accepted server composite.
+
+Start with both additional services on the server:
+
+- **Live tracking:** produce current-frame pose, validity and source-frame/timestamp metadata. Use the client's existing frame-associated video metadata path rather than arrival-time placement. Its tracked video already drives the face transform; the required addition is live observations rather than prerecorded tracking.
+- **Session personalization:** fit the existing rig and prepare its captured texture, UV/identity mapping and coverage mask from the admitted neutral observations. This is calibration of the reusable rig, not generation of a new mesh every frame. If geometric fitting or a per-session mesh export is needed for the client, compute it server-side first.
+
+The browser receives the session assets and matched tracking metadata, then renders the mesh over video using translated-audio articulation. Translation, texture calculation and A2C inference may remain server-side initially. Moving tracking or calibration on-device is an optional optimization after visual parity, not an entry requirement.
+
+The existing LiveDub calibration uses a canonical 3D rig plus a personalized 2D identity mapping. Its rigid observation transform is 2D; it cannot simply be renamed as the client's 3D face matrix. The adapter must define matching camera/coordinate conventions and preserve the fitted identity mapping, feathered cheek/chin mask, source-jaw/neck correction and interior shading. Texture upload alone does not reproduce those operations. Establish this conversion with matched source frames before enabling live transport.
+
+Use one source timeline for delayed video and tracking, and the committed translated-audio timeline for A2C. Each metadata entry needs a source frame/timestamp and identity generation; each asset revision has an activation boundary. Clear scene invalidates old calibration without resetting continuing translated audio. Tracking loss retains calibration and follows an explicit original/held recovery policy. Do not feed source-mouth movement into translated articulation, or apply the client mixer/filter/offset chain a second time to already processed server weights.
+
+Acceptance: compare full-frame client composite against the server reference using the same source, committed translated PCM, articulation and identity. Inspect mouth/skin appearance, chin boundary, rigid placement and missing-tracking behavior, then record the independently received output. A generic avatar beside the video does not meet this target.
+
 ## Implemented boundary
 
 The experimental WebGL2 page renders demonstration mesh morphs and interior materials in desktop Chrome from cached, server-produced articulation outputs. It selects poses using `requestVideoFrameCallback` media time from one element containing the source video and accepted French audio. This is a **browser render replay**, not browser execution of the live pipeline: it does not track a camera, perform registration, replace Ben's lower face, infer A2C, translate speech or publish to Agora.
@@ -47,6 +64,6 @@ The AAC binding compares packet payloads, not edit-list/sample timing, and depen
 
 1. Investigate worst parity pixels, compress/deduplicate the bundle and measure real-client startup, GPU memory and sustained rendering.
 2. Confirm permission for client reference assets and model-output streaming before a hosted interactive bundle.
-3. Port frozen identity mapping, lower-face/jaw support and coverage rejection into browser compositing; compare exact full-frame output, not merely the canonical rig.
-4. Add full-detection browser tracking with explicit source-PTS/identity association and measured 478-to-468 parity.
+3. Integrate server session calibration and frame-associated live tracking with the existing Trulience client renderer; compare the full-frame composite, including lower-face/jaw support and coverage rejection.
+4. Evaluate browser tracking only after the server-tracked path matches visually, with explicit source-PTS/identity association and measured landmark parity.
 5. Establish one committed audio/sample owner, epoch handling and independent Agora receiver recording before claiming a live hybrid browser pipeline.

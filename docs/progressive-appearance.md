@@ -65,6 +65,8 @@ The forehead control averages approximately2.32/255, demonstrating a nonzero unt
 
 Both scripts require explicit source/cache/output paths and run inside `mouth-live.slice`. Their results and images are served in the separate [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/), while the first appearance comparisons remain preserved. Next appearance work needs independent neutral observations, controlled light/occlusion negatives and a higher-detail source path with pixel-scale thresholds audited. The native original is variable frame rate; associate high-detail samples by source PTS, rather than treating original and normalized frame indices as interchangeable.
 
+The gallery presents four workstreams: placement, browser integration, mouth interior and exterior skin. The synthetic moved-still clip is nested under Placement and labelled as a tracking-error control; it is not an appearance or learning demonstration. Interior material alternatives are shown directly, while exterior refinement explicitly reports that no visible gain is established. Use the gallery builder's `--page-only` option to update this explanation without regenerating shared movies/posters; HTML replacement is atomic.
+
 ## First measured trial and next gates
 
 [The first review page](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) compares cavity lighting and progressive exterior refinement. Three repetitions of the 20.867s source total 62.6s. Three accepted updates use source frame 13 on each pass: repeated evidence, not independent observations. Geometry and every applied mouth-pose weight match the baseline, and all full-variant AAC packet hashes/timestamps match.
