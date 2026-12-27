@@ -47,7 +47,7 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
 
     async def test_browser_pipeline_page_and_public_landmark_task(self):
         for name in ('browser-test.html','browser-test.js','browser-tracker.js',
-                     'browser-audio.js','browser-model.js'):
+                     'browser-audio.js','browser-model.js','browser-appearance.js'):
             self.assertEqual((await self.client.get('/'+name)).status,200)
         task=Path(self.temp.name)/'public.task'
         task.write_bytes(b'public-landmark-task')

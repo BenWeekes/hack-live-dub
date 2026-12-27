@@ -24,6 +24,47 @@ this page. It is a stage diagnostic, not a complete browser LiveDub demo. Source
 is muted and not translated; the optional A2C test is independent of video playback.
 The previously rendered review recordings and live server behavior are preserved.
 
+## Appearance history tab
+
+Select **Appearance history**, then Start. The original video remains visible across
+tabs so switching panels does not hide the media element or stop its frame callbacks.
+After eight calibration samples, the browser waits for 250 ms of visually stable
+closed-mouth observations, without a tracking gap over 200 ms. At most two texture
+attempts per source second run after the existing frontal/size/motion gates.
+
+The first admitted texture defines a fixed 128×128 lower-face comparison and eye-anchor
+similarity mapping. Later source bitmaps are registered to that same reference; the
+crop does not move during before/after viewing. Samples with missing crop coverage,
+registration/expression error over .045 eye spans, dark/clipped skin, >8% mean lighting
+change, detail below 85% of initial, or large local skin disagreement are rejected.
+Those are heuristic diagnostics, not complete occlusion detection or naturalness scores.
+
+Candidate updates touch only an eroded cheek/chin support mask. An enlarged lip-core
+ellipse, all mouth-interior pixels and all unsupported pixels retain their initial
+values. Exposure-normalized linear-colour averaging uses .12 weight, at most two byte
+levels per attempt, ±12 byte levels and ±.035 linear from the initial reference (subject
+to byte quantization). No changes are applied to geometry, articulation or the live
+video pass. These are **exterior texture previews**, not an active personalized mouth
+atlas. Source-audio quiet is not measured; a closed visual mouth is not proof of silence.
+The native experiment's stricter audio/identity/activation gates still apply before any
+real renderer integration.
+
+The tab retains the initial image plus at most 23 later revisions, with source times,
+mean/max pixel drift and rejection counts. **Follow latest** can be disabled by selecting
+an older revision; **Show initial in selected view** gives a same-position toggle.
+Uncheck **Collect texture candidates** to pause observation updates. Stop retains the
+history for inspection; Start or explicit Clear calibration resets it. Images stay only
+in bounded tab memory, never in localStorage, server storage or the copied JSON report.
+The report includes metadata and update costs, never texture pixels.
+
+The displayed native mouth-width estimate exposes low-detail source limits: enlarging
+a 27-pixel mouth cannot recover missing anatomy. Averaging can reduce noise but can also
+blur or learn residual expression; a sharpness proxy and pixel-change count do not prove
+quality. The short speaking-heavy Ben fixture may produce no later candidates. Prefer
+a longer close camera recording with natural neutral pauses and stable lighting for
+evaluation. Teeth/tongue personalization and realistic interior shading remain separate
+work, not inferred from exterior/closed-mouth samples.
+
 ## Lifetime, reports and privacy
 
 Tests stop at 15/30/60 seconds of running time, media end, Stop, hidden tab or page exit.
@@ -72,6 +113,13 @@ the first three tracking results.
 recurrent inference using an in-memory analytic ONNX Identity fixture with no trained
 weights. This checks runtime plumbing, not compatibility or quality of the separately
 supplied neural A2C model. `LIVE_DUB_TEST_AUDIO` can select another authorized local clip.
+
+`node scripts/check_browser_appearance.cjs` with the same opt-in/tooling variables checks
+tab keyboard handling, unchanged media visibility, no automatic media/upload, registered
+canvas sampling, revision selection, pixel protection, pause, open-mouth/lighting
+rejection and Clear using an explicitly synthetic skin-pattern fixture. It establishes
+functionality only, not a visible improvement on a person. Python/Node numerical checks
+cover eye mapping, immutable support, bounded drift and 24-entry retention.
 
 Next implement the personalized rig/atlas/mask stage and the full-frame mouth composite,
 then validate its appearance against the accepted native output using matching audio,

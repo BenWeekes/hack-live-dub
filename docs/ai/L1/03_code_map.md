@@ -28,6 +28,10 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   optional local model benchmark. `scripts/check_browser_pipeline.cjs` checks its
   browser lifetime. [Diagnostic owner](../../browser-pipeline-test.md).
 
+- `web/browser-appearance.js` owns the local registered exterior-texture preview and
+  bounded history tab. `scripts/check_browser_appearance.cjs` checks its canvas/UI
+  behavior using a synthetic fixture. [Scope and quality limits](../../browser-pipeline-test.md#appearance-history-tab).
+
 - `live_dub/video_recovery.py`: identity-scoped last valid frame/face patch and selectable original/overlay/frame holds; [runtime design](../../design.md) owns policy and diagnostics.
 
 - `scripts/analyse_recording.py`: opt-in full-frame checks and independent Soniox transcription of final received audio; private reports stay beside the recording. See [validation](../../validation.md).

@@ -1,5 +1,7 @@
 import {runModelTest} from './browser-model.js';
+import {AppearancePanel} from './browser-appearance.js';
 const $=id=>document.getElementById(id), video=$('video');
+const appearance=new AppearancePanel();appearance.reset();
 const names={decode:'Video decode / cadence',tracking:'Face tracking',calibration:'Neutral capture',render:'WebGPU video rendering',a2c:'Local audio → A2C',rig:'Personalized rig / texture fitting',composite:'Generated-mouth composite',translation:'Live translation / output RTC'};
 let report, current=null, modelWorker=null, modelTimer=null;
 function resetReport(){
@@ -19,6 +21,7 @@ function stat(values){if(!values?.length)return null;const a=[...values].sort((x
 function sample(run,key,value){const a=run.samples[key]??=[];if(a.length<2000)a.push(value);}
 function refresh(){
   const r=current;
+  report.appearance=appearance.summary();appearance.render();
   if(r){
     report.metrics={...report.metrics,frames:r.frames,trackingSent:r.sent,trackingResults:r.results,gpuBusySkips:r.gpuSkips??0,
       trackingBusySkips:r.busySkips,decodedFramesSkipped:r.skipped,faceMissing:r.missing,multipleFaces:r.multiple,
@@ -156,10 +159,10 @@ function drawGPU(r){
     r.device.queue.onSubmittedWorkDone().then(()=>{if(active(r)&&measure)sample(r,'gpuQueueCompletion',performance.now()-start);}).catch(()=>{}).finally(()=>r.gpuInFlight--);
   }catch(error){gpuFailed(r,error.message);}
 }
-function clearCalibration(r){r.calibration={count:0,rejected:{},last:null,lastAccepted:-Infinity};$('neutral').removeAttribute('src');$('neutral').style.display='none';$('calibration').textContent='Calibration: waiting for stable frontal closed-mouth observations.';setStage('calibration','waiting','Eight stable neutral samples required; capture only, rig/atlas fit is not implemented.');}
+function clearCalibration(r){r.calibration={count:0,rejected:{},last:null,lastAccepted:-Infinity};appearance.reset();$('neutral').removeAttribute('src');$('neutral').style.display='none';$('calibration').textContent='Calibration: waiting for stable frontal closed-mouth observations.';setStage('calibration','waiting','Eight stable neutral samples required; capture only, rig/atlas fit is not implemented.');}
 function onLandmarks(r,data){
   r.lastPoints=data.points;r.lastPointTime=data.sourceTime;
-  if(data.count!==1){if(data.count>1)r.multiple++;else r.missing++;return;}
+  if(data.count!==1){if(data.count>1)r.multiple++;else r.missing++;appearance.observe(data,{calibrated:r.calibration.count>=8,paused:!$('learnAppearance').checked,reason:'Missing or multiple faces'});return;}
   const p=data.points,c=r.calibration,dist=(a,b)=>Math.hypot(p[a].x-p[b].x,p[a].y-p[b].y);
   const width=dist(61,291),gap=dist(13,14)/width,left=p[33].x,right=p[263].x;
   const frontal=(p[1].x-left)/(right-left),anchors=[33,133,362,263,168,6,197,195,5,4,1,98,327];
@@ -167,9 +170,14 @@ function onLandmarks(r,data){
   c.last=p;
   let reason=width<.035?'small face':gap>=.075?'mouth open':frontal<.3||frontal>.7?'turned face':motion>.012?'moving':null;
   if(p[152].y>.94||Math.min(...p.map(x=>x.x))<.01||Math.max(...p.map(x=>x.x))>.99)reason='face clipped';
-  if(c.count>=8)return;
-  if(reason){c.rejected[reason]=(c.rejected[reason]||0)+1;return;}
-  if(data.sourceTime-c.lastAccepted<.1)return;
+  const observeAppearance=()=>{
+    const appearanceStart=performance.now();
+    appearance.observe(data,{calibrated:c.count>=8,reason,paused:!$('learnAppearance').checked});
+    sample(r,'appearanceObserve',performance.now()-appearanceStart);
+  };
+  if(c.count>=8){observeAppearance();return;}
+  if(reason){c.rejected[reason]=(c.rejected[reason]||0)+1;observeAppearance();return;}
+  if(data.sourceTime-c.lastAccepted<.1){observeAppearance();return;}
   c.lastAccepted=data.sourceTime;c.count++;
   if(c.count===1){
     // Diagnostic crop of the current source, not a synthesized texture or replacement.
@@ -181,6 +189,7 @@ function onLandmarks(r,data){
   }
   setStage('calibration',c.count===8?'capture complete':'collecting',c.count+'/8 stable neutral observations; personalized rig/atlas fitting still required.');
   $('calibration').textContent='Neutral capture: '+c.count+'/8. Thumbnail is an observation from the source, not a generated mouth.';
+  observeAppearance();
 }
 function drawMarkers(r,time){
   const canvas=$('markersCanvas');canvas.width=video.videoWidth;canvas.height=video.videoHeight;const ctx=canvas.getContext('2d');
@@ -268,6 +277,13 @@ $('modelStop').onclick=()=>stopModel();$('start').onclick=start;$('stop').onclic
 $('clear').onclick=()=>{if(current){clearCalibration(current);log('Calibration cleared explicitly');refresh();}};
 $('copy').onclick=async()=>{refresh();try{await navigator.clipboard.writeText($('report').value);$('state').textContent='Report copied';}catch{$('reportDetails').open=true;$('report').select();$('state').textContent='Select and copy the report below';}};
 $('download').onclick=()=>{refresh();const url=URL.createObjectURL(new Blob([$('report').value],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='live-dub-browser-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+const tabs=[$('pipelineTab'),$('appearanceTab')];
+function selectTab(index,focus=false){
+  tabs.forEach((tab,i)=>{tab.setAttribute('aria-selected',String(i===index));tab.tabIndex=i===index?0:-1;$(tab.getAttribute('aria-controls')).hidden=i!==index;});
+  if(focus)tabs[index].focus();
+}
+tabs.forEach((tab,index)=>{tab.onclick=()=>selectTab(index);tab.onkeydown=event=>{let next=index;if(event.key==='ArrowRight'||event.key==='ArrowLeft')next=1-index;else if(event.key==='Home')next=0;else if(event.key==='End')next=1;else return;event.preventDefault();selectTab(next,true);};});
+if(location.hash==='#appearance')selectTab(1);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop('Tab hidden');stopModel('Tab hidden');}});
 window.addEventListener('pagehide',()=>{stop('Page left');stopModel('Page left');});
 resetReport();refresh();window.liveDubBrowserReport=()=>{refresh();return structuredClone(report);};

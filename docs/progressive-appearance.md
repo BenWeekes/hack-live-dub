@@ -2,6 +2,12 @@
 
 ## Current scope
 
+The separate [browser appearance-history diagnostic](browser-pipeline-test.md#appearance-history-tab)
+collects locally registered exterior texture candidates and exposes bounded revisions
+for before/after inspection. It uses visual gates only and does not feed a generated
+mouth or replace this native experiment's source-audio quiet, identity and activation
+guards. Candidate pixel changes are not a demonstrated perceptual improvement.
+
 This is a default-off experiment, exposed to the controlled replay harness rather than the public Start API. It refines calibrated exterior skin texels; the lip core and inner-lip seam are protected. It does not reconstruct teeth, train a person-specific model or change identity geometry. Accepted live recordings and the submission presentation remain untouched. The separate interior trial changes existing cavity-fill/tooth-highlight material settings only.
 
 `progressive_appearance.py` owns the bounded linear-colour statistics and source-time motion gate. `PassiveMouth.refine_appearance` samples the current admitted source frame after rendering; a new material revision can affect only later frames. `PassiveCompositor` defaults the option off and requires explicit source-audio quiet context. Unknown context rejects learning. The operator-only `--progressive-appearance` CLI flag can supply source-time quiet context in a controlled live experiment; the public Start API cannot enable it and the hosted service keeps it off.

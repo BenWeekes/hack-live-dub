@@ -61,6 +61,9 @@ Project source uses the [MIT license](LICENSE), subject to [component exclusions
 The [browser pipeline test](https://sa-dev.agora.io/live-dub/browser-test.html) runs
 local video decoding, face tracking, neutral capture and a WebGPU video pass, with an
 optional local audio/A2C model benchmark. Press Start, then copy the device report.
+Its **Appearance history** tab records aligned exterior-texture candidates locally,
+with revision selection and a fixed before/after comparison; visible benefit remains
+unproven and these previews do not yet feed the mouth renderer.
 Personalized rig fitting and mouth compositing are still unfinished; see
 [scope, measurements and local-only processing](docs/browser-pipeline-test.md).
 

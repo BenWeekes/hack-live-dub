@@ -5,6 +5,9 @@
 <style>
 :root{color-scheme:dark;font:16px system-ui;background:#101620;color:#edf3fa}body{max-width:1480px;margin:auto;padding:24px}h1{margin-bottom:8px}p{color:#b6c8da;line-height:1.5}button,select,input{font:inherit;padding:9px;border-radius:6px;border:1px solid #50647a;background:#1a2b3e;color:inherit}button{cursor:pointer;background:#215683}button:disabled{opacity:.45;cursor:default}label{display:inline-flex;gap:8px;align-items:center;margin:6px}input[type=file]{max-width:300px}input[type=password]{width:230px}.controls{padding:12px;background:#172332;border-radius:10px}.views{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}video,canvas{width:100%;display:block;background:#080d13;object-fit:contain}figure{margin:0;position:relative}figcaption{padding:8px 0}.stack{position:relative}.stack canvas{position:absolute;inset:0;background:transparent;height:100%}#gpu{aspect-ratio:16/9}#neutral{width:160px;height:auto;display:none}table{width:100%;border-collapse:collapse;font-size:14px;margin:18px 0}td,th{text-align:left;padding:10px;border-bottom:1px solid #304256;vertical-align:top}pre,textarea{width:100%;box-sizing:border-box;background:#07101a;color:#b3d8f4;white-space:pre-wrap;padding:12px;font:12px ui-monospace,monospace;max-height:260px;overflow:auto}details{margin:12px 0}.note{color:#ffdb93}#state{font-weight:600}a{color:#8dc9ff}@media(max-width:850px){.views{grid-template-columns:1fr}body{padding:12px}td,th{padding:6px}}
 </style>
+<style>
+[hidden]{display:none!important}label{max-width:100%;box-sizing:border-box;flex-wrap:wrap}input[type=file]{max-width:100%;box-sizing:border-box}.tabs{display:flex;gap:8px;margin-top:20px}.tabs [aria-selected=true],#appearanceTimeline [aria-pressed=true]{background:#287c72}.appearanceCompare{display:grid;grid-template-columns:repeat(2,minmax(0,320px));gap:20px}.appearanceCompare canvas{aspect-ratio:1;image-rendering:pixelated}#appearanceTimeline{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0}#appearanceTimeline button{font-size:13px}#revision{width:min(90%,600px)}#appearanceHistory{padding:16px 0}@media(max-width:600px){.appearanceCompare{gap:8px}}
+</style>
 <h1>LiveDub · Browser pipeline test</h1>
 <p>Run the visual stages locally and share the report. No video, camera frames or model files are uploaded. This diagnostic does not yet generate a personalized mouth or translate speech.</p>
 <div class="controls">
@@ -29,13 +32,34 @@
 <p><button id="start">Start local test</button> <button id="stop" disabled>Stop</button> <button id="clear" disabled>Clear calibration</button> <button id="copy">Copy report</button> <button id="download">Download JSON</button></p>
 <div id="state">Idle · media starts only when you press Start</div>
 </div>
+<div class="tabs" role="tablist" aria-label="Browser diagnostics">
+<button id="pipelineTab" role="tab" aria-selected="true" aria-controls="pipelinePanel" tabindex="0">Pipeline</button>
+<button id="appearanceTab" role="tab" aria-selected="false" aria-controls="appearanceHistory" tabindex="-1">Appearance history</button>
+</div>
 <div class="views">
 <figure><div class="stack"><video id="video" muted playsinline preload="none"></video><canvas id="markersCanvas"></canvas></div><figcaption>Original source · tracking markers are diagnostics</figcaption></figure>
 <figure><canvas id="gpu"></canvas><figcaption>WebGPU full-frame video pass · no generated mouth yet</figcaption><div id="gpuState"></div></figure>
 </div>
+<section id="pipelinePanel" role="tabpanel" aria-labelledby="pipelineTab">
 <table><thead><tr><th>Stage</th><th>Result</th><th>Measurements / limits</th></tr></thead><tbody id="stages"></tbody></table>
 <img id="neutral" alt="First admitted neutral face crop"><p id="calibration">Calibration: waiting for a stable, frontal, closed-mouth observation.</p>
 <p class="note">Tracking uses local MediaPipe WASM (or its GPU delegate), which is separate from WebGPU rendering. Neutral capture is not rig fitting. Video cadence and inference speed do not establish continuous mouth replacement or lip sync. Runs stop at the duration limit, on media end, on hiding this tab, or on Stop.</p>
+</section>
+<section id="appearanceHistory" role="tabpanel" aria-labelledby="appearanceTab" hidden>
+<h2>Appearance over time</h2>
+<p>Local exterior-texture experiment: capture the initial lower face, align later stable observations to it and record conservative skin refinements. This preview does not yet feed a generated mouth. Visible improvement must be judged from the comparison.</p>
+<label><input id="learnAppearance" type="checkbox" checked> Collect texture candidates while running</label>
+<p id="appearanceStatus" role="status">Waiting for neutral calibration</p><p id="appearanceStats"></p>
+<div class="appearanceCompare">
+<figure><canvas id="appearanceInitial" width="128" height="128"></canvas><figcaption>Initial registered texture · fixed reference</figcaption></figure>
+<figure><canvas id="appearanceSelected" width="128" height="128"></canvas><figcaption>Selected candidate · same position and scale</figcaption></figure>
+</div>
+<p><label>Revision <input id="revision" type="range" min="0" max="0" value="0" disabled></label><label><input id="followLatest" type="checkbox" checked> Follow latest</label><label><input id="showInitial" type="checkbox"> Show initial in selected view</label></p>
+<p id="revisionLabel">No texture captured yet.</p><div id="appearanceTimeline" aria-label="Captured texture revisions"></div>
+<details><summary>Why observations were skipped</summary><pre id="appearanceReasons"></pre></details>
+<p class="note">Only exterior skin is updated; the lip core, teeth and mouth interior stay unchanged. Samples require a stable closed mouth, similar pose, lighting and detail. Audio quiet and full occlusion checks are not implemented here, so candidates remain previews. The short Ben clip may supply few or no updates; a longer camera run with natural pauses is more useful. No additional detail is invented from a small source.</p>
+<p>History stays in this tab's memory after Stop. Start or Clear calibration begins a new history. No captured images are uploaded or included in Copy report.</p>
+</section>
 <details><summary>Local event log</summary><pre id="log"></pre></details>
 <details id="reportDetails"><summary>Report JSON · copy fallback</summary><textarea id="report" rows="15" readonly></textarea></details>
 <script type="module" src="browser-test.js"></script>
