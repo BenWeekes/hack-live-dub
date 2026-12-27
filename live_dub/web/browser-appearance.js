@@ -57,6 +57,7 @@ export class AppearanceHistory{
     this.lastAttempt=-Infinity;this.dwell=null;this.lastTime=null;this.lastReason='Waiting for neutral calibration';
     this.reference=null;this.current=null;this.paused=false;this.error=null;
     this.initial=null;this.initialQuality=null;this.mask=null;
+    this.calibrationCount=0;this.calibrated=false;this.origin=null;this.dwellMs=0;this.runState='idle';
     if(this.canvas)this.canvas.width=SIZE;
   }
   reject(reason,time){
@@ -64,15 +65,22 @@ export class AppearanceHistory{
     this.lastReason=reason;this.rejected[reason]=(this.rejected[reason]||0)+1;
     if(!this.events.length||this.events.at(-1).reason!==reason){this.events.push({time,reason});if(this.events.length>60)this.events.shift();}
   }
-  observe(data,{calibrated,reason,paused}){
+  observe(data,{calibrated,calibrationAccepted=false,calibrationCount=0,reason,paused}){
     this.observed++;this.paused=paused;const t=data.sourceTime;
+    this.calibrated=calibrated;this.calibrationCount=calibrationCount;
     const gap=this.lastTime!==null?t-this.lastTime:0;this.lastTime=t;
     if(this.error)return;
-    if(paused||!calibrated||reason||data.count!==1){this.dwell=null;this.reject(paused?'Paused':!calibrated?'Waiting for calibration':reason||'Missing or multiple faces',t);return;}
-    if(gap<0||gap>.2)this.dwell=null;
-    if(this.dwell===null)this.dwell=t;
-    if(t-this.dwell<.25){this.reject('Waiting for 250 ms stable closure',t);return;}
-    if(t-this.lastAttempt<.5)return;
+    // Reuse an already admitted calibration observation for the initial preview only.
+    // Later learning still requires complete calibration and the full closure dwell.
+    const seed=!this.current&&calibrationAccepted;
+    if(paused||(!calibrated&&!seed)||reason||data.count!==1){this.dwell=null;this.dwellMs=0;this.reject(paused?'Paused':(reason||(data.count!==1?'Missing or multiple faces':'Waiting for calibration')),t);return;}
+    if(!seed){
+      if(gap<0||gap>.2)this.dwell=null;
+      if(this.dwell===null)this.dwell=t;
+      this.dwellMs=Math.min(250,Math.max(0,(t-this.dwell)*1000));
+      if(t-this.dwell<.25){this.reject('Waiting for 250 ms stable closure',t);return;}
+      if(t-this.lastAttempt<.5)return;
+    }else{this.dwell=null;this.dwellMs=0;}
     this.lastAttempt=t;this.attempts++;
     try{
       const p=data.points,image=data.image,pts=p.map(v=>({x:v.x*image.width,y:v.y*image.height}));
@@ -99,7 +107,9 @@ export class AppearanceHistory{
       if(quality.pixels<80||quality.mean<25||quality.mean>225||quality.clipped>.03){this.reject('Clipped or dark skin sample',t);return;}
       if(!this.current){
         this.initial=new Uint8ClampedArray(pixels);this.current=new Uint8ClampedArray(pixels);this.initialQuality=quality;
-        this.add(t,quality,0,0,'Initial registered texture');this.lastReason='Initial texture captured';return;
+        this.origin=seed?'admitted calibration sample':'stable closure after calibration';
+        this.add(t,quality,0,0,seed?'Initial calibration texture':'Initial registered texture');
+        this.lastReason=seed?'Initial texture retained from calibration':'Initial texture captured';return;
       }
       const gain=quality.mean/this.initialQuality.mean;
       if(gain<.92||gain>1.08){this.reject('Lighting changed by more than 8%',t);return;}
@@ -134,7 +144,9 @@ export class AppearanceHistory{
     if(this.entries.length>MAX_REVISIONS)this.entries.splice(1,1); // Always retain the initial reference.
   }
   summary(){
-    return {mode:'local texture preview only',sourceAudioQuiet:'not measured; visual gate only',
+    return {algorithmVersion:2,mode:'local texture preview only',sourceAudioQuiet:'not measured; visual gate only',
+      runState:this.runState,calibrationComplete:this.calibrated,calibrationCount:this.calibrationCount,
+      baselineOrigin:this.origin,stableClosureMs:this.dwellMs,
       observed:this.observed,attempts:this.attempts,updates:this.updates,paused:this.paused,
       lastReason:this.lastReason,rejected:{...this.rejected},error:this.error,
       nativeMouthWidth:this.reference?.nativeMouthWidth,storedRevisions:this.entries.length,
@@ -152,6 +164,7 @@ export class AppearancePanel{
     document.getElementById('showInitial').onchange=()=>this.render();
   }
   reset(){this.history.reset();this.selected=0;document.getElementById('followLatest').checked=true;document.getElementById('showInitial').checked=false;this.render();}
+  setRunState(state){this.history.runState=state;this.render();}
   observe(data,context){
     const previous=this.history.entries.length,updates=this.history.updates,chosen=this.history.entries[this.selected]?.revision;
     this.history.observe(data,context);
@@ -161,15 +174,22 @@ export class AppearancePanel{
   }
   render(){
     const $=id=>document.getElementById(id),h=this.history,entries=h.entries;
-    $('appearanceStatus').textContent=h.lastReason;
-    $('appearanceStats').textContent=`${h.updates} candidate updates · ${h.attempts} sampled attempts · ${entries.length}/24 stored revisions. `+(h.reference?`Source mouth width: ${h.reference.nativeMouthWidth.toFixed(1)} pixels; previews are enlarged.`:'Waiting for calibration and stable closed-mouth observations.');
+    const stopped=h.runState==='stopped';
+    $('appearanceStatus').textContent=stopped?(entries.length?(h.updates?'Stopped · texture candidates available for comparison':'Stopped · initial texture captured, no later sample qualified'):'Stopped · no initial texture passed the capture checks'):h.lastReason;
+    const phase=stopped?'Collection finished.':h.calibrated?'Calibration complete.':`Calibration: ${h.calibrationCount}/8.`;
+    $('appearanceStats').textContent=`${h.updates} candidate updates · ${h.attempts} sampled attempts · ${entries.length}/24 stored revisions. ${phase} `+(h.reference?`Source mouth width: ${h.reference.nativeMouthWidth.toFixed(1)} pixels; previews are enlarged.`:stopped?'See the rejection reasons below.':'Waiting for an admitted neutral calibration image.');
+    $('closureProgress').value=h.dwellMs;
+    $('closureLabel').textContent=stopped?'Collection stopped. Last gate: '+h.lastReason:!h.calibrated?'The initial preview can be retained during calibration; later updates require all eight samples.':`Stable closure: ${Math.round(h.dwellMs)}/250 ms. ${h.lastReason}`;
+    $('appearanceCandidateFigure').hidden=entries.length<2;
+    $('appearanceEmpty').hidden=entries.length>=2;
+    $('appearanceEmpty').textContent=entries.length?(stopped?'Initial reference is shown. No later update passed the checks in this run.':'Initial reference is shown. Waiting for a later qualifying observation.'):(stopped?'No reference captured; inspect rejection reasons or try a closer camera source.':'No initial reference yet. Waiting for a valid neutral calibration sample.');
     $('revision').max=Math.max(0,entries.length-1);$('revision').value=this.selected;$('revision').disabled=entries.length<2;
     const entry=entries[this.selected],initial=entries[0];
     for(const [id,item] of [['appearanceInitial',initial],['appearanceSelected',$('showInitial').checked?initial:entry]]){
       const canvas=$(id),ctx=canvas.getContext('2d');ctx.clearRect(0,0,SIZE,SIZE);
       if(item)ctx.putImageData(new ImageData(new Uint8ClampedArray(item.pixels),SIZE,SIZE),0,0);
     }
-    $('revisionLabel').textContent=entry?`Revision ${entry.revision} · source ${entry.time.toFixed(2)}s · mean/max change ${entry.meanDrift.toFixed(2)}/${entry.maxDrift} RGB levels. Pixel change is not a quality score.`:'No texture captured yet.';
+    $('revisionLabel').textContent=entry?`Revision ${entry.revision} · source ${entry.time.toFixed(2)}s · ${entry.label} · mean/max change ${entry.meanDrift.toFixed(2)}/${entry.maxDrift} RGB levels. Pixel change is not a quality score.`:'No texture captured yet.';
     const timelineKey=entries.map(e=>e.revision).join(',')+':'+this.selected;
     if(this.timelineKey!==timelineKey){this.timelineKey=timelineKey;$('appearanceTimeline').replaceChildren(...entries.map((item,index)=>{
       const button=document.createElement('button');button.textContent=`${item.revision===0?'Initial':'Candidate '+item.revision} · ${item.time.toFixed(2)}s`;

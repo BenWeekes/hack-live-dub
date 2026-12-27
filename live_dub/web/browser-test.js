@@ -159,10 +159,10 @@ function drawGPU(r){
     r.device.queue.onSubmittedWorkDone().then(()=>{if(active(r)&&measure)sample(r,'gpuQueueCompletion',performance.now()-start);}).catch(()=>{}).finally(()=>r.gpuInFlight--);
   }catch(error){gpuFailed(r,error.message);}
 }
-function clearCalibration(r){r.calibration={count:0,rejected:{},last:null,lastAccepted:-Infinity};appearance.reset();$('neutral').removeAttribute('src');$('neutral').style.display='none';$('calibration').textContent='Calibration: waiting for stable frontal closed-mouth observations.';setStage('calibration','waiting','Eight stable neutral samples required; capture only, rig/atlas fit is not implemented.');}
+function clearCalibration(r){r.calibration={count:0,rejected:{},last:null,lastAccepted:-Infinity};appearance.reset();appearance.setRunState('running');$('neutral').removeAttribute('src');$('neutral').style.display='none';$('calibration').textContent='Calibration: waiting for stable frontal closed-mouth observations.';setStage('calibration','waiting','Eight stable neutral samples required; capture only, rig/atlas fit is not implemented.');}
 function onLandmarks(r,data){
   r.lastPoints=data.points;r.lastPointTime=data.sourceTime;
-  if(data.count!==1){if(data.count>1)r.multiple++;else r.missing++;appearance.observe(data,{calibrated:r.calibration.count>=8,paused:!$('learnAppearance').checked,reason:'Missing or multiple faces'});return;}
+  if(data.count!==1){if(data.count>1)r.multiple++;else r.missing++;appearance.observe(data,{calibrated:r.calibration.count>=8,calibrationCount:r.calibration.count,paused:!$('learnAppearance').checked,reason:'Missing or multiple faces'});return;}
   const p=data.points,c=r.calibration,dist=(a,b)=>Math.hypot(p[a].x-p[b].x,p[a].y-p[b].y);
   const width=dist(61,291),gap=dist(13,14)/width,left=p[33].x,right=p[263].x;
   const frontal=(p[1].x-left)/(right-left),anchors=[33,133,362,263,168,6,197,195,5,4,1,98,327];
@@ -170,15 +170,16 @@ function onLandmarks(r,data){
   c.last=p;
   let reason=width<.035?'small face':gap>=.075?'mouth open':frontal<.3||frontal>.7?'turned face':motion>.012?'moving':null;
   if(p[152].y>.94||Math.min(...p.map(x=>x.x))<.01||Math.max(...p.map(x=>x.x))>.99)reason='face clipped';
+  let calibrationAccepted=false;
   const observeAppearance=()=>{
     const appearanceStart=performance.now();
-    appearance.observe(data,{calibrated:c.count>=8,reason,paused:!$('learnAppearance').checked});
+    appearance.observe(data,{calibrated:c.count>=8,calibrationAccepted,calibrationCount:c.count,reason,paused:!$('learnAppearance').checked});
     sample(r,'appearanceObserve',performance.now()-appearanceStart);
   };
   if(c.count>=8){observeAppearance();return;}
   if(reason){c.rejected[reason]=(c.rejected[reason]||0)+1;observeAppearance();return;}
   if(data.sourceTime-c.lastAccepted<.1){observeAppearance();return;}
-  c.lastAccepted=data.sourceTime;c.count++;
+  c.lastAccepted=data.sourceTime;c.count++;calibrationAccepted=true;
   if(c.count===1){
     // Diagnostic crop of the current source, not a synthesized texture or replacement.
     const xs=p.map(v=>v.x),ys=p.map(v=>v.y),x=Math.max(0,Math.min(...xs)),y=Math.max(0,Math.min(...ys));
@@ -246,6 +247,7 @@ async function stop(reason='Stopped by user'){
   video.pause();video.onended=null;video.onerror=null;
   if(r.rtc){r.rtc.removeAllListeners();r.rtc.leave().catch(()=>{});}else r.stream?.getTracks().forEach(t=>t.stop());
   video.srcObject=null;video.removeAttribute('src');video.load();if(r.url)URL.revokeObjectURL(r.url);
+  appearance.setRunState('stopped');
   report.ended=new Date().toISOString();report.stopReason=reason;report.elapsed_ms=r.started?performance.now()-r.started:0;
   if(report.stages.decode.status==='running')setStage('decode',r.frames?'measured':'no frames',r.frames+' observed decoded frames; '+r.skipped+' callback presentation gaps.');
   if(report.stages.tracking.status==='ready')setStage('tracking',r.results?'measured':'no results',r.results+' local results / '+r.sent+' submitted; '+r.missing+' no-face, '+r.multiple+' multi-face results.');

@@ -50,9 +50,11 @@
 <p>Local exterior-texture experiment: capture the initial lower face, align later stable observations to it and record conservative skin refinements. This preview does not yet feed a generated mouth. Visible improvement must be judged from the comparison.</p>
 <label><input id="learnAppearance" type="checkbox" checked> Collect texture candidates while running</label>
 <p id="appearanceStatus" role="status">Waiting for neutral calibration</p><p id="appearanceStats"></p>
+<p><progress id="closureProgress" max="250" value="0" aria-label="Stable closed-mouth duration"></progress> <span id="closureLabel"></span></p>
 <div class="appearanceCompare">
 <figure><canvas id="appearanceInitial" width="128" height="128"></canvas><figcaption>Initial registered texture · fixed reference</figcaption></figure>
-<figure><canvas id="appearanceSelected" width="128" height="128"></canvas><figcaption>Selected candidate · same position and scale</figcaption></figure>
+<figure id="appearanceCandidateFigure" hidden><canvas id="appearanceSelected" width="128" height="128"></canvas><figcaption>Selected candidate · same position and scale</figcaption></figure>
+<p id="appearanceEmpty">Waiting for an initial reference and a later qualifying observation.</p>
 </div>
 <p><label>Revision <input id="revision" type="range" min="0" max="0" value="0" disabled></label><label><input id="followLatest" type="checkbox" checked> Follow latest</label><label><input id="showInitial" type="checkbox"> Show initial in selected view</label></p>
 <p id="revisionLabel">No texture captured yet.</p><div id="appearanceTimeline" aria-label="Captured texture revisions"></div>

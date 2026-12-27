@@ -29,7 +29,8 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   browser lifetime. [Diagnostic owner](../../browser-pipeline-test.md).
 
 - `web/browser-appearance.js` owns the local registered exterior-texture preview and
-  bounded history tab. `scripts/check_browser_appearance.cjs` checks its canvas/UI
+  bounded history tab, seeded from admitted calibration images with separate checks
+  for later updates. `scripts/check_browser_appearance.cjs` checks its canvas/UI
   behavior using a synthetic fixture. [Scope and quality limits](../../browser-pipeline-test.md#appearance-history-tab).
 
 - `live_dub/video_recovery.py`: identity-scoped last valid frame/face patch and selectable original/overlay/frame holds; [runtime design](../../design.md) owns policy and diagnostics.

@@ -28,9 +28,19 @@ The previously rendered review recordings and live server behavior are preserved
 
 Select **Appearance history**, then Start. The original video remains visible across
 tabs so switching panels does not hide the media element or stop its frame callbacks.
-After eight calibration samples, the browser waits for 250 ms of visually stable
-closed-mouth observations, without a tracking gap over 200 ms. At most two texture
-attempts per source second run after the existing frontal/size/motion gates.
+An admitted neutral calibration observation can seed the initial preview immediately,
+subject to the same crop/skin-pixel checks as a later capture. This retains an image
+already accepted by the frontal/size/motion/closure gates rather than discarding the
+calibration window. It is a provisional preview while the eight-sample calibration is
+incomplete, not a learned update or fitted rig. A rejected seed can be retried at the
+next admitted calibration observation; these initial attempts are bounded by the eight
+calibration admissions. A paused collection never seeds a reference.
+
+Later learning still requires all eight calibration samples and 250 ms of visually
+stable closed-mouth observations, without a tracking gap over 200 ms. Later texture
+attempts are capped at two per source second after the existing frontal/size/motion
+gates. If no calibration seed passes, the same full-calibration/dwell path can capture
+an initial preview later.
 
 The first admitted texture defines a fixed 128×128 lower-face comparison and eye-anchor
 similarity mapping. Later source bitmaps are registered to that same reference; the
@@ -56,6 +66,11 @@ Uncheck **Collect texture candidates** to pause observation updates. Stop retain
 history for inspection; Start or explicit Clear calibration resets it. Images stay only
 in bounded tab memory, never in localStorage, server storage or the copied JSON report.
 The report includes metadata and update costs, never texture pixels.
+It records the baseline's origin, calibration count/completion, collection state and
+current stable-closure duration. The tab shows a closure progress indicator; Stop
+reports an initial-only result or capture failure instead of an indefinite waiting
+prompt. When only the initial texture exists, the candidate panel is replaced with an
+explicit no-later-update message rather than a blank or duplicate candidate image.
 
 The displayed native mouth-width estimate exposes low-detail source limits: enlarging
 a 27-pixel mouth cannot recover missing anatomy. Averaging can reduce noise but can also
@@ -120,6 +135,10 @@ canvas sampling, revision selection, pixel protection, pause, open-mouth/lightin
 rejection and Clear using an explicitly synthetic skin-pattern fixture. It establishes
 functionality only, not a visible improvement on a person. Python/Node numerical checks
 cover eye mapping, immutable support, bounded drift and 24-entry retention.
+The canvas regression also checks calibration seeding followed immediately by speech,
+dark-seed rejection and an explicit initial-only stopped state. Run the pipeline check
+with `LIVE_DUB_FULL_CLIP=1 LIVE_DUB_APPEARANCE_INITIAL_TEST=1` to require a real initial
+reference from the Ben clip and verify that the captured canvas contains image pixels.
 
 Next implement the personalized rig/atlas/mask stage and the full-frame mouth composite,
 then validate its appearance against the accepted native output using matching audio,

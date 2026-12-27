@@ -29,6 +29,12 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
     const report=await page.evaluate(()=>window.liveDubBrowserReport());
     assert(report.metrics.frames>0);assert(report.metrics.trackingResults>2);assert(report.metrics.faceMissing<report.metrics.trackingResults);
     assert.equal(report.stages.rig.status,'not implemented');assert.equal(report.stages.composite.status,'not implemented');
+    if(process.env.LIVE_DUB_APPEARANCE_INITIAL_TEST==='1'){
+      assert(report.appearance.storedRevisions>=1,JSON.stringify(report.appearance));
+      assert.equal(report.appearance.baselineOrigin,'admitted calibration sample');
+      assert.equal(report.appearance.runState,'stopped');
+      assert(await page.locator('#appearanceInitial').evaluate(c=>c.getContext('2d').getImageData(0,0,128,128).data.some((v,i)=>i%4!==3&&v>0)));
+    }
     if(process.env.LIVE_DUB_SOFTWARE_WEBGPU==='1')assert.equal(report.stages.render.status,'measured',report.stages.render.detail);
     assert(await page.$eval('#video',v=>v.paused&&!v.src&&!v.srcObject));
     fs.mkdirSync('.run/browser-pipeline',{recursive:true});fs.writeFileSync('.run/browser-pipeline/headless-report.json',JSON.stringify(report,null,2));

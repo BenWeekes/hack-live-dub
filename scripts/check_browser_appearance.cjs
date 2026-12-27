@@ -28,6 +28,26 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
       [234,55,140],[93,55,160],[132,60,178],[58,67,192],[172,76,203],[136,85,209],[150,97,214],[149,106,217],[176,114,219],[148,122,219],[152,128,220],
       [377,134,219],[400,142,219],[378,150,217],[379,159,214],[365,171,209],[397,180,203],[288,189,192],[361,196,178],[323,201,160],[454,201,140]])set(i,x,y);
     async function observe(time,reason=null,paused=false){const image=await createImageBitmap(canvas);try{panel.observe({sourceTime:time,points:p,count:1,image},{calibrated:true,reason,paused});}finally{image.close();}}
+    // Regression: a valid calibration image must survive even if speech resumes immediately.
+    paint(8);let calibrationSeed=false,initialOnlyStatus=false,rejectedSeed=false;
+    let seedImage=await createImageBitmap(canvas);
+    const seedData={sourceTime:.1,points:p,count:1,image:seedImage};
+    const seedContext={calibrated:false,calibrationAccepted:true,calibrationCount:1,reason:null,paused:false};
+    panel.observe(seedData,seedContext);seedImage.close();
+    if(panel.summary().storedRevisions!==1||panel.summary().baselineOrigin!=='admitted calibration sample')throw Error('Calibration reference was discarded');
+    calibrationSeed=true;
+    for(let i=2;i<=12;i++){
+      const image=await createImageBitmap(canvas);panel.observe({sourceTime:i/10,points:p,count:1,image},{calibrated:i>=8,calibrationCount:Math.min(i,8),reason:'mouth open',paused:false});image.close();
+    }
+    if(panel.summary().updates!==0||panel.summary().storedRevisions!==1)throw Error('Speech bypassed the update gates');
+    panel.setRunState('stopped');
+    if(!document.getElementById('appearanceStatus').textContent.includes('no later sample qualified')||!document.getElementById('appearanceCandidateFigure').hidden)throw Error('Initial-only outcome was not explained');
+    if(document.getElementById('appearanceStats').textContent.includes('Waiting for calibration'))throw Error('Stale calibration prompt');
+    initialOnlyStatus=true;panel.reset();
+    // An admitted landmark observation still needs valid texture pixels.
+    paint(0,0);seedImage=await createImageBitmap(canvas);panel.observe({...seedData,image:seedImage},seedContext);seedImage.close();
+    if(panel.summary().storedRevisions!==0||!panel.summary().rejected['Clipped or dark skin sample'])throw Error('Dark seed was accepted');
+    rejectedSeed=true;panel.reset();
     paint(8);for(let i=0;i<=4;i++)await observe(i/10);
     const baseline=panel.summary();if(baseline.storedRevisions!==1)throw Error('Missing baseline: '+JSON.stringify(baseline));
     paint(14);for(let i=5;i<=14;i++)await observe(i/10);
@@ -39,7 +59,7 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
     if(panel.summary().storedRevisions!==count||!panel.summary().rejected['Lighting changed by more than 8%'])throw Error('Lighting gate failed');
     const h=panel.history;let protectedPixels=0;
     for(const entry of h.entries)for(let i=0;i<h.mask.length;i++)if(!h.mask[i]){for(let c=0;c<4;c++)if(entry.pixels[i*4+c]!==h.initial[i*4+c])throw Error('Protected pixel changed');protectedPixels++;}
-    panel.render();return {syntheticFixture:true,revisions:count,protectedPixels,previewOnly:learned.renderedMouth===false,noPixelExport:learned.revisions.every(e=>e.pixels===undefined)};
+    panel.render();return {syntheticFixture:true,calibrationSeed,initialOnlyStatus,rejectedSeed,revisions:count,protectedPixels,previewOnly:learned.renderedMouth===false,noPixelExport:learned.revisions.every(e=>e.pixels===undefined)};
   });
   assert(result.revisions>1);assert.equal(await page.locator('#appearanceTimeline button').count(),result.revisions);
   await page.check('#showInitial');assert(await page.evaluate(()=>{
