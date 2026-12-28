@@ -24,6 +24,10 @@ Mutations require the exact configured Origin. The server accepts one session gl
 
 ## Media and inference
 
+- Authenticated `/browser-mouth/{manifest.json,rig.json,reference.json,reference.mp4}`
+  serves only the prepared demonstration assets in ignored runtime storage. No trained
+  model is exposed. [Browser composite scope](../../browser-mouth-composite.md).
+
 - `/browser-test.html` starts client-only stage work after explicit Start; no session
   API is called. Authenticated `/browser-assets/face_landmarker.task` serves only the
   configured public landmark task. It cannot serve A2C weights or arbitrary paths.

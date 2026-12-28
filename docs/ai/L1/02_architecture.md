@@ -72,3 +72,9 @@ The live default retains its initial neutral reference. A default-off `progressi
 The local WebGL2 experiment replays cached articulation on a canonical demonstration rig; tracking, inference, face compositing and RTC remain outside that browser slice. Its client bundle is loopback-only. The separate default-off calibrated-size experiment changes one post-calibration admission check while retaining frontal/support guards. These experiments do not change the hosted pipeline defaults; their owners describe measured boundaries and remaining gates.
 
 The product target is a standalone in-repo live Agora subscriber with local tracking, session rig/texture calibration, A2C and GPU mouth compositing. Adapt only needed Trulience reference components; do not depend on its whole client. Test WebGPU plus local JS/WASM alternatives before assigning a stage to the server. Server assistance requires measured browser/device limitations. Preserve full-frame appearance parity, source/sample clocks, manual identity reset and a single articulation/mixer chain. [Integration target](../../browser-render-replay.md#product-integration-target).
+
+The browser test implements the visual slice with local tracking, up to eight GPU
+texture captures, a median neutral shape, canonical mesh rendering and an inverse-map
+full-frame composite. Reference mode uses cached French articulation/audio; other inputs
+currently use a neutral pose. This does not integrate live translation, local A2C or
+output RTC. [Browser mouth owner](../../browser-mouth-composite.md).

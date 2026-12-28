@@ -159,7 +159,7 @@ def create_app(args):
         name=request.match_info.get('name','index.html')
         if name not in ('index.html','app.js','style.css','pitch.html','review-player.js',
                         'browser-test.html','browser-test.js','browser-tracker.js',
-                        'browser-audio.js','browser-model.js','browser-appearance.js'):raise web.HTTPNotFound()
+                        'browser-audio.js','browser-model.js','browser-appearance.js','browser-mouth.js'):raise web.HTTPNotFound()
         return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
 
     async def browser_landmarks(request):
@@ -169,6 +169,15 @@ def create_app(args):
         if not path or not Path(path).is_file():raise web.HTTPNotFound()
         return web.FileResponse(path,headers={'Cache-Control':'no-store',
             'Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff'})
+
+    async def browser_mouth(request):
+        authorize(request)
+        name=request.match_info['file']
+        if name not in ('manifest.json','rig.json','reference.json','reference.mp4'):raise web.HTTPNotFound()
+        root=(args.work.parent/'browser-mouth').resolve()
+        path=(root/name).resolve()
+        if path.parent!=root or not path.is_file():raise web.HTTPNotFound()
+        return web.FileResponse(path,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
     async def review(request):
         authorize(request)
@@ -214,6 +223,7 @@ def create_app(args):
     app.router.add_get('/review/{batch}/{file}',review)
     app.router.add_get('/yi-demo.mp4',demo)
     app.router.add_get('/browser-assets/face_landmarker.task',browser_landmarks)
+    app.router.add_get('/browser-mouth/{file}',browser_mouth)
     app.router.add_get('/',static);app.router.add_get('/{name}',static)
     return app
 

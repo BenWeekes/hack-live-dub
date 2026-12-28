@@ -61,13 +61,19 @@ Project source uses the [MIT license](LICENSE), subject to [component exclusions
 The [browser pipeline test](https://sa-dev.agora.io/live-dub/browser-test.html) runs
 local video decoding, face tracking, neutral capture and a WebGPU video pass, with an
 optional local audio/A2C model benchmark. Press Start, then copy the device report.
-Its **Appearance history** tab records aligned exterior-texture candidates locally,
-with revision selection and a fixed before/after comparison; visible benefit remains
-unproven and these previews do not yet feed the mouth renderer.
-Personalized rig fitting and mouth compositing are still unfinished; see
-[scope, measurements and local-only processing](docs/browser-pipeline-test.md).
+Its **Render personalized mouth** mode now fits a neutral identity and renders the
+mouth mesh locally over the full source picture. The Ben reference uses the original
+1080p picture and cached French articulation/audio; camera/Agora currently use a neutral
+pose. This is not integrated live browser translation or local A2C yet.
+The **Appearance history** tab records separate exterior candidates; applying them to
+the mesh is default-off and visible benefit remains unproven. See
+[mouth scope and reproduction](docs/browser-mouth-composite.md) and
+[stage measurements](docs/browser-pipeline-test.md).
 
-The [reviewed next-phase plan](docs/next-phase-plan.md) separates a hybrid browser prototype, progressively improved mouth appearance and placement diagnostics into bounded experiments. The [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/) shows a local-only WebGL2 render-replay recording, an isolated placement-dropout candidate and fixed-pose interior diagnostics. Full browser tracking/compositing/RTC and perceptual appearance improvement remain unproven. The experiments retain licensing, timing and quality gates; hosted defaults are preserved.
+The [reviewed next-phase plan](docs/next-phase-plan.md) separates browser execution,
+progressive appearance and placement diagnostics. The [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/)
+preserves earlier component recordings. Sustained client performance, native appearance
+parity, complete browser audio/RTC integration and perceptual improvement remain gates.
 
 The product target is standalone LiveDub with a live Agora subscription and fully client-rendered mouth, adapting only needed Trulience components. Test tracking, rig/texture calibration and A2C locally first; server assistance requires a measured browser/device limitation. [Browser-first scope and boundaries](docs/browser-render-replay.md#product-integration-target).
 

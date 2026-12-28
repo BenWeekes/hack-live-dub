@@ -20,6 +20,7 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
     page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>requests.push(r.url()));
     page.on('console',m=>{if(m.type()==='error'||m.text().startsWith('[LiveDub'))console.log('Browser:',m.text().slice(0,350));});
     await page.goto(url);await page.waitForFunction(()=>window.liveDubBrowserReport);
+    await page.uncheck('#mouthEnabled');
     assert(await page.$eval('#video',v=>v.paused&&!v.src&&!v.srcObject));
     assert(requests.every(u=>new URL(u).origin===origin&&!u.endsWith('.task')&&!u.endsWith('.mp4')));
     await page.click('#start');
@@ -28,7 +29,7 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
     else await page.click('#stop');
     const report=await page.evaluate(()=>window.liveDubBrowserReport());
     assert(report.metrics.frames>0);assert(report.metrics.trackingResults>2);assert(report.metrics.faceMissing<report.metrics.trackingResults);
-    assert.equal(report.stages.rig.status,'not implemented');assert.equal(report.stages.composite.status,'not implemented');
+    assert.equal(report.stages.rig.status,'not tested');assert.equal(report.stages.composite.status,'not tested');
     if(process.env.LIVE_DUB_APPEARANCE_INITIAL_TEST==='1'){
       assert(report.appearance.storedRevisions>=1,JSON.stringify(report.appearance));
       assert.equal(report.appearance.baselineOrigin,'admitted calibration sample');

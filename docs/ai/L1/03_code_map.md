@@ -23,6 +23,11 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 
 ## Supporting files
 
+- `web/browser-mouth.js`: local canonical mesh, averaged calibration atlas, median
+  identity fit, inverse-map composite and bounded jaw warp. `prepare_browser_mouth.py`
+  and `check_browser_mouth.cjs` in `scripts/` prepare/check the reference demo without
+  proprietary weights. [Mouth owner](../../browser-mouth-composite.md).
+
 - `web/browser-test.html`, `browser-test.js`, `browser-tracker.js`, `browser-audio.js`
   and `browser-model.js`: explicit-start client-only stage diagnostic, report and
   optional local model benchmark. `scripts/check_browser_pipeline.cjs` checks its

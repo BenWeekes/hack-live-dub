@@ -9,13 +9,16 @@
 [hidden]{display:none!important}label{max-width:100%;box-sizing:border-box;flex-wrap:wrap}input[type=file]{max-width:100%;box-sizing:border-box}.tabs{display:flex;gap:8px;margin-top:20px}.tabs [aria-selected=true],#appearanceTimeline [aria-pressed=true]{background:#287c72}.appearanceCompare{display:grid;grid-template-columns:repeat(2,minmax(0,320px));gap:20px}.appearanceCompare canvas{aspect-ratio:1;image-rendering:pixelated}#appearanceTimeline{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0}#appearanceTimeline button{font-size:13px}#revision{width:min(90%,600px)}#appearanceHistory{padding:16px 0}@media(max-width:600px){.appearanceCompare{gap:8px}}
 </style>
 <h1>LiveDub · Browser pipeline test</h1>
-<p>Run the visual stages locally and share the report. No video, camera frames or model files are uploaded. This diagnostic does not yet generate a personalized mouth or translate speech.</p>
+<p>Run the visual stages locally and share the report. The optional browser mouth composite uses local tracking and captured identity texture. The Ben clip uses prerecorded French motion/audio; live translation and local A2C are separate unfinished integrations. No camera frames or model files are uploaded.</p>
 <div class="controls">
 <label>Input <select id="source"><option value="clip">Ben reference clip</option><option value="file">Local video</option><option value="camera">Camera</option><option value="agora">Agora subscription</option></select></label>
 <label>Local video <input id="file" type="file" accept="video/*"></label>
 <label>Tracking <select id="delegate"><option>CPU</option><option>GPU</option><option>Off</option></select></label>
 <label>Duration <select id="duration"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
 <label><input id="markers" type="checkbox" checked> Tracking markers</label>
+<label><input id="mouthEnabled" type="checkbox" checked> Render personalized mouth</label>
+<label><input id="referenceAudio" type="checkbox" checked> French reference audio</label>
+<label>Output detail <select id="renderWidth"><option value="1920">Native · up to 1080p</option><option value="1280">Up to 720p</option><option value="640">Up to 360p</option></select></label>
 <details><summary>Agora subscriber settings · no publishing</summary>
 <p>A video publisher must already be in the channel. Credentials stay in this tab and are excluded from reports. Remote audio is not subscribed.</p>
 <label>App ID <input id="appId" autocomplete="off"></label><label>Channel <input id="channel" autocomplete="off"></label>
@@ -37,18 +40,20 @@
 <button id="appearanceTab" role="tab" aria-selected="false" aria-controls="appearanceHistory" tabindex="-1">Appearance history</button>
 </div>
 <div class="views">
-<figure><div class="stack"><video id="video" muted playsinline preload="none"></video><canvas id="markersCanvas"></canvas></div><figcaption>Original source · tracking markers are diagnostics</figcaption></figure>
-<figure><canvas id="gpu"></canvas><figcaption>WebGPU full-frame video pass · no generated mouth yet</figcaption><div id="gpuState"></div></figure>
+<figure><div class="stack"><video id="video" muted playsinline preload="none"></video><canvas id="markersCanvas"></canvas></div><figcaption id="sourceTitle">Original source · tracking markers are diagnostics</figcaption></figure>
+<figure><canvas id="gpu"></canvas><figcaption id="outputTitle">Browser mouth composite · waiting for Start</figcaption><div id="gpuState"></div><button id="fullScreenOutput">Full screen composite</button></figure>
 </div>
 <section id="pipelinePanel" role="tabpanel" aria-labelledby="pipelineTab">
 <table><thead><tr><th>Stage</th><th>Result</th><th>Measurements / limits</th></tr></thead><tbody id="stages"></tbody></table>
 <img id="neutral" alt="First admitted neutral face crop"><p id="calibration">Calibration: waiting for a stable, frontal, closed-mouth observation.</p>
-<p class="note">Tracking uses local MediaPipe WASM (or its GPU delegate), which is separate from WebGPU rendering. Neutral capture is not rig fitting. Video cadence and inference speed do not establish continuous mouth replacement or lip sync. Runs stop at the duration limit, on media end, on hiding this tab, or on Stop.</p>
+<p class="note">The mesh becomes active after neutral capture and eight admitted calibration observations. Original video remains visible when a fit is unavailable. The reference clip uses cached French articulation; camera/Agora use a neutral pose. Appearance parity and live browser dubbing are not established. Runs stop at the duration limit, on media end, hiding this tab or Stop.</p>
 </section>
 <section id="appearanceHistory" role="tabpanel" aria-labelledby="appearanceTab" hidden>
 <h2>Appearance over time</h2>
-<p>Local exterior-texture experiment: capture the initial lower face, align later stable observations to it and record conservative skin refinements. This preview does not yet feed a generated mouth. Visible improvement must be judged from the comparison.</p>
+<p>Local exterior-texture experiment: capture the initial lower face, align later stable observations to it and record conservative skin refinements. Visible improvement must be judged from the comparison.</p>
+<p id="meshCalibrationState">The mouth mesh's calibration atlas and this exterior-candidate history are separate.</p>
 <label><input id="learnAppearance" type="checkbox" checked> Collect texture candidates while running</label>
+<label><input id="applyAppearance" type="checkbox"> Apply exterior candidate to mesh · experimental</label>
 <p id="appearanceStatus" role="status">Waiting for neutral calibration</p><p id="appearanceStats"></p>
 <p><progress id="closureProgress" max="250" value="0" aria-label="Stable closed-mouth duration"></progress> <span id="closureLabel"></span></p>
 <div class="appearanceCompare">

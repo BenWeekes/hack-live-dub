@@ -47,7 +47,7 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
 
     async def test_browser_pipeline_page_and_public_landmark_task(self):
         for name in ('browser-test.html','browser-test.js','browser-tracker.js',
-                     'browser-audio.js','browser-model.js','browser-appearance.js'):
+                     'browser-audio.js','browser-model.js','browser-appearance.js','browser-mouth.js'):
             self.assertEqual((await self.client.get('/'+name)).status,200)
         task=Path(self.temp.name)/'public.task'
         task.write_bytes(b'public-landmark-task')
@@ -58,6 +58,23 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await response.read(),b'public-landmark-task')
         self.assertEqual((await self.client.get('/browser-assets/model.ort',headers=self.headers)).status,404)
         self.assertEqual((await self.client.get('/browser-assets/.env',headers=self.headers)).status,404)
+        self.assertFalse(self.sessions)
+
+    async def test_browser_mouth_asset_allowlist_and_authentication(self):
+        self.args.work=Path(self.temp.name)/'sessions'
+        directory=Path(self.temp.name)/'browser-mouth';directory.mkdir()
+        (directory/'rig.json').write_text('{"schema":1}')
+        (directory/'reference.mp4').write_bytes(b'0123456789')
+        self.assertEqual((await self.client.get('/browser-mouth/rig.json')).status,401)
+        response=await self.client.get('/browser-mouth/rig.json',headers=self.headers)
+        self.assertEqual(response.status,200)
+        response=await self.client.get('/browser-mouth/reference.mp4',headers=dict(self.headers,Range='bytes=0-3'))
+        self.assertEqual(response.status,206);self.assertEqual(await response.read(),b'0123')
+        self.assertEqual((await self.client.get('/browser-mouth/model.ort',headers=self.headers)).status,404)
+        self.assertEqual((await self.client.get('/browser-mouth/.env',headers=self.headers)).status,404)
+        (directory/'rig.json').unlink();(directory/'rig.json').symlink_to(Path(self.temp.name)/'private.json')
+        (Path(self.temp.name)/'private.json').write_text('private')
+        self.assertEqual((await self.client.get('/browser-mouth/rig.json',headers=self.headers)).status,404)
         self.assertFalse(self.sessions)
 
     async def test_delta2_configuration_limits_targets_before_start(self):

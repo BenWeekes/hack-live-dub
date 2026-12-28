@@ -4,9 +4,10 @@
 
 The separate [browser appearance-history diagnostic](browser-pipeline-test.md#appearance-history-tab)
 collects locally registered exterior texture candidates and exposes bounded revisions
-for before/after inspection. It uses visual gates only and does not feed a generated
-mouth or replace this native experiment's source-audio quiet, identity and activation
-guards. Candidate pixel changes are not a demonstrated perceptual improvement.
+for before/after inspection. It uses visual gates only. A default-off option can apply
+an exterior candidate to the [browser mouth prototype](browser-mouth-composite.md) on
+a later frame; this does not replace the native experiment's source-audio quiet,
+identity or activation guards. Candidate pixel changes are not a demonstrated gain.
 
 This is a default-off experiment, exposed to the controlled replay harness rather than the public Start API. It refines calibrated exterior skin texels; the lip core and inner-lip seam are protected. It does not reconstruct teeth, train a person-specific model or change identity geometry. Accepted live recordings and the submission presentation remain untouched. The separate interior trial changes existing cavity-fill/tooth-highlight material settings only.
 

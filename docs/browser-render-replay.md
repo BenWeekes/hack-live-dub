@@ -3,7 +3,9 @@
 The separate [client-side pipeline diagnostic](browser-pipeline-test.md) now exercises
 real browser tracking, neutral capture, video rendering and optional local-model
 inference. Its hosted URL is usable without the local replay asset bundle below.
-Personalized rig fitting and generated-mouth compositing remain separate next gates.
+The newer [browser mouth composite](browser-mouth-composite.md) adds local identity
+fitting, texture capture and a generated mesh over the original scene. It uses a minimal
+demonstration rig and cached French motion, not the generic replay bundle described below.
 
 ## Product integration target
 

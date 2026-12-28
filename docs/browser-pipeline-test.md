@@ -11,18 +11,19 @@ All visual computation in this diagnostic runs on the receiving device.
 
 | Stage | Execution and evidence |
 | --- | --- |
-| Source | Existing Ben clip, local file, camera, or selected live Agora publisher. Full source framing is preserved. Camera requests video only; Agora subscribes to video only. |
+| Source | Ben reference replay, local file, camera, or selected live Agora publisher. Mouth mode uses the supplied full-resolution Ben picture with the existing French reference soundtrack; pass-only mode retains the 640×360 benchmark. Camera requests video only; Agora subscribes to video only. |
 | Decode / cadence | Video frame callbacks record media-time intervals, wall-clock callback gaps and presentation skips separately. RAF fallback is declared in environment capabilities. This measures observed presentation, not decoder hardware time. |
 | Tracking | MediaPipe Tasks Vision 0.10.21 in a classic worker, public Face Landmarker task, up to two faces. CPU or GPU delegate is selected explicitly. MediaPipe GPU is distinct from WebGPU. Full image is resized to at most 640 pixels wide with its aspect preserved. One transferable bitmap is in flight; busy frames are counted and skipped rather than queued. |
 | Neutral capture | Eight stable, closed, frontal observations with adequate visible face size. Initial gates: mouth-width fraction ≥.035, lip-gap/width <.075, nose between .3 and .7 of eye span, maximum anchor movement ≤.012 of normalized image coordinates, chin above .94 image height. Samples are ≥100 ms apart in source time. The thumbnail uses the exact tracked bitmap. These heuristic gates need camera/pose validation; they are not fitted 3D identity or an atlas. |
-| GPU rendering | Actual WebGPU external-video-texture full-frame pass. At most two submissions are in flight; busy frames are skipped and counted. CPU encoding/submission and sampled queue-completion latency are separate; neither is a hardware GPU timestamp. Missing API/adapter, validation failures and device loss are reported without hiding the original source. This does not execute a mesh or jaw warp. |
+| GPU rendering | With mouth mode disabled, an actual WebGPU external-video-texture pass. With mouth mode enabled, a real canonical mesh render, inverse identity-map composite and jaw warp over the matching tracked bitmap. At most two render frames are in flight; skips are counted. Timings are not hardware GPU timestamps. [Mouth owner](browser-mouth-composite.md). |
 | A2C, optional | Local file selection for separately supplied A2C.5.2 weights and an audio/video file. Web Audio decodes/downmixes/resamples at most the first five seconds to 16 kHz. The worker computes the native-contract Hann/STFT/Slaney mel frontend and recurrent 11-coefficient inference with ONNX Runtime Web 1.22.0, single-thread WASM or requested WebGPU provider. No model is downloaded from this server. |
 
-Rig fitting, personalized texture/UV/mask generation, generated-mouth compositing,
-translated-audio scheduling and output RTC publication remain **not implemented** on
-this page. It is a stage diagnostic, not a complete browser LiveDub demo. Source audio
-is muted and not translated; the optional A2C test is independent of video playback.
-The previously rendered review recordings and live server behavior are preserved.
+Local identity fitting, calibration atlas preparation and generated-mouth compositing
+are implemented in mouth mode. The reference is driven by cached French coefficients;
+camera/file/Agora use a neutral pose. Browser A2C is still an independent benchmark;
+live translation, its scheduling and output RTC publication are not integrated here.
+This is a visual prototype, not a complete live browser dubbing demo. Previously
+accepted recordings and the native live service are preserved.
 
 ## Appearance history tab
 
@@ -54,8 +55,12 @@ ellipse, all mouth-interior pixels and all unsupported pixels retain their initi
 values. Exposure-normalized linear-colour averaging uses .12 weight, at most two byte
 levels per attempt, ±12 byte levels and ±.035 linear from the initial reference (subject
 to byte quantization). No changes are applied to geometry, articulation or the live
-video pass. These are **exterior texture previews**, not an active personalized mouth
-atlas. Source-audio quiet is not measured; a closed visual mouth is not proof of silence.
+video pass by default. These are **exterior texture candidates**. The explicit,
+default-off Apply exterior candidate option can preview them on the browser mesh;
+activation waits until a later source frame. This does not prove improvement. The
+mesh's separate calibration atlas combines up to eight admitted source images; those
+captures do not count as later learning revisions. Source-audio quiet is not measured;
+a closed visual mouth is not proof of silence.
 The native experiment's stricter audio/identity/activation gates still apply before any
 real renderer integration.
 
@@ -140,7 +145,7 @@ dark-seed rejection and an explicit initial-only stopped state. Run the pipeline
 with `LIVE_DUB_FULL_CLIP=1 LIVE_DUB_APPEARANCE_INITIAL_TEST=1` to require a real initial
 reference from the Ben clip and verify that the captured canvas contains image pixels.
 
-Next implement the personalized rig/atlas/mask stage and the full-frame mouth composite,
-then validate its appearance against the accepted native output using matching audio,
-source timestamps and identity. Keep each stage's failures visible. API presence,
-decoded FPS and a passthrough GPU video pass do not establish generated-mouth coverage.
+The [mouth composite check](browser-mouth-composite.md#checks-and-reproduction) validates
+real mesh output and matched source/output pixels. Next validate broader appearance,
+sustained hardware performance, local A2C integration and output RTC clocks. Keep each
+stage's failures visible. Decoded FPS alone does not establish generated-mouth coverage.
