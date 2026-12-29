@@ -4,7 +4,8 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
 if(process.env.LIVE_DUB_BROWSER_TESTS!=='1'||!fs.readFileSync('/proc/self/cgroup','utf8').includes('mouth-live.slice'))throw Error('Opt in under mouth-live.slice');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const old=name=>execFileSync('git',['show','5a2bf00:live_dub/web/'+name]).toString('base64');
+const styleCheck=process.env.LIVE_DUB_MOUTH_STYLE_TEST==='1',baseline=styleCheck?'0fc648c':'5a2bf00';
+const old=name=>execFileSync('git',['show',baseline+':live_dub/web/'+name]).toString('base64');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BINARY,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-unsafe-webgpu','--enable-features=Vulkan','--use-vulkan=swiftshader','--disable-vulkan-surface']});
  try{
@@ -13,7 +14,7 @@ const old=name=>execFileSync('git',['show','5a2bf00:live_dub/web/'+name]).toStri
   const context=await browser.newContext(options);
   if(new URL(url).hostname==='127.0.0.1')await context.route(new URL(url).origin+'/**',r=>r.continue({headers:{...r.request().headers(),'X-Live-Dub-User':'local-review-verification'}}));
   const page=await context.newPage();page.on('console',m=>{if(m.text().startsWith('[quality]'))console.log(m.text());});await page.goto(url);
-  const result=await page.evaluate(async({oldMouth,oldMaterials,afterOnly})=>{
+  const result=await page.evaluate(async({oldMouth,oldMaterials,afterOnly,styleCheck})=>{
    const current=await import('./browser-mouth.js'),currentMaterials=await import('./browser-materials.js');
    const before=await import('data:text/javascript;base64,'+oldMouth),beforeMaterials=await import('data:text/javascript;base64,'+oldMaterials);
    const abort=new AbortController(),assets=await current.loadMouthAssets(abort.signal,true);
@@ -22,7 +23,7 @@ const old=name=>execFileSync('git',['show','5a2bf00:live_dub/web/'+name]).toStri
    const sourceCanvas=new OffscreenCanvas(video.videoWidth,video.videoHeight),sourceContext=sourceCanvas.getContext('2d');
    const image=async t=>{await seek(t);sourceContext.drawImage(video,0,0);return createImageBitmap(sourceCanvas);};
    const rows=[];
-   const passes=[['before',before,beforeMaterials,'full-640'],['after',current,currentMaterials,'face-640']];
+   const passes=[['before',before,beforeMaterials,styleCheck?'face-640':'full-640'],['after',current,currentMaterials,'face-640']];
    for(const [phase,code,materialCode,mode] of (afterOnly?passes.slice(-1):passes)){
     console.info('[quality] '+phase+' started');
     const canvas=document.createElement('canvas'),adapter=await navigator.gpu.requestAdapter(),device=await adapter.requestDevice(),context=canvas.getContext('webgpu');
@@ -43,11 +44,24 @@ const old=name=>execFileSync('git',['show','5a2bf00:live_dub/web/'+name]).toStri
     }
     if(samples<8)throw Error(phase+' did not calibrate');console.info('[quality] '+phase+' calibrated');
     // Independent source observations across the clip, including open-mouth speech.
-    for(let t=0;t<20.8;t+=.5){const data=await track(t);materials.observe(data,{repeatable:true});data.image.close();}
+    for(let loop=0;loop<(styleCheck?2:1);loop++)for(let t=0;t<20.8;t+=.5){const data=await track(t);materials.observe(data,{repeatable:true});if(styleCheck)mouth.updateOpening?.(data,{repeatable:true});data.image.close();}
     console.info('[quality] '+phase+' sampled source colours');const frames=[];let toothPixelCheck=null;
     for(const t of [1,12.633333,14.766667]){
-     const data=await track(t),picture=mouth.snapshot();mouth.draw(data,{samples,history,materials});await device.queue.onSubmittedWorkDone();const snapshot=await picture;
+     const data=await track(t),picture=mouth.snapshot();mouth.draw(data,{samples,history,materials,fitOpening:!styleCheck});await device.queue.onSubmittedWorkDone();const snapshot=await picture;
      snapshot.support=current.sourceSupport(data.points.map(p=>[p.x*data.image.width,p.y*data.image.height]));snapshot.points=data.points;frames.push(snapshot);
+     if(styleCheck&&phase==='after'){
+      const render=async options=>{const pending=mouth.snapshot();mouth.draw(data,{samples,history,materials,...options});await device.queue.onSubmittedWorkDone();return pending;};
+      const mask=await render({fitOpening:false,materialDiagnostic:true});snapshot.materialMask=mask.output;
+      const fitted=await render({fitOpening:true});snapshot.fittedOutput=fitted.output;snapshot.fittedOpening=fitted.opening;
+      const fittedMask=await render({fitOpening:true,materialDiagnostic:true});snapshot.fittedMask=fittedMask.output;
+      const legacyFitted=await render({fitOpening:true,colourMatch:0});snapshot.legacyFitted=legacyFitted.output;
+      if(t===12.633333){
+       const low=await render({fitOpening:false,openingTrim:.7,materialDiagnostic:true}),high=await render({fitOpening:false,openingTrim:1.3,materialDiagnostic:true});
+       snapshot.openingPixelCheck={low:low.opening,high:high.opening};
+       const extent=async picture=>{const img=new Image();img.src=picture.output;await img.decode();const c=new OffscreenCanvas(img.width,img.height),ctx=c.getContext('2d');ctx.drawImage(img,0,0);const a=ctx.getImageData(0,0,img.width,img.height).data;let top=img.height,bottom=0,count=0;for(let y=0;y<img.height;y++)for(let x=0;x<img.width;x++){const i=(y*img.width+x)*4;if([0,1,2].some(k=>a[i+k]>250&&[0,1,2].filter(j=>j!==k).every(j=>a[i+j]<5))){top=Math.min(top,y);bottom=Math.max(bottom,y);count++;}}return {height:bottom-top+1,count};};
+       snapshot.openingPixelCheck.lowPixels=await extent(low);snapshot.openingPixelCheck.highPixels=await extent(high);
+      }
+     }
      if(phase==='after'&&t===12.633333){
       const pictures=[];
       for(const shade of [.8,.5]){const pending=mouth.snapshot();mouth.draw(data,{samples,history,materials:{applied:()=>({lip:[0,0,0],tooth:[shade,shade,shade],toothValid:true,cavity:[.035,.018,.012],tissue:[1,1,1]})}});await device.queue.onSubmittedWorkDone();pictures.push(await pending);}
@@ -56,15 +70,22 @@ const old=name=>execFileSync('git',['show','5a2bf00:live_dub/web/'+name]).toStri
      }
      data.image.close();
     }
-    rows.push({phase,mode,materials:materials.summary(),renderer:mouth.summary(),toothPixelCheck,frames});worker.terminate();mouth.close();context.unconfigure();device.destroy();console.info('[quality] '+phase+' complete');
+    const colourChecks=[];
+    if(styleCheck&&phase==='after')for(const t of [7.666667,15.433333]){
+     const data=await track(t),render=async options=>{const pending=mouth.snapshot();mouth.draw(data,{samples,history,materials,fitOpening:true,...options});await device.queue.onSubmittedWorkDone();return pending;};
+     const normal=await render({}),mask=await render({materialDiagnostic:true}),legacy=await render({colourMatch:0});
+     colourChecks.push({sourceTime:t,normal:normal.output,mask:mask.output,legacy:legacy.output});data.image.close();
+    }
+    rows.push({phase,mode,materials:materials.summary(),renderer:mouth.summary(),toothPixelCheck,frames,colourChecks});worker.terminate();mouth.close();context.unconfigure();device.destroy();console.info('[quality] '+phase+' complete');
    }
    URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();return rows;
-  },{oldMouth:old('browser-mouth.js'),oldMaterials:old('browser-materials.js'),afterOnly:process.env.LIVE_DUB_QUALITY_AFTER_ONLY==='1'});
-  const root='.run/browser-face-quality';fs.mkdirSync(root,{recursive:true});
-  for(const row of result){for(const [i,frame] of row.frames.entries())for(const name of ['source','output']){fs.writeFileSync(`${root}/${row.phase}-${i}-${name}.png`,Buffer.from(frame[name].split(',')[1],'base64'));delete frame[name];}fs.writeFileSync(`${root}/${row.phase}.json`,JSON.stringify(row,null,2));}
+  },{oldMouth:old('browser-mouth.js'),oldMaterials:old('browser-materials.js'),afterOnly:process.env.LIVE_DUB_QUALITY_AFTER_ONLY==='1',styleCheck});
+  const root=styleCheck?'.run/browser-mouth-style':'.run/browser-face-quality';fs.mkdirSync(root,{recursive:true});
+  for(const row of result){for(const [i,frame] of row.frames.entries())for(const name of ['source','output','materialMask','fittedOutput','fittedMask','legacyFitted']){if(!frame[name])continue;fs.writeFileSync(`${root}/${row.phase}-${i}-${name}.png`,Buffer.from(frame[name].split(',')[1],'base64'));delete frame[name];}for(const [i,check] of (row.colourChecks??[]).entries())for(const key of ['normal','mask','legacy']){fs.writeFileSync(`${root}/colour-${i}-${key}.png`,Buffer.from(check[key].split(',')[1],'base64'));delete check[key];}fs.writeFileSync(`${root}/${row.phase}.json`,JSON.stringify(row,null,2));}
   const after=result.find(r=>r.phase==='after');assert(after.materials.best.teeth,'No genuine source tooth observation');
   assert(after.toothPixelCheck.changedPixels>5,'Actual generated tooth pixels did not respond to colour');
   assert(result.every(row=>row.frames.every(f=>f.generated)),'A requested frame was not generated');
+  if(styleCheck){const check=after.frames.find(f=>f.openingPixelCheck)?.openingPixelCheck;assert(check.high.rendered>check.low.rendered,'Opening control did not change projected gap');assert(check.highPixels.height>check.lowPixels.height,'Opening control did not change rendered interior pixels');assert(after.renderer.opening.ready,'Natural opening profile did not learn');}
   console.log(JSON.stringify(result.map(({frames,...row})=>({...row,frames:frames.map(f=>({sourceTime:f.sourceTime,generated:f.generated}))}))));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

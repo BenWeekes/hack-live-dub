@@ -63,6 +63,7 @@ def prepare(args):
                 item['texture_png']=base64.b64encode(png).decode()
             primitives.append(item)
         pack=dict(schema=1,terms='Reference demo assets: NOTICE.md; no trained weights.',
+                  material_regions={'teeth_u_max':.245},
                   camera=dict(focal=renderer.focal,tvec=renderer.tvec.tolist(),rotation=rotation.flatten(order='F').tolist()),
                   offsets=renderer.offset_cols.tolist(),primitives=primitives,
                   reference=reference.tolist(),triangles=Delaunay(reference).simplices.flatten().tolist(),

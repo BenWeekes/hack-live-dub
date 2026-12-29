@@ -6,6 +6,51 @@ export function toothReference(pixels,coverage=null){
  for(let i=0;i<pixels.length;i+=4){if(coverage&&coverage[i+3]<240)continue;const r=pixels[i]/255,g=pixels[i+1]/255,b=pixels[i+2]/255,max=Math.max(r,g,b),min=Math.min(r,g,b);if(max>.4&&(max-min)/max<.22&&pixels[i+3]>240)values.push(.2126*toLinear(r)+.7152*toLinear(g)+.0722*toLinear(b));}
  values.sort((a,b)=>a-b);return values.length?values[Math.floor(values.length/2)]:toLinear(.65);
 }
+// Static semantic material masks, restricted to actual mesh UV coverage.
+export function interiorPalette(pixels,coverage,role,layout=null){
+ const mask=new Uint8Array(pixels.length),samples=[[],[],[]],luma=c=>.2126*c[0]+.7152*c[1]+.0722*c[2];
+ for(let i=0;i<pixels.length;i+=4){
+  const c=[pixels[i]/255,pixels[i+1]/255,pixels[i+2]/255],high=Math.max(...c),low=Math.min(...c),lum=luma(c);
+  // The authorized reference atlas stores dentition in its left strip. Its baked
+  // brown lighting is not a reliable tooth classifier. Other layouts need metadata.
+  const tooth=layout?((i/4)%layout.width)/Math.max(1,layout.width-1)<layout.teethUMax:lum>.25&&(high-low)/Math.max(high,.001)<.35&&c[0]<c[1]*1.4;
+  const region=role==='bag'?2:tooth?0:lum<.14?2:1;mask[i+region]=255;mask[i+3]=255;
+  // Coverage bounds statistics, not the semantic texture: eroding its triangle
+  // edges leaves almost no usable mask on a thin, subpixel tooth surface.
+  if(role==='bag'||coverage[i+3]>=240)samples[region].push(lum);
+ }
+ const reference=samples.map((a,i)=>{a.sort((x,y)=>x-y);return a[Math.floor(a.length/2)]??[.65,.35,.08][i];});
+ return {mask,reference};
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const percentile=(values,p)=>{const a=[...values].sort((x,y)=>x-y);return a[Math.min(a.length-1,Math.floor((a.length-1)*p))]??0;};
+// Learn a speaker's range, never their instantaneous source articulation.
+export class OpeningProfile{
+ constructor(){this.reset();}
+ reset(){this.ready=false;this.source=[];this.driver=[];this.neutral=[];this.seen=new Set();this.lastSource=-Infinity;this.lastDriver=-Infinity;this.autoScale=1;this.lastScaleTime=null;this.scale=1;this.geometryTarget=null;}
+ observe(data){
+  const time=data.observationTime??data.sourceTime;if(data.count!==1||time-this.lastSource<.1)return;this.lastSource=time;
+  const p=data.points,w=data.image.width,h=data.image.height,dx=(p[291].x-p[61].x)*w,dy=(p[291].y-p[61].y)*h,width=Math.hypot(dx,dy);
+  const frontal=(p[1].x-p[33].x)/(p[263].x-p[33].x);if(width<32||frontal<.3||frontal>.7)return;
+  const gap=Math.abs(((p[14].y-p[13].y)*h*dx-(p[14].x-p[13].x)*w*dy)/(width*width));if(!Number.isFinite(gap)||gap>.9)return;
+  const key=Math.round(data.sourceTime*30);if(data.repeatable&&this.seen.has(key))return;
+  if(data.repeatable){this.seen.add(key);if(this.seen.size>2048)this.seen.delete(this.seen.values().next().value);}
+  this.source.push(gap);if(this.source.length>160)this.source.shift();if(data.calibrationAccepted&&this.neutral.length<8)this.neutral.push(gap);
+ }
+ driverChanged(){this.ready=false;this.driver=[];this.lastDriver=-Infinity;this.geometryTarget=null;}
+ observeDriver(gap,time){if(!Number.isFinite(gap)||gap<0||gap>.9||time-this.lastDriver<.1)return;this.lastDriver=time;this.driver.push(gap);if(this.driver.length>160)this.driver.shift();}
+ ranges(){const rest=percentile(this.neutral.length?this.neutral:this.source,.5),source=this.source.map(v=>Math.max(0,v-rest)).filter(v=>v>.04),driver=this.driver.filter(v=>v>.04);return {source:percentile(source,.95),driver:percentile(driver,.95),sourceActive:source.length,driverActive:driver.length};}
+ fit(time,{enabled=true,trim=1}={}){
+  const ranges=this.ranges();this.ready=this.source.length>=30&&this.driver.length>=30&&ranges.sourceActive>=8&&ranges.driverActive>=8&&ranges.driver>.05;
+  const target=this.ready?clamp(this.geometryTarget??ranges.source/ranges.driver,.5,2):this.autoScale;
+  const dt=this.lastScaleTime===null?0:clamp(time-this.lastScaleTime,0,.1);this.lastScaleTime=time;
+  this.autoScale+=clamp(target-this.autoScale,-.2*dt,.2*dt);
+  this.scale=clamp((enabled?this.autoScale:1)*trim,.5,2);return this.scale;
+ }
+ summary(){return {mode:'Source range fitting; translated articulation retained',ready:!!this.ready,sourceSamples:this.source.length,driverSamples:this.driver.length,range:this.ranges(),geometryTarget:this.geometryTarget,automaticScale:this.autoScale,effectiveScale:this.scale};}
+}
+
 const ANCHORS=[33,133,362,263,168,6,197,195,5,4,1,98,327];
 const OUTLINE=[234,93,132,58,172,136,468,469,470,365,397,288,361,323,454];
 const SOURCE_SUPPORT_COUNT=17;
@@ -169,7 +214,7 @@ const captureShader=common+supportShader+`
 }`;
 const meshShader=common+`
 struct Vertex{position:vec4f,uv:vec4f};
-struct Params{config:vec4f,weights:array<vec4f,8>,offsets:array<vec4f,8>};
+struct Params{config:vec4f,weights:array<vec4f,8>,offsets:array<vec4f,8>,style:vec4f,materialReference:vec4f};
 @group(0) @binding(0) var mapping:texture_2d<f32>;
 @group(0) @binding(1) var smp:sampler;
 @group(0) @binding(2) var identity:texture_2d<f32>;
@@ -183,6 +228,7 @@ struct Materials {lip:vec4f,tooth:vec4f,cavity:vec4f,tissue:vec4f};
 @group(1) @binding(1) var<storage,read> morphs:array<vec4f>;
 @group(1) @binding(2) var<uniform> p:Params;
 @group(1) @binding(3) var colour:texture_2d<f32>;
+@group(1) @binding(4) var regions:texture_2d<f32>;
 fn mapPoint(q:vec2f)->vec3f{
  let point=clamp(q-vec2f(.5),vec2f(0),vec2f(510.999));let low=vec2i(floor(point));let f=fract(point);
  let a=mix(textureLoad(mapping,low,0),textureLoad(mapping,low+vec2i(1,0),0),f.x);
@@ -194,6 +240,7 @@ struct Out{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) neutr
 @vertex fn vs(@builtin(vertex_index) id:u32)->Out{
  var base=vertices[id].position.xyz;var moving=base;
  for(var k:u32=0;k<u32(p.config.x);k++){let delta=morphs[k*u32(p.config.y)+id].xyz;base+=delta*p.offsets[k/4][k%4];moving+=delta*p.weights[k/4][k%4];}
+ moving.y=base.y+(moving.y-base.y)*p.style.x;
  let q=project(moving);let fit=mapPoint(q.xy);let neutral=mapPoint(project(base).xy);
  var o:Out;o.pos=vec4f((q.x/256.-1.)*q.z,(1.-q.y/256.)*q.z,200./199.*q.z-200./199.,q.z);
  o.uv=vertices[id].uv.xy;o.neutral=neutral.xy;o.fitted=fit.xy;o.valid=min(fit.z,neutral.z);o.canonical=project(base).xy;return o;
@@ -217,18 +264,28 @@ fn enc(c0:vec3f)->vec3f{let c=clamp(c0,vec3f(0),vec3f(1));return select(c*12.92,
   let local=(i.neutral-g.candidateRegion.xy)/g.candidateRegion.zw;
   if(g.flags.x>.5&&all(local>=vec2f(0))&&all(local<=vec2f(1))){c=textureSampleLevel(refined,smp,local,0.).rgb;}
   c=clamp(c+material.lip.xyz*textureSampleLevel(lipMask,smp,i.canonical/512.,0.).r,vec3f(0),vec3f(1));
+  if(p.style.w>.5){c=vec3f(0);}
  }else{
-  let dims=vec2f(textureDimensions(colour));c=textureSampleLevel(colour,smp,(i.uv*(dims-1.)+.5)/dims,0.).rgb;
+  let dims=vec2f(textureDimensions(colour));let uv=(i.uv*(dims-1.)+.5)/dims;c=textureSampleLevel(colour,smp,uv,0.).rgb;
+  let region=textureSampleLevel(regions,smp,uv,0.).rgb;
+  if(p.style.w>.5){return vec4f(region,1.);}
   let m=max(c.r,max(c.g,c.b));let h=smoothstep(.35,.8,m);let s=1.-smoothstep(.08,.42,m);
   let gain=select(vec3f(1),mix(vec3f(1),vec3f(.74,.69,.64),h),p.config.z>.5);
   let isTooth=smoothstep(.35,.55,m)*(1.-smoothstep(.22,.4,(m-min(c.r,min(c.g,c.b)))/max(m,.001)))*select(0.,1.,p.config.z>.5);
   let isTissue=smoothstep(.03,.15,c.r-c.g)*(1.-isTooth);
-  let base=dec(c);let observed=mix(vec3f(1),material.tissue.xyz,isTissue);
-  c=enc(base*gain*observed+material.cavity.xyz*s);
+  let base=dec(c);let observed=mix(vec3f(1),clamp(material.tissue.xyz/vec3f(130./255.,65./255.,60./255.),vec3f(.88),vec3f(1.12)),isTissue*material.tissue.w);
+  let fill=mix(vec3f(.035,.018,.012),clamp(vec3f(.035,.018,.012)*.7+dec(material.cavity.xyz)*.3,vec3f(.004),vec3f(.055)),material.cavity.w);
+  let textureLuma=dot(c,vec3f(.2126,.7152,.0722));c=enc(base*gain*observed+fill*s);
   // Match the observed tooth base instead of multiplying an already-darkened
   // generic texture. Keep bounded relative texture shading and exclude pink tissue.
   let shade=clamp(dot(base,vec3f(.2126,.7152,.0722))/max(p.config.w,.01),.7,1.25);
   c=mix(c,enc(dec(material.tooth.xyz)*shade),isTooth*material.tooth.w);
+  let valid=region*vec3f(material.tooth.w,material.tissue.w,material.cavity.w);let total=dot(valid,vec3f(1));
+  if(total>.001){
+   let weights=valid/total;let targetColour=material.tooth.xyz*weights.x+material.tissue.xyz*weights.y+material.cavity.xyz*weights.z;
+   let residual=clamp(textureLuma-dot(p.materialReference.xyz,weights),-.06,.06)*p.style.z;
+   c=mix(c,clamp(targetColour+vec3f(residual),vec3f(0),vec3f(1)),p.style.y*min(total,1.));
+  }
  }
  return vec4f(c,alpha);
 }`;
@@ -274,7 +331,7 @@ export class BrowserMouth{
    {binding:5,visibility:GPUShaderStage.FRAGMENT,texture:{}},
    {binding:6,visibility:GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},
    {binding:7,visibility:GPUShaderStage.FRAGMENT,texture:{}}]});
-  const primitiveLayout=d.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:'read-only-storage'}},{binding:1,visibility:GPUShaderStage.VERTEX,buffer:{type:'read-only-storage'}},{binding:2,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},{binding:3,visibility:GPUShaderStage.FRAGMENT,texture:{}}]});
+  const primitiveLayout=d.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:'read-only-storage'}},{binding:1,visibility:GPUShaderStage.VERTEX,buffer:{type:'read-only-storage'}},{binding:2,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},{binding:3,visibility:GPUShaderStage.FRAGMENT,texture:{}},{binding:4,visibility:GPUShaderStage.FRAGMENT,texture:{}}]});
   this.globalLayout=globalLayout;
   this.mesh=await d.createRenderPipelineAsync({layout:d.createPipelineLayout({bindGroupLayouts:[globalLayout,primitiveLayout]}),vertex:{module:mesh,entryPoint:'vs'},fragment:{module:mesh,entryPoint:'fs',targets:[{format:'rgba8unorm'}]},primitive:{cullMode:'back',frontFace:'ccw'},depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}});
   const captureModule=d.createShaderModule({code:captureShader});
@@ -293,23 +350,33 @@ export class BrowserMouth{
    for(let i=0;i<p.vertex_count;i++){vertices.set(v.subarray(i*3,i*3+3),i*8);vertices.set(uv.subarray(i*2,i*2+2),i*8+4);}
    for(let i=0;i<raw.length/3;i++)morph.set(raw.subarray(i*3,i*3+3),i*4);
    const vertexBuffer=this.buffer(vertices,GPUBufferUsage.STORAGE),morphBuffer=this.buffer(morph,GPUBufferUsage.STORAGE),indices=this.buffer(decode(p.indices,Uint32Array),GPUBufferUsage.INDEX);
-   const params=d.createBuffer({size:272,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});this.resources.push(params);
-   let texture=this.texture(1,1),toothBase=toLinear(.65);d.queue.writeTexture({texture},new Uint8Array([255,255,255,255]),{bytesPerRow:4},[1,1]);
+   const params=d.createBuffer({size:304,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});this.resources.push(params);
+   let texture=this.texture(1,1),regionTexture=this.texture(1,1),colourReference=[.65,.35,.08],toothBase=toLinear(.65);d.queue.writeTexture({texture},new Uint8Array([255,255,255,255]),{bytesPerRow:4},[1,1]);d.queue.writeTexture({texture:regionTexture},new Uint8Array([0,0,0,255]),{bytesPerRow:4},[1,1]);
    if(p.texture_png){
     const image=await createImageBitmap(new Blob([decode(p.texture_png,Uint8Array)],{type:'image/png'}));
-    try{if(signal.aborted)throw new DOMException('Stopped','AbortError');texture=this.texture(image.width,image.height);d.queue.copyExternalImageToTexture({source:image},{texture},[image.width,image.height]);if(p.role==='mouth'){
+    try{if(signal.aborted)throw new DOMException('Stopped','AbortError');texture=this.texture(image.width,image.height);d.queue.copyExternalImageToTexture({source:image},{texture},[image.width,image.height]);if(['mouth','bag'].includes(p.role)){
      const canvas=new OffscreenCanvas(image.width,image.height),ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);const pixels=ctx.getImageData(0,0,image.width,image.height).data;
      ctx.clearRect(0,0,image.width,image.height);ctx.fillStyle='white';const triangles=decode(p.indices,Uint32Array);
      for(let t=0;t<triangles.length;t+=3){ctx.beginPath();for(let k=0;k<3;k++){const id=triangles[t+k];ctx[k?'lineTo':'moveTo'](uv[id*2]*(image.width-1)+.5,uv[id*2+1]*(image.height-1)+.5);}ctx.closePath();ctx.fill();}
-     toothBase=toothReference(pixels,ctx.getImageData(0,0,image.width,image.height).data);
+     const coverage=ctx.getImageData(0,0,image.width,image.height).data;toothBase=toothReference(pixels,coverage);
+     const palette=interiorPalette(pixels,coverage,p.role,{width:image.width,teethUMax:this.rig.material_regions?.teeth_u_max??.245});colourReference=palette.reference;regionTexture=this.texture(image.width,image.height);d.queue.writeTexture({texture:regionTexture},palette.mask,{bytesPerRow:image.width*4},[image.width,image.height]);
     }}finally{image.close();}
    }
-   const group=d.createBindGroup({layout:primitiveLayout,entries:[{binding:0,resource:{buffer:vertexBuffer}},{binding:1,resource:{buffer:morphBuffer}},{binding:2,resource:{buffer:params}},{binding:3,resource:texture.createView()}]});
-   this.primitives.push({...p,v,raw,indices,params,group,toothBase});
+   const group=d.createBindGroup({layout:primitiveLayout,entries:[{binding:0,resource:{buffer:vertexBuffer}},{binding:1,resource:{buffer:morphBuffer}},{binding:2,resource:{buffer:params}},{binding:3,resource:texture.createView()},{binding:4,resource:regionTexture.createView()}]});
+   this.primitives.push({...p,v,raw,indices,params,group,toothBase,colourReference});
+  }
+  this.lipBindings=[];
+  for(const landmark of [13,14]){
+   let best=null;
+   this.primitives.forEach((p,primitive)=>{if(!['opaque','skin'].includes(p.role))return;for(let id=0;id<p.vertex_count;id++){
+    if(this.lipBindings.some(b=>b.primitive===primitive&&b.id===id))continue;
+    const q=this.projectVertex(primitive,id,new Array(15).fill(0),1),distance=Math.hypot(q[0]-this.rig.reference[landmark][0],q[1]-this.rig.reference[landmark][1]);
+    if(!best||distance<best.distance)best={primitive,id,distance};
+   }});this.lipBindings.push(best);
   }
  }
  clear(){
-  this.neutral=null;this.neutralTime=null;this.ready=false;this.patchRevision=-1;this.calibrationTextures=0;this.shapes=[];this.toothUniform=null;this.lastReason='Waiting for eight neutral observations';
+  this.neutral=null;this.neutralTime=null;this.ready=false;this.patchRevision=-1;this.calibrationTextures=0;this.shapes=[];this.toothUniform=null;this.opening=new OpeningProfile();this.openingExamples=[];this.frameOpeningScale=1;this.openingReference=this.reference;this.lastReason='Waiting for eight neutral observations';
   this.inverse?.destroy();this.inverse=null;this.roi=null;
   this.pendingSnapshot?.reject(Error('Scene cleared'));this.pendingSnapshot=null;
   if(this.atlases){const encoder=this.device.createCommandEncoder();for(const texture of [...this.atlases,this.mapTexture]){const pass=encoder.beginRenderPass({colorAttachments:[{view:texture.createView(),clearValue:{r:0,g:0,b:0,a:0},loadOp:'clear',storeOp:'store'}]});pass.end();}this.device.queue.submit([encoder.finish()]);}
@@ -369,11 +436,41 @@ export class BrowserMouth{
    if(u>=-.002&&v>=-.002&&u+v<=1.002)return [0,1].map(d=>this.neutral[ids[0]][d]*(1-u-v)+this.neutral[ids[1]][d]*u+this.neutral[ids[2]][d]*v);
   }return null;
  }
- projectVertex(primitive,id,values){
+ projectVertex(primitive,id,values,scale=this.frameOpeningScale??1){
   const p=this.primitives[primitive],v=Array.from(p.v.subarray(id*3,id*3+3));
+  let neutralY=v[1];p.cols.forEach((col,k)=>neutralY+=p.raw[(k*p.vertex_count+id)*3+1]*this.rig.offsets[col]);
   p.cols.forEach((col,k)=>{const w=(values[col]??0)+this.rig.offsets[col];for(let d=0;d<3;d++)v[d]+=p.raw[(k*p.vertex_count+id)*3+d]*w;});
+  v[1]=neutralY+(v[1]-neutralY)*scale;
   const cam=[v[0]+this.rig.camera.tvec[0],-v[1]+this.rig.camera.tvec[1],-v[2]+this.rig.camera.tvec[2]];
   return [cam[0]/cam[2]*this.rig.camera.focal+256,cam[1]/cam[2]*this.rig.camera.focal+256];
+ }
+ measureOpening(values,scale=1){
+  if(!this.neutral||this.lipBindings?.some(b=>!b||b.distance>4))return null;
+  const points=this.lipBindings.map(b=>this.mapCPU(this.projectVertex(b.primitive,b.id,values,scale)));if(points.some(p=>!p))return null;
+  const dx=this.neutral[291][0]-this.neutral[61][0],dy=this.neutral[291][1]-this.neutral[61][1],width=Math.hypot(dx,dy);
+  return Math.max(0,((points[1][1]-points[0][1])*dx-(points[1][0]-points[0][0])*dy)/(width*width));
+ }
+ updateOpening(data,{fitOpening=true,openingTrim=1,repeatable=false,neutralOnly=false}={}){
+  if(this.openingReference!==this.reference){this.opening.driverChanged();this.openingExamples=[];this.openingReference=this.reference;}
+  this.opening.observe({...data,repeatable});
+  const values=(!neutralOnly&&this.reference)?this.reference.frames[Math.min(this.reference.frames.length-1,Math.max(0,Math.round(data.sourceTime*this.reference.fps)))]:new Array(15).fill(0);
+  const time=data.observationTime??data.sourceTime;
+  if(this.ready){
+   const rest=this.measureOpening(new Array(15).fill(0),1),raw=this.measureOpening(values,1),admitted=time-this.opening.lastDriver>=.1;
+   if(rest!==null&&raw!==null){
+    this.opening.observeDriver(Math.max(0,raw-rest),time);
+    if(admitted){
+     this.openingExamples.push({values:Array.from(values),gap:Math.max(0,raw-rest)});if(this.openingExamples.length>160)this.openingExamples.shift();
+     const ranges=this.opening.ranges(),active=this.openingExamples.filter(e=>e.gap>.04).sort((a,b)=>a.gap-b.gap);
+     if(this.opening.source.length>=30&&this.opening.driver.length>=30&&ranges.sourceActive>=8&&active.length>=8){
+      const representative=active[Math.floor((active.length-1)*.95)],gap=scale=>Math.max(0,(this.measureOpening(representative.values,scale)??rest)-rest);
+      let low=.5,high=2;for(let k=0;k<9;k++){const mid=(low+high)/2;if(gap(mid)<ranges.source)low=mid;else high=mid;}
+      this.opening.geometryTarget=(low+high)/2;this.opening.representativeGap=gap(this.opening.autoScale);
+     }
+    }
+   }
+  }
+  this.frameOpeningScale=this.opening.fit(time,{enabled:fitOpening,trim:openingTrim});return values;
  }
  pose(data,values){
   if(!this.ready||data.count!==1)return {reason:!this.ready?'Calibrating neutral mesh':'Single face required'};
@@ -392,7 +489,7 @@ export class BrowserMouth{
   if(minJac<.25)return {reason:'Jaw warp folded'};
   return {fit,width,origin,vertical,height,displacement,center:(points[152][0]-origin[0])*vertical[1]-(points[152][1]-origin[1])*vertical[0]};
  }
- draw(data,{samples,history,applyAppearance=false,neutralOnly=false,materials=null}){
+ draw(data,{samples,history,applyAppearance=false,neutralOnly=false,materials=null,fitOpening=true,openingTrim=1,repeatable=false,colourMatch=1,textureContrast=.35,materialDiagnostic=false}){
   if(this.closed)return false;
   this.setupSize(data.image.width,data.image.height);
   this.currentSupport=data.count===1?sourceSupport(data.points.map(p=>[p.x*this.width,p.y*this.height])):new Array(SOURCE_SUPPORT_COUNT).fill([0,0]);
@@ -400,13 +497,15 @@ export class BrowserMouth{
   this.device.queue.writeBuffer(this.sourceBoundary,0,new Float32Array([...this.currentSupport.flat(),...bounds]));this.capture(data,history);
   this.ready=!!this.neutral&&samples>=8;
   if(this.ready&&!this.inverse)this.buildInverse();
+  const values=this.updateOpening(data,{fitOpening,openingTrim,repeatable,neutralOnly});
   if(this.inFlight>=2){this.skipped++;return false;}
   this.inFlight++;
   try{
-   const d=this.device,values=(!neutralOnly&&this.reference)?this.reference.frames[Math.min(this.reference.frames.length-1,Math.max(0,Math.round(data.sourceTime*this.reference.fps)))]:new Array(15).fill(0);
-   const tones=materials?.applied(data.observationTime??data.sourceTime)??{lip:[0,0,0],tooth:[205/255,200/255,190/255],toothValid:false,cavity:[.035,.018,.012],tissue:[1,1,1]};
-   d.queue.writeBuffer(this.materialBuffer,0,new Float32Array([...tones.lip,0,...tones.tooth,tones.toothValid?1:0,...tones.cavity,0,...tones.tissue,0]));
+   const d=this.device;
+   const tones=materials?.applied(data.observationTime??data.sourceTime)??{lip:[0,0,0],tooth:[205/255,200/255,190/255],toothValid:false,cavity:[53/255,36/255,29/255],cavityValid:false,tissue:[130/255,65/255,60/255],tissueValid:false};
+   d.queue.writeBuffer(this.materialBuffer,0,new Float32Array([...tones.lip,0,...tones.tooth,tones.toothValid?(tones.toothBlend??1):0,...tones.cavity,tones.cavityValid?(tones.cavityBlend??1):0,...tones.tissue,tones.tissueValid?(tones.tissueBlend??1):0]));
    this.toothUniform={hasSourceColour:!!tones.toothValid,targetRGB:tones.tooth.map(v=>Math.round(v*255)),referenceLinearLuma:this.primitives.find(p=>p.role==='mouth')?.toothBase};
+   this.lastOpeningMetrics={unscaled:this.measureOpening(values,1),rendered:this.measureOpening(values,this.frameOpeningScale),scale:this.frameOpeningScale};
    const pose=this.pose(data,values),generated=!!pose.fit;
    const g=new Float32Array(32);g.set([this.width,this.height,this.rig.camera.focal,this.rig.camera.tvec[2]],0);
    g.set(generated?[pose.fit.a,pose.fit.b,pose.fit.tx,pose.fit.ty]:[1,0,0,0],4);g.set([...this.rig.camera.tvec.slice(0,2),...(this.roi?.slice(0,2)??[0,0])],8);
@@ -422,7 +521,7 @@ export class BrowserMouth{
    if(generated){
     const pass=encoder.beginRenderPass({colorAttachments:[{view:this.canonical.createView(),clearValue:{r:0,g:0,b:0,a:0},loadOp:'clear',storeOp:'store'}],depthStencilAttachment:{view:this.depth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}});
     pass.setPipeline(this.mesh);pass.setBindGroup(0,this.globalGroup);
-    for(const p of this.primitives){const params=new Float32Array(68);params.set([p.cols.length,p.vertex_count,p.role==='mouth'?1:['skin','opaque'].includes(p.role)?2:0,p.toothBase]);p.cols.forEach((col,k)=>{params[4+k]=values[col]+this.rig.offsets[col];params[36+k]=this.rig.offsets[col];});d.queue.writeBuffer(p.params,0,params);pass.setBindGroup(1,p.group);pass.setIndexBuffer(p.indices,'uint32');pass.drawIndexed(p.index_count);}
+    for(const p of this.primitives){const params=new Float32Array(76);params.set([p.cols.length,p.vertex_count,p.role==='mouth'?1:['skin','opaque'].includes(p.role)?2:0,p.toothBase]);params.set([this.frameOpeningScale,colourMatch,textureContrast,materialDiagnostic?1:0],68);params.set([...p.colourReference,0],72);p.cols.forEach((col,k)=>{params[4+k]=values[col]+this.rig.offsets[col];params[36+k]=this.rig.offsets[col];});d.queue.writeBuffer(p.params,0,params);pass.setBindGroup(1,p.group);pass.setIndexBuffer(p.indices,'uint32');pass.drawIndexed(p.index_count);}
     pass.end();this.generated++;this.lastReason='Generated mesh composited';
    }else{this.original++;this.lastReason=pose.reason;this.reasons[pose.reason]=(this.reasons[pose.reason]||0)+1;}
    const background=encoder.beginRenderPass({colorAttachments:[{view,clearValue:{r:0,g:0,b:0,a:1},loadOp:'clear',storeOp:'store'}]});background.setPipeline(this.background);background.setBindGroup(0,this.bgGroup);background.draw(3);background.end();
@@ -436,12 +535,12 @@ export class BrowserMouth{
  encodeSnapshot(encoder,target,data){
   const task=this.pendingSnapshot;this.pendingSnapshot=null;const bytesPerRow=Math.ceil(this.width*4/256)*256;
   const buffers=[target,this.source].map(texture=>{const b=this.device.createBuffer({size:bytesPerRow*this.height,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});encoder.copyTextureToBuffer({texture},{buffer:b,bytesPerRow},[this.width,this.height]);return b;});
-  const width=this.width,height=this.height,format=navigator.gpu.getPreferredCanvasFormat(),generated=!!this.lastPose,support=this.currentSupport.map(p=>[...p]);
+  const width=this.width,height=this.height,format=navigator.gpu.getPreferredCanvasFormat(),generated=!!this.lastPose,support=this.currentSupport.map(p=>[...p]),opening={...this.lastOpeningMetrics};
   queueMicrotask(async()=>{
-   try{const out=[];for(let k=0;k<buffers.length;k++){const b=buffers[k];await b.mapAsync(GPUMapMode.READ);const raw=new Uint8Array(b.getMappedRange()),pixels=new Uint8ClampedArray(width*height*4);for(let y=0;y<height;y++)pixels.set(raw.subarray(y*bytesPerRow,y*bytesPerRow+width*4),y*width*4);if(k===0&&format.startsWith('bgra'))for(let i=0;i<pixels.length;i+=4)[pixels[i],pixels[i+2]]=[pixels[i+2],pixels[i]];const c=document.createElement('canvas');c.width=width;c.height=height;c.getContext('2d').putImageData(new ImageData(pixels,width,height),0,0);out.push(c.toDataURL('image/png'));b.unmap();}task.resolve({output:out[0],source:out[1],sourceTime:data.sourceTime,generated,support});}
+   try{const out=[];for(let k=0;k<buffers.length;k++){const b=buffers[k];await b.mapAsync(GPUMapMode.READ);const raw=new Uint8Array(b.getMappedRange()),pixels=new Uint8ClampedArray(width*height*4);for(let y=0;y<height;y++)pixels.set(raw.subarray(y*bytesPerRow,y*bytesPerRow+width*4),y*width*4);if(k===0&&format.startsWith('bgra'))for(let i=0;i<pixels.length;i+=4)[pixels[i],pixels[i+2]]=[pixels[i+2],pixels[i]];const c=document.createElement('canvas');c.width=width;c.height=height;c.getContext('2d').putImageData(new ImageData(pixels,width,height),0,0);out.push(c.toDataURL('image/png'));b.unmap();}task.resolve({output:out[0],source:out[1],sourceTime:data.sourceTime,generated,support,opening});}
    catch(error){task.reject(error);}finally{buffers.forEach(b=>b.destroy());}
   });
  }
- summary(){return {mode:this.referenceMode?'browser composite with cached reference articulation':'browser composite with neutral articulation',renderedFrames:this.frames,generatedFrames:this.generated,originalFrames:this.original,gpuBusySkips:this.skipped,ready:this.ready,baselineSourceTime:this.neutralTime,calibrationTextures:this.calibrationTextures,toothMaterial:this.toothUniform,lastSourceTime:this.lastSourceTime,lastReason:this.lastReason,rejections:{...this.reasons},identity:'Local median landmark fit and averaged canonical neutral texture atlas',a2cInference:false,perceptualParity:'not established'};}
+ summary(){return {mode:this.referenceMode?'browser composite with cached reference articulation':'browser composite with neutral articulation',renderedFrames:this.frames,generatedFrames:this.generated,originalFrames:this.original,gpuBusySkips:this.skipped,ready:this.ready,baselineSourceTime:this.neutralTime,calibrationTextures:this.calibrationTextures,toothMaterial:this.toothUniform,opening:this.opening.summary(),lastSourceTime:this.lastSourceTime,lastReason:this.lastReason,rejections:{...this.reasons},identity:'Local median landmark fit and averaged canonical neutral texture atlas',a2cInference:false,perceptualParity:'not established'};}
  close(){if(this.closed)return;this.closed=true;this.pendingSnapshot?.reject(Error('Stopped before snapshot'));this.pendingSnapshot=null;for(const r of this.resources)r.destroy();this.resources=[];this.reference=null;}
 }

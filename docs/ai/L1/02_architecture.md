@@ -85,3 +85,8 @@ full-frame detail options and CPU/GPU delegates remain available. Current source
 silhouette support independently bounds atlas capture, compositing and jaw sampling,
 preserving surrounding scene pixels. Tooth material uses accepted source colour as its
 base with retained texture shading. [Tracking scope and comparison](../../browser-tracking.md).
+
+Browser interior materials can match the selected history palette for teeth, tissue and
+cavity with bounded neutral contrast. Opening controls learn a source range and fit
+translated rig amplitude geometrically; they do not copy source articulation or change
+audio/video clocks. [Material and range owner](../../browser-mouth-composite.md).

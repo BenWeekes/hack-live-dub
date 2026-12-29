@@ -39,5 +39,37 @@ console.log(JSON.stringify({open:open.regions,closed:closed.regions,warmLower:wa
         self.assertTrue(all(abs(v) <= 10/255 for v in data['tones']['lip']))
         self.assertTrue(all(32/255 <= v <= 245/255 for v in data['tones']['tooth']))
         self.assertTrue(data['tones']['toothValid'])
-        self.assertTrue(all(.004 <= v <= .055 for v in data['tones']['cavity']))
-        self.assertTrue(all(.88 <= v <= 1.12 for v in data['tones']['tissue']))
+        self.assertTrue(all(8/255 <= v <= 245/255 for v in data['tones']['cavity']))
+        self.assertTrue(all(8/255 <= v <= 245/255 for v in data['tones']['tissue']))
+        self.assertTrue(data['tones']['cavityValid'])
+        self.assertTrue(data['tones']['tissueValid'])
+
+    def test_best_history_colours_and_average_have_explicit_targets(self):
+        module=Path(__file__).resolve().parents[1]/'live_dub/web/browser-materials.js'
+        script="""
+import fs from 'node:fs';
+const {MouthMaterials}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(process.argv[1])).toString('base64'));
+const m=new MouthMaterials();m.means={teeth:[180,130,120],cavity:[90,40,38],tissue:[120,60,55]};m.best={teeth:{rgb:[170,120,110]},cavity:{rgb:[75,25,23]},tissue:{rgb:[112,55,51]}};
+console.log(JSON.stringify({best:m.tones('best'),average:m.tones('average')}));
+"""
+        result=subprocess.run(['node','--input-type=module','-e',script,str(module)],text=True,capture_output=True,timeout=10,check=True)
+        data=json.loads(result.stdout)
+        self.assertEqual([round(v*255) for v in data['best']['tooth']],[170,120,110])
+        self.assertEqual([round(v*255) for v in data['best']['cavity']],[75,25,23])
+        self.assertEqual([round(v*255) for v in data['best']['tissue']],[112,55,51])
+        self.assertEqual([round(v*255) for v in data['average']['cavity']],[90,40,38])
+
+    def test_new_observation_is_deferred_and_fades_in(self):
+        module=Path(__file__).resolve().parents[1]/'live_dub/web/browser-materials.js'
+        script="""
+import fs from 'node:fs';
+const {MouthMaterials}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(process.argv[1])).toString('base64'));
+const m=new MouthMaterials();m.means={teeth:[180,130,120]};m.lastActivation=1;
+console.log(JSON.stringify({same:m.applied(1),transition:m.applied(1.175),settled:m.applied(1.4)}));
+"""
+        result=subprocess.run(['node','--input-type=module','-e',script,str(module)],text=True,capture_output=True,timeout=10,check=True)
+        values=json.loads(result.stdout)
+        self.assertFalse(values['same']['toothValid'])
+        self.assertAlmostEqual(values['transition']['toothBlend'],.5)
+        self.assertTrue(values['settled']['toothValid'])
+        self.assertNotIn('toothBlend',values['settled'])

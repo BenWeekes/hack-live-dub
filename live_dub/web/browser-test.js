@@ -29,6 +29,9 @@ function refresh(){
   const r=current;
   report.appearance=appearance.summary();appearance.render();
   report.materials=materials.summary();materials.render();
+  report.styleControls={colourReference:$('colourReference').value,colourMatch:Number($('colourMatch').value)/100,textureContrast:Number($('textureContrast').value)/100,fitOpening:$('fitOpening').checked,openingTrim:Number($('openingTrim').value)/100};
+  const opening=r?.mouth?.opening?.summary()??report.mouth?.opening;
+  $('openingState').textContent=opening?`Opening range: ${opening.ready?'fitted':'collecting'} · ${opening.sourceSamples} source / ${opening.driverSamples} translated samples · automatic ×${opening.automaticScale.toFixed(2)} · applied ×${opening.effectiveScale.toFixed(2)}. Timing still follows translated audio.`:'Opening range: waiting for source and translated mouth samples.';
   if(r){
     report.replay={language:r.language,loops:r.loops,seeks:r.seeks,audio:r.audio?.summary(),mode:$('duration').value};
     if(r.mouth)report.mouth=r.mouth.summary();
@@ -178,7 +181,8 @@ function drawMouth(r,data){
   if(!r.mouth)return;
   const start=performance.now();
   try{
-    const drew=r.mouth.draw(data,{samples:r.calibration.count,history:appearance.history,applyAppearance:$('applyAppearance').checked,materials:$('applyMaterials').checked?materials:null});
+    materials.mode=$('colourReference').value;
+    const drew=r.mouth.draw(data,{samples:r.calibration.count,history:appearance.history,applyAppearance:$('applyAppearance').checked,materials:$('applyMaterials').checked?materials:null,colourMatch:Number($('colourMatch').value)/100,textureContrast:Number($('textureContrast').value)/100,fitOpening:$('fitOpening').checked,openingTrim:Number($('openingTrim').value)/100,repeatable:['clip','file'].includes(report.input)});
     if(drew){
       const info=r.mouth.summary();r.rendered++;
       setStage('rig',info.ready?'fitted':'calibrating','Local median identity mapping and averaged neutral texture atlas: '+info.calibrationTextures+' captures.');
@@ -359,6 +363,8 @@ $('providerRun').onclick=()=>{
   });providerTrial.start();
 };
 $('providerStop').onclick=()=>providerTrial?.stop();
+for(const id of ['colourMatch','textureContrast','openingTrim'])$(id).oninput=()=>{$(id+'Value').textContent=$(id).value+'%';refresh();};
+$('colourReference').onchange=()=>{materials.mode=$('colourReference').value;refresh();};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop('Tab hidden');stopModel('Tab hidden');providerTrial?.stop('Tab hidden');}});
 window.addEventListener('pagehide',()=>{stop('Page left');stopModel('Page left');providerTrial?.stop('Page left');});
 resetReport();refresh();window.liveDubBrowserReport=()=>{refresh();return structuredClone(report);};

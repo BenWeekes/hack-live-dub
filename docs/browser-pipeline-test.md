@@ -33,6 +33,12 @@ accepted recordings and the native live service are preserved.
 
 ## Appearance history tab
 
+The controls at the top select best-source versus recent-average interior colour,
+colour-match strength, retained texture contrast, automatic speaker opening-range fit
+and a live opening trim. They preserve source/audio playback and calibration. Copied
+reports include the selected controls and learned range metadata. [Material/opening
+scope and actual-pixel checks](browser-mouth-composite.md).
+
 The tab first shows [progressive mouth colour evidence](browser-mouth-composite.md#progressive-source-mouth-colours):
 best lip/teeth/cavity/oral-tissue crops, colour estimates and the latest 18 observations.
 Inner and outer lip contours locate these samples; teeth/tongue anatomy is not tracked.

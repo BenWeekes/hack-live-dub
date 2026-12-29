@@ -93,23 +93,66 @@ These are colour estimates, not segmentation ground truth, teeth/tongue tracking
 anatomy. Occlusions and unusual lighting can still contaminate a sample.
 
 The Appearance history tab shows the best source crop per region, RGB swatches and the
-latest 18 accepted observations. The best-source RGB and smoothed renderer tooth-base
-RGB are shown separately. Best crops require a 2.5% evidence-score increase;
-acceptable later colours use .15 averaging with observation differences clipped to 12
-byte levels. The experimental, enabled-by-default colour option applies estimates on
-a later observed frame: lip delta within ±10 byte levels under a canonical lip-ring
-mask, oral tissue gains .88–1.12 and bounded warm cavity fill. Tooth adaptation uses the
-observed smoothed RGB directly (each channel bounded to 32–245), replacing the generic
-tooth base rather than multiplying already-darkened texture by a small tint gain. The
-generic tooth texture supplies relative linear-luminance shading clamped to .7–1.25;
-its neutral-tooth median is measured once at initialization, restricted to used mesh UV
-texels so unused texture background cannot bias the reference. Pink tissue is excluded
-from the tooth mask. No accepted source tooth estimate means the original generic
-material stays active. The source swatch is the base colour, not a promise that every
-shaded output tooth pixel has identical RGB.
-Neutral atlas geometry and translated articulation stay unchanged. Clear resets both
-material and exterior histories; Stop keeps them for inspection. Copied reports contain
-metadata only. Perceptual improvement is unproven; use the checkbox for comparison.
+latest 18 accepted observations. **Best source samples** is the default colour reference:
+the teeth, cavity and oral-tissue renderer targets equal those history swatches, bounded
+to 8–245 per channel. **Recent accepted average** instead uses .15 averaging with each
+observation difference clipped to 12 byte levels. Best crops require a 2.5% evidence-score
+increase. Target RGB is displayed for all three interior regions, separately from the
+source image and its complete colour variation. Lip delta remains bounded to ±10 byte
+levels under the canonical lip-ring mask.
+
+Static material masks identify the authorized reference atlas's dentition strip
+(`material_regions.teeth_u_max=.245`), oral tissue and cavity. The tooth texture has
+baked brown lighting, so brightness/neutrality cannot reliably identify its teeth.
+The current fixed demonstration rig uses this layout if older prepared metadata omits
+it; another rig needs explicit atlas annotation. The mouth bag is wholly cavity,
+including clamped/repeated UVs. UV coverage restricts material reference statistics,
+not semantic-mask edges: eroding skinny UV triangles would leave tooth surfaces without
+a usable mask. Classification of non-dental tissue/cavity remains heuristic.
+
+**Colour match** defaults to 100%. It replaces generic interior hues with the selected
+source palette. **Texture contrast** defaults to 35% and adds neutral luminance detail
+around each region's reference median, bounded to ±.06 times contrast in sRGB (about
+±5.4 byte levels at the default). At 0% contrast, fully covered material pixels use the
+target directly. Soft edges, subpixel teeth and occlusion still mix colours. Generic
+tooth anatomy and detail remain; this does not reconstruct the participant's dentition.
+Missing source regions retain generic shading. A 350ms source-time transition, activated
+only after its observation, softens newly accepted targets. The Apply checkbox and
+colour strength allow live A/B comparison without restarting source or audio.
+
+Clear resets material, exterior and opening profiles; Stop retains inspection metadata.
+Copied reports contain no texture images. Perceptual improvement and anatomical identity
+remain unproven even when a rendered palette matches its recorded RGB targets.
+
+## Natural opening range
+
+The Appearance history controls include **Fit opening range to speaker** and a live
+**Mouth opening** trim (50–150%, default 100%). Only vertical non-neutral rig displacement
+is scaled; rest geometry, cached coefficients, source/video time and translated audio
+remain unchanged. CPU chin projection and GPU vertex deformation use the same factor.
+Silent zero coefficients therefore retain the calibrated closed mouth.
+
+Source aperture is the inner-lip gap perpendicular to the mouth-corner axis, normalized
+by native mouth width. Single-face, frontal and ≥32-pixel-mouth gates precede sampling
+at up to 10Hz. The last 160 observations bound memory; repeated clip PTS cannot teach
+new source samples. Eight admitted neutral captures estimate the source rest gap.
+The driver window measures projected inner-lip bindings against the fitted neutral rig;
+it retains the translated articulation rather than following the source's current mouth.
+The default waits for 30 source/driver observations and eight active observations in
+each range, then matches their 95th-percentile active opening above rest.
+
+Personalized mapping is nonlinear, so nine bounded bisection steps fit a representative
+translated pose geometrically, rather than assuming aperture scales linearly. Automatic
+gain ramps at at most .2 per source second; large source-time jumps cannot make it jump.
+Automatic gain and the combined manual trim are bounded to .5–2. A language change
+relearns the translated-driver window while retaining the source identity/range and
+current gain. Looping keeps the learned profile; explicit Clear/Start resets it.
+
+Reports distinguish source/driver range, geometry target, effective scale and sample
+counts. These are projected rig estimates, not independently labelled aperture truth.
+The fit adjusts a speaker's overall opening range; English and translated phonemes need
+different instantaneous poses. Large expressions, perspective, occlusion and broader
+speakers still require visual evaluation.
 
 Clip/file playback defaults to **Loop until Stop**, with **Full clip once** and timed
 diagnostic options. Loops retain calibration and histories. Observation time remains
@@ -168,7 +211,26 @@ only a report field. These fixture colours are not published as human-quality ev
 `build_browser_face_review.py` rejects unequal original pixels or any updated output
 change outside current source support, then prepares the authenticated
 [matched-frame review](https://sa-dev.agora.io/live-dub/review/ben2-browser-quality-20261229/).
-The source swatch and smoothed tooth base differ slightly by design; rendered shading
-remains separate. The regression proves colour plumbing and geometric scene preservation,
+The legacy comparison retains its original settings; current controls additionally allow
+literal history targets. Rendered shading remains separate. The regression proves colour plumbing and geometric scene preservation,
 not reconstructed teeth, naturalness or paced browser throughput. Previous accepted
 server-rendered recordings are preserved.
+
+The opt-in `LIVE_DUB_MOUTH_STYLE_TEST=1` path in that script preserves its artifacts
+under `.run/browser-mouth-style/` and compares against repository commit `0fc648c`
+with detailed tracking in both versions. It prewarms two reference passes, checks manual
+opening in actual GPU pixels (6 versus 18 interior pixels high at .7 versus 1.3 trim
+in the tested pose), and samples additional real translated poses at 7.667s/15.433s.
+`scripts/build_browser_mouth_style_review.py` exports the separate authenticated
+[material/opening review](https://sa-dev.agora.io/live-dub/review/ben2-browser-mouth-style-20261229/).
+Its colour measurement compares generic versus matched shading at identical fitted
+geometry, using diagnostic template-region masks and actual output RGB medians.
+
+At 100% match / 35% contrast, mean absolute RGB-channel error across the visible tested
+poses fell from 16.78 to 5.00 for teeth, 18.00 to .50 for oral tissue and 8.17 to 5.00
+for cavity, relative to the selected history targets. Counts, per-frame medians and
+near-full-coverage handling are retained in the review JSON. Those are template-region
+photometry checks, not anatomical segmentation accuracy or human naturalness scores.
+The fitted gain was around 1.5 for this prewarmed clip. All updated matched-frame pixels
+outside current face/upper-neck support remained unchanged. Other speakers, paced
+device throughput and more complex lighting remain gates.

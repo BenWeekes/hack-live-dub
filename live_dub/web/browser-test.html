@@ -61,6 +61,14 @@
 </section>
 <section id="appearanceHistory" role="tabpanel" aria-labelledby="appearanceTab" hidden>
 <h2>Appearance over time</h2>
+<div class="controls">
+<label>Colour reference <select id="colourReference"><option value="best">Best source samples</option><option value="average">Recent accepted average</option></select></label>
+<label>Colour match <input id="colourMatch" type="range" min="0" max="100" value="100"><output id="colourMatchValue">100%</output></label>
+<label>Texture contrast <input id="textureContrast" type="range" min="0" max="100" value="35"><output id="textureContrastValue">35%</output></label>
+<label>Mouth opening <input id="openingTrim" type="range" min="50" max="150" value="100"><output id="openingTrimValue">100%</output></label>
+<label><input id="fitOpening" type="checkbox" checked> Fit opening range to speaker</label>
+<p id="openingState">Opening range: waiting for source and translated mouth samples.</p>
+</div>
 <p>Source mouth observations accumulate below while the mesh runs. Inner and outer lip contours locate colour regions; teeth and tongue geometry are not reconstructed. These are conservative colour estimates, not proven quality gains.</p>
 <label><input id="applyMaterials" type="checkbox" checked> Adapt mouth colours · experimental</label>
 <p id="materialState"></p><div id="materialCards"></div>
