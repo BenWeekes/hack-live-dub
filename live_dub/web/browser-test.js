@@ -3,6 +3,7 @@ import {AppearancePanel} from './browser-appearance.js';
 import {BrowserMouth,loadMouthAssets} from './browser-mouth.js';
 import {ReplayAudio} from './browser-replay.js';
 import {MouthMaterials} from './browser-materials.js';
+import {MouthBank,prepareBankGPU,patchPoints} from './browser-mouth-bank.js';
 import {ProviderTrial} from './browser-provider.js';
 const $=id=>document.getElementById(id), video=$('video');
 const appearance=new AppearancePanel();appearance.reset();
@@ -29,7 +30,20 @@ function refresh(){
   const r=current;
   report.appearance=appearance.summary();appearance.render();
   report.materials=materials.summary();materials.render();
-  report.styleControls={colourReference:$('colourReference').value,colourMatch:Number($('colourMatch').value)/100,textureContrast:Number($('textureContrast').value)/100,fitOpening:$('fitOpening').checked,openingTrim:Number($('openingTrim').value)/100};
+  const bank=r?.mouth?.bank;
+  if(bank){
+   $('mouthBankState').textContent=`${bank.entries.length}/24 real mouth images · ${bank.accepted} accepted · ${bank.rendered} image-composite frames · ${bank.fallback} mesh fallbacks. ${bank.lastReason}.`;
+   const signature=bank.generation+':'+bank.accepted;
+   if($('mouthBankHistory').dataset.signature!==signature){
+    $('mouthBankHistory').dataset.signature=signature;$('mouthBankHistory').replaceChildren();
+    for(const entry of [...bank.entries].sort((a,b)=>a.time-b.time)){
+     const figure=document.createElement('figure'),canvas=document.createElement('canvas'),caption=document.createElement('figcaption');canvas.width=192;canvas.height=128;canvas.style.width='192px';canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(entry.pixels),192,128),0,0);
+     figure.dataset.slot=entry.slot;caption.dataset.label=`${entry.time.toFixed(2)}s · opening ${entry.gap.toFixed(2)}`;caption.textContent=caption.dataset.label;figure.append(canvas,caption);$('mouthBankHistory').append(figure);
+    }
+   }
+  }
+  if(bank)for(const figure of $('mouthBankHistory').children){const used=bank.active.find(item=>item.slot===Number(figure.dataset.slot));figure.style.outline=used?'2px solid #67cdb6':'';const caption=figure.querySelector('figcaption');caption.textContent=caption.dataset.label+(used?` · used ${Math.round(used.weight*100)}%`:'');}
+  report.styleControls={realMouthMode:$('mouthAppearance').value,collectRealMouth:$('collectMouthBank').checked,freezeBank:$('freezeMouthBank').checked,colourReference:$('colourReference').value,colourMatch:Number($('colourMatch').value)/100,textureContrast:Number($('textureContrast').value)/100,fitOpening:$('fitOpening').checked,openingTrim:Number($('openingTrim').value)/100};
   const opening=r?.mouth?.opening?.summary()??report.mouth?.opening;
   $('openingState').textContent=opening?`Opening range: ${opening.ready?'fitted':'collecting'} · ${opening.sourceSamples} source / ${opening.driverSamples} translated samples · automatic ×${opening.automaticScale.toFixed(2)} · applied ×${opening.effectiveScale.toFixed(2)}. Timing still follows translated audio.`:'Opening range: waiting for source and translated mouth samples.';
   if(r){
@@ -182,7 +196,8 @@ function drawMouth(r,data){
   const start=performance.now();
   try{
     materials.mode=$('colourReference').value;
-    const drew=r.mouth.draw(data,{samples:r.calibration.count,history:appearance.history,applyAppearance:$('applyAppearance').checked,materials:$('applyMaterials').checked?materials:null,colourMatch:Number($('colourMatch').value)/100,textureContrast:Number($('textureContrast').value)/100,fitOpening:$('fitOpening').checked,openingTrim:Number($('openingTrim').value)/100,repeatable:['clip','file'].includes(report.input)});
+    r.mouth.bank.frozen=$('freezeMouthBank').checked;
+    const drew=r.mouth.draw(data,{appearanceMode:$('mouthAppearance').value,collectBank:$('collectMouthBank').checked,samples:r.calibration.count,history:appearance.history,applyAppearance:$('applyAppearance').checked,materials:$('applyMaterials').checked?materials:null,colourMatch:Number($('colourMatch').value)/100,textureContrast:Number($('textureContrast').value)/100,fitOpening:$('fitOpening').checked,openingTrim:Number($('openingTrim').value)/100,repeatable:['clip','file'].includes(report.input)});
     if(drew){
       const info=r.mouth.summary();r.rendered++;
       setStage('rig',info.ready?'fitted':'calibrating','Local median identity mapping and averaged neutral texture atlas: '+info.calibrationTextures+' captures.');
@@ -282,7 +297,7 @@ async function start(){
       setStage('rig','loading','Loading the demonstration mesh; no proprietary model download.');refresh();
       r.mouthAssets=await deadline(loadMouthAssets(r.abort.signal,$('source').value==='clip'),r,30000,'Mouth assets');
       const mouth=await deadline(BrowserMouth.create(r.device,r.gpuContext,$('gpu'),r.mouthAssets,r.abort.signal),r,30000,'Mouth renderer');
-      if(!active(r)){mouth.close();return;}r.mouth=mouth;r.initializingMouth=false;
+      if(!active(r)){mouth.close();return;}r.mouth=mouth;mouth.bank=new MouthBank();mouth.bank.makePoints=patchPoints;await prepareBankGPU(mouth.bank,mouth);if(!active(r)){mouth.close();return;}r.initializingMouth=false;
       if(Object.keys(r.mouthAssets.languages).length){r.audio=await deadline(ReplayAudio.create(r.mouthAssets.languages,r.abort.signal),r,20000,'Reference audio');if(!active(r)){r.audio.close();return;}r.audio.language=r.language;r.mouth.reference=r.mouthAssets.languages[r.language].motion;}
       report.articulation=$('source').value==='clip'?'Cached reference coefficients, not local A2C inference':'Neutral pose only; no audio driver connected';
       $('outputTitle').textContent=$('source').value==='clip'?'Browser-generated mouth · '+$('replayLanguage').selectedOptions[0].text+' replay':'Browser-generated mouth · neutral pose';

@@ -28,3 +28,6 @@ trials, temporary credentials, admission limits and cleanup.
 
 [Browser tracking](../../../browser-tracking.md) owns selectable tracking detail,
 same-frame crop refinement, consistency evidence and device timing limitations.
+
+[Browser real-mouth image bank](../../../browser-mouth-bank.md) owns local photographed
+state capture, translated-contour warping, blend/lip/lighting candidates and held-out comparisons.

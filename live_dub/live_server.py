@@ -180,7 +180,7 @@ def create_app(args):
         if name not in ('index.html','app.js','style.css','pitch.html','review-player.js',
                         'browser-test.html','browser-test.js','browser-tracker.js',
                         'browser-audio.js','browser-model.js','browser-appearance.js','browser-mouth.js',
-                        'browser-replay.js','browser-materials.js','browser-provider.js'):raise web.HTTPNotFound()
+                        'browser-replay.js','browser-materials.js','browser-provider.js','browser-mouth-bank.js','review-mouth-bank.js'):raise web.HTTPNotFound()
         return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
 
     async def browser_landmarks(request):

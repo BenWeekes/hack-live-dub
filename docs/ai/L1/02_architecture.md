@@ -90,3 +90,8 @@ Browser interior materials can match the selected history palette for teeth, tis
 cavity with bounded neutral contrast. Opening controls learn a source range and fit
 translated rig amplitude geometrically; they do not copy source articulation or change
 audio/video clocks. [Material and range owner](../../browser-mouth-composite.md).
+
+Optional browser image-bank modes warp earlier photographed mouth interiors/lips to
+translated contours, blend bounded local states, and fit lip thickness/simple lighting.
+The default mesh and current-scene support remain. A frozen-bank held-out comparison
+is separate from the accepted recordings. [Image-bank scope](../../browser-mouth-bank.md).

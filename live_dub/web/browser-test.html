@@ -62,6 +62,15 @@
 <section id="appearanceHistory" role="tabpanel" aria-labelledby="appearanceTab" hidden>
 <h2>Appearance over time</h2>
 <div class="controls">
+<label>Rendered appearance <select id="mouthAppearance"><option value="palette">Current mesh · colour matched</option><option value="nearest">Real mouth images · nearest</option><option value="blend">Real mouth images · blended</option><option value="personal">Blended · fitted lips and lighting</option></select></label>
+<label><input id="collectMouthBank" type="checkbox" checked> Collect real mouth images</label>
+<label><input id="freezeMouthBank" type="checkbox"> Freeze bank for comparison</label>
+<p id="mouthBankState">Real mouth image bank: waiting for Start. Images remain in this tab.</p>
+</div>
+<p>Experimental: earlier detailed mouth observations are warped to translated mouth motion. Closed or unsupported shapes keep the current mesh. More samples improve coverage; they do not guarantee better appearance.</p>
+<p><a href="review/ben2-real-mouth-20261229/">Compare four short clips and matched mouth details</a></p>
+<details><summary>Real mouth image history · up to 24 local samples</summary><div id="mouthBankHistory" style="display:flex;gap:12px;flex-wrap:wrap"></div></details>
+<div class="controls">
 <label>Colour reference <select id="colourReference"><option value="best">Best source samples</option><option value="average">Recent accepted average</option></select></label>
 <label>Colour match <input id="colourMatch" type="range" min="0" max="100" value="100"><output id="colourMatchValue">100%</output></label>
 <label>Texture contrast <input id="textureContrast" type="range" min="0" max="100" value="35"><output id="textureContrastValue">35%</output></label>

@@ -84,3 +84,8 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 `placement.py` owns the default-off calibrated-size check; `scripts/measure_placement_floor.py` scores known 2D warps. [Placement owner](../../placement-diagnostics.md). `replay_evidence.py` provides experiment input/audio bindings and photometric regions.
 
 `web/browser-lab.html` and `browser-lab.js` implement a local-only WebGL2 render replay. `scripts/export_browser_render_lab.py`, `check_browser_render.cjs` and `check_browser_parity.py` prepare/check it. [Browser owner](../../browser-render-replay.md). `scripts/measure_appearance_headroom.py`, `build_interior_diagnostic.py` and `build_progress_review.py` produce diagnostics and the authenticated progress gallery; they do not enable live experiments.
+
+- `web/browser-mouth-bank.js`: local real-mouth patch capture, earlier-state selection,
+  fixed-topology GPU image blending and bounded lighting. `check_browser_mouth_bank.cjs`
+  and `build_browser_mouth_bank_review.py` own the frozen-bank four-way comparison.
+  [Image-bank design](../../browser-mouth-bank.md).

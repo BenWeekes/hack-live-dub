@@ -234,3 +234,10 @@ photometry checks, not anatomical segmentation accuracy or human naturalness sco
 The fitted gain was around 1.5 for this prewarmed clip. All updated matched-frame pixels
 outside current face/upper-neck support remained unchanged. Other speakers, paced
 device throughput and more complex lighting remain gates.
+
+## Optional real-image candidates
+
+Appearance history also offers a separate bounded real-mouth image bank, nearest and
+blended image warps, and a candidate with fitted lip thickness and bounded lighting
+adaptation. The current mesh remains the default. See the [image-bank owner](browser-mouth-bank.md)
+for capture/fallback semantics, frozen-bank evaluation and comparison reproduction.

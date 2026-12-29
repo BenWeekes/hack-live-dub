@@ -88,6 +88,11 @@ swatches, with bounded texture detail. Automatic opening range fitting preserves
 translated articulation timing; the live trim adjusts its amplitude. Generic tooth
 geometry remains. [Material and opening scope](docs/browser-mouth-composite.md).
 
+The appearance selector additionally offers experimental **real mouth images**,
+**blended images**, and **fitted lips and lighting**, with a bounded local thumbnail
+bank and Freeze control. The current mesh stays the default; photographed teeth and
+interiors are warped, not anatomically reconstructed. [Experiment and comparison](docs/browser-mouth-bank.md).
+
 The [reviewed next-phase plan](docs/next-phase-plan.md) separates browser execution,
 progressive appearance and placement diagnostics. The [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/)
 preserves earlier component recordings. Sustained client performance, native appearance

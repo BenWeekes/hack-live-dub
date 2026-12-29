@@ -41,3 +41,7 @@
 - A fixed 4.5s source-video buffer is not a translation SLA. Source utterance slots enforce starts and drop late speech/tails; they can lose words and do not supply semantic word alignment. See [provider guidance](../../palabra-guidance.md).
 
 Optional local speech fitting changes only future uncommitted PCM and trims already received near-zero quiet, preserving pitch and the shared model/publisher ledger. Gemini has an experimental ceiling up to 2.5× with a separate fixed delay; Palabra has a separate optional ceiling up to 1.5×; this cannot guarantee complete translated speech. Inspect per-utterance required/applied rates, quiet removal, deadline reserve, last voiced arrival and sanitized provider errors, and listen to the comparison before promoting a test. Preset voice and source-language hints are optional translation settings, not API speed controls.
+
+The real-mouth image bank is experimental: sparse/unsupported states retain the mesh,
+and multi-image blending can soften or ghost teeth. Earlier-state texture selection
+is not anatomical or phonetic correctness. Judge the frozen-bank comparison visually.
