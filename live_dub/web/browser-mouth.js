@@ -49,10 +49,21 @@ export async function loadMouthAssets(signal,withReference){
     if(hash!==manifest[name].sha256)throw Error('Browser mouth asset integrity mismatch');return bytes;
   };
   const rig=JSON.parse(new TextDecoder().decode(await checked('rig.json')));
-  let reference=null,media=null;
-  if(withReference){reference=JSON.parse(new TextDecoder().decode(await checked('reference.json')));media=await checked('reference.mp4');}
+  let reference=null,media=null;const languages={};
+  if(withReference){
+    reference=JSON.parse(new TextDecoder().decode(await checked('reference.json')));media=await checked('reference.mp4');
+    if(manifest['languages.json']){
+      const catalog=JSON.parse(new TextDecoder().decode(await checked('languages.json')));
+      await Promise.all(Object.entries(catalog.languages).map(async([code,entry])=>{
+        if(!['fr','es','de','en'].includes(code)||entry.motion!==`language-${code}.json`||entry.audio!==`audio-${code}.m4a`)throw Error('Unexpected reference catalog entry');
+        const [motion,audio]=await Promise.all([checked(entry.motion),checked(entry.audio)]);
+        languages[code]={label:entry.label,motion:JSON.parse(new TextDecoder().decode(motion)),audio};
+      }));
+      reference=languages.fr.motion;
+    }
+  }
   if(rig.schema!==1||rig.reference.length!==471||rig.primitives.length!==4)throw Error('Unsupported mouth rig schema');
-  return {rig,reference,media};
+  return {rig,reference,media,languages};
 }
 
 const mapShader=`
@@ -131,6 +142,9 @@ struct Params{config:vec4f,weights:array<vec4f,8>,offsets:array<vec4f,8>};
 @group(0) @binding(3) var<storage,read> outline:array<vec2f>;
 @group(0) @binding(4) var<uniform> g:Globals;
 @group(0) @binding(5) var refined:texture_2d<f32>;
+struct Materials {lip:vec4f,tooth:vec4f,cavity:vec4f,tissue:vec4f};
+@group(0) @binding(6) var<uniform> material:Materials;
+@group(0) @binding(7) var lipMask:texture_2d<f32>;
 @group(1) @binding(0) var<storage,read> vertices:array<Vertex>;
 @group(1) @binding(1) var<storage,read> morphs:array<vec4f>;
 @group(1) @binding(2) var<uniform> p:Params;
@@ -168,11 +182,15 @@ fn enc(c0:vec3f)->vec3f{let c=clamp(c0,vec3f(0),vec3f(1));return select(c*12.92,
   c=textureSampleLevel(identity,smp,i.canonical/512.,0.).rgb;
   let local=(i.neutral-g.candidateRegion.xy)/g.candidateRegion.zw;
   if(g.flags.x>.5&&all(local>=vec2f(0))&&all(local<=vec2f(1))){c=textureSampleLevel(refined,smp,local,0.).rgb;}
+  c=clamp(c+material.lip.xyz*textureSampleLevel(lipMask,smp,i.canonical/512.,0.).r,vec3f(0),vec3f(1));
  }else{
   let dims=vec2f(textureDimensions(colour));c=textureSampleLevel(colour,smp,(i.uv*(dims-1.)+.5)/dims,0.).rgb;
   let m=max(c.r,max(c.g,c.b));let h=smoothstep(.35,.8,m);let s=1.-smoothstep(.08,.42,m);
   let gain=select(vec3f(1),mix(vec3f(1),vec3f(.74,.69,.64),h),p.config.z>.5);
-  c=enc(dec(c)*gain+vec3f(.035,.018,.012)*s);
+  let isTooth=smoothstep(.45,.85,m)*(1.-smoothstep(.12,.4,max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b))));
+  let isTissue=smoothstep(.03,.15,c.r-c.g)*(1.-isTooth);
+  let observed=mix(vec3f(1),material.tooth.xyz,isTooth)*mix(vec3f(1),material.tissue.xyz,isTissue);
+  c=enc(dec(c)*gain*observed+material.cavity.xyz*s);
  }
  return vec4f(c,alpha);
 }`;
@@ -195,6 +213,11 @@ export class BrowserMouth{
   const d=this.device,format=navigator.gpu.getPreferredCanvasFormat();
   this.sampler=d.createSampler({magFilter:'linear',minFilter:'linear'});
   this.globals=d.createBuffer({size:128,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});this.resources.push(this.globals);
+  this.materialBuffer=this.buffer(new Float32Array([0,0,0,0,1,1,1,0,.035,.018,.012,0,1,1,1,0]),GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST);
+  const mask=new OffscreenCanvas(512,512),mc=mask.getContext('2d');mc.fillStyle='black';mc.fillRect(0,0,512,512);
+  const polygon=ids=>{mc.beginPath();ids.forEach((id,i)=>mc[i?'lineTo':'moveTo'](...this.rig.reference[id]));mc.closePath();mc.fill();};
+  mc.fillStyle='white';polygon([61,40,37,0,267,270,291,321,314,17,84,91]);mc.fillStyle='black';polygon([78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95]);
+  this.lipMask=this.texture(512,512);d.queue.copyExternalImageToTexture({source:mask},{texture:this.lipMask},[512,512]);
   this.outline=d.createBuffer({size:OUTLINE.length*8,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});this.resources.push(this.outline);
   const mapping=d.createShaderModule({code:mapShader});
   this.mapPipeline=await d.createRenderPipelineAsync({layout:'auto',vertex:{module:mapping,entryPoint:'vs',buffers:[{arrayStride:16,attributes:[{shaderLocation:0,offset:0,format:'float32x2'},{shaderLocation:1,offset:8,format:'float32x2'}]}]},fragment:{module:mapping,entryPoint:'fs',targets:[{format:'rgba32float'}]}});
@@ -209,7 +232,9 @@ export class BrowserMouth{
    {binding:2,visibility:GPUShaderStage.FRAGMENT,texture:{}},
    {binding:3,visibility:GPUShaderStage.FRAGMENT,buffer:{type:'read-only-storage'}},
    {binding:4,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},
-   {binding:5,visibility:GPUShaderStage.FRAGMENT,texture:{}}]});
+   {binding:5,visibility:GPUShaderStage.FRAGMENT,texture:{}},
+   {binding:6,visibility:GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},
+   {binding:7,visibility:GPUShaderStage.FRAGMENT,texture:{}}]});
   const primitiveLayout=d.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX,buffer:{type:'read-only-storage'}},{binding:1,visibility:GPUShaderStage.VERTEX,buffer:{type:'read-only-storage'}},{binding:2,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},{binding:3,visibility:GPUShaderStage.FRAGMENT,texture:{}}]});
   this.globalLayout=globalLayout;
   this.mesh=await d.createRenderPipelineAsync({layout:d.createPipelineLayout({bindGroupLayouts:[globalLayout,primitiveLayout]}),vertex:{module:mesh,entryPoint:'vs'},fragment:{module:mesh,entryPoint:'fs',targets:[{format:'rgba8unorm'}]},primitive:{cullMode:'back',frontFace:'ccw'},depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}});
@@ -257,7 +282,7 @@ export class BrowserMouth{
   this.rebuildGlobalGroup();
  }
  rebuildGlobalGroup(){
-  this.globalGroup=this.device.createBindGroup({layout:this.globalLayout,entries:[{binding:0,resource:this.mapTexture.createView()},{binding:1,resource:this.sampler},{binding:2,resource:this.identity.createView()},{binding:3,resource:{buffer:this.outline}},{binding:4,resource:{buffer:this.globals}},{binding:5,resource:this.patchTexture.createView()}]});
+  this.globalGroup=this.device.createBindGroup({layout:this.globalLayout,entries:[{binding:0,resource:this.mapTexture.createView()},{binding:1,resource:this.sampler},{binding:2,resource:this.identity.createView()},{binding:3,resource:{buffer:this.outline}},{binding:4,resource:{buffer:this.globals}},{binding:5,resource:this.patchTexture.createView()},{binding:6,resource:{buffer:this.materialBuffer}},{binding:7,resource:this.lipMask.createView()}]});
  }
  rebuildBackground(){this.bgGroup=this.device.createBindGroup({layout:this.backgroundLayout,entries:[{binding:0,resource:this.source.createView()},{binding:1,resource:this.sampler},{binding:2,resource:{buffer:this.globals}},{binding:3,resource:this.canonical.createView()},{binding:4,resource:(this.inverse??this.dummyInverse).createView()},{binding:5,resource:{buffer:this.outline}}]});}
  encodeMap(encoder,texture,points){
@@ -322,7 +347,7 @@ export class BrowserMouth{
   if(minJac<.25)return {reason:'Jaw warp folded'};
   return {fit,width,origin,vertical,height,displacement,center:(points[152][0]-origin[0])*vertical[1]-(points[152][1]-origin[1])*vertical[0]};
  }
- draw(data,{samples,history,applyAppearance=false,neutralOnly=false}){
+ draw(data,{samples,history,applyAppearance=false,neutralOnly=false,materials=null}){
   if(this.closed)return false;
   this.setupSize(data.image.width,data.image.height);this.capture(data,history);
   this.ready=!!this.neutral&&samples>=8;
@@ -331,6 +356,8 @@ export class BrowserMouth{
   this.inFlight++;
   try{
    const d=this.device,values=(!neutralOnly&&this.reference)?this.reference.frames[Math.min(this.reference.frames.length-1,Math.max(0,Math.round(data.sourceTime*this.reference.fps)))]:new Array(15).fill(0);
+   const tones=materials?.applied(data.observationTime??data.sourceTime)??{lip:[0,0,0],tooth:[1,1,1],cavity:[.035,.018,.012],tissue:[1,1,1]};
+   d.queue.writeBuffer(this.materialBuffer,0,new Float32Array([...tones.lip,0,...tones.tooth,0,...tones.cavity,0,...tones.tissue,0]));
    const pose=this.pose(data,values),generated=!!pose.fit;
    const g=new Float32Array(32);g.set([this.width,this.height,this.rig.camera.focal,this.rig.camera.tvec[2]],0);
    g.set(generated?[pose.fit.a,pose.fit.b,pose.fit.tx,pose.fit.ty]:[1,0,0,0],4);g.set([...this.rig.camera.tvec.slice(0,2),...(this.roi?.slice(0,2)??[0,0])],8);
@@ -338,9 +365,9 @@ export class BrowserMouth{
    g.set([this.width,this.height,Math.max(2,neutralWidth*.08),generated?1:0],12);
    if(generated){g.set([...pose.origin,...pose.vertical],16);g.set([pose.height,pose.displacement,pose.width,pose.center],20);}
    const h=history.reference;if(h){g.set([h.crop.x,h.crop.y,h.crop.w,h.crop.h],24);}
-   const revisionTime=history.entries.at(-1)?.time??Infinity;
-   if(history.current&&this.patchRevision!==history.updates&&(history.updates===0||data.sourceTime>revisionTime)){d.queue.writeTexture({texture:this.patchTexture},history.current,{bytesPerRow:128*4},[128,128]);this.patchRevision=history.updates;this.patchActivationTime=revisionTime;}
-   g.set([applyAppearance&&this.patchRevision>0&&data.sourceTime>this.patchActivationTime?1:0,OUTLINE.length,...(this.roi?.slice(2)??[0,0])],28);
+   const revisionTime=history.entries.at(-1)?.observationTime??history.entries.at(-1)?.time??Infinity,observationTime=data.observationTime??data.sourceTime;
+   if(history.current&&this.patchRevision!==history.updates&&(history.updates===0||observationTime>revisionTime)){d.queue.writeTexture({texture:this.patchTexture},history.current,{bytesPerRow:128*4},[128,128]);this.patchRevision=history.updates;this.patchActivationTime=revisionTime;}
+   g.set([applyAppearance&&this.patchRevision>0&&observationTime>this.patchActivationTime?1:0,OUTLINE.length,...(this.roi?.slice(2)??[0,0])],28);
    d.queue.writeBuffer(this.globals,0,g);d.queue.copyExternalImageToTexture({source:data.image},{texture:this.source},[this.width,this.height]);
    const encoder=d.createCommandEncoder(),target=this.context.getCurrentTexture(),view=target.createView();
    if(generated){
@@ -366,6 +393,6 @@ export class BrowserMouth{
    catch(error){task.reject(error);}finally{buffers.forEach(b=>b.destroy());}
   });
  }
- summary(){return {mode:this.referenceMode?'browser composite with cached French articulation':'browser composite with neutral articulation',renderedFrames:this.frames,generatedFrames:this.generated,originalFrames:this.original,gpuBusySkips:this.skipped,ready:this.ready,baselineSourceTime:this.neutralTime,calibrationTextures:this.calibrationTextures,lastSourceTime:this.lastSourceTime,lastReason:this.lastReason,rejections:{...this.reasons},identity:'Local median landmark fit and averaged canonical neutral texture atlas',a2cInference:false,perceptualParity:'not established'};}
+ summary(){return {mode:this.referenceMode?'browser composite with cached reference articulation':'browser composite with neutral articulation',renderedFrames:this.frames,generatedFrames:this.generated,originalFrames:this.original,gpuBusySkips:this.skipped,ready:this.ready,baselineSourceTime:this.neutralTime,calibrationTextures:this.calibrationTextures,lastSourceTime:this.lastSourceTime,lastReason:this.lastReason,rejections:{...this.reasons},identity:'Local median landmark fit and averaged canonical neutral texture atlas',a2cInference:false,perceptualParity:'not established'};}
  close(){if(this.closed)return;this.closed=true;this.pendingSnapshot?.reject(Error('Stopped before snapshot'));this.pendingSnapshot=null;for(const r of this.resources)r.destroy();this.resources=[];this.reference=null;}
 }

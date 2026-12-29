@@ -44,10 +44,25 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
     }return {changed,outside,maximum,fraction:changed/(a.width*a.height)};
   },wide);
   assert(pixels.changed>200&&pixels.maximum>10,'No visible generated output');assert.equal(pixels.outside,0,'Pixels outside the face region changed');assert(pixels.fraction<.1,'Unexpected frame-wide cover');
+  // Switching a reference must preserve source playback and the fitted identity.
+  const src=await page.$eval('#video',v=>v.src),captures=(await page.evaluate(()=>window.liveDubBrowserReport())).mouth.calibrationTextures;
+  for(const code of ['de','es','en','fr']){
+    await page.selectOption('#replayLanguage',code);
+    const state=await page.evaluate(()=>window.liveDubBrowserReport());
+    assert.equal(state.replay.language,code);assert.equal(state.mouth.calibrationTextures,captures);assert.equal(await page.$eval('#video',v=>v.src),src);
+  }
+  const materials=(await page.evaluate(()=>window.liveDubBrowserReport())).materials;assert(materials.observations>1,'No later mouth colour observations');assert(materials.best.lip&&materials.best.cavity,'No source lip/interior evidence');
   await page.screenshot({path:'.run/browser-mouth/check/page.png',fullPage:true});
   await page.click('#clear');
   const cleared=await page.evaluate(()=>window.liveDubBrowserMouthSnapshot());assert.equal(cleared.generated,false);assert.equal(cleared.output,cleared.source,'Old composite survived Clear calibration');
   await page.click('#stop');assert(await page.$eval('#video',v=>v.paused&&!v.src&&!v.srcObject));
+  // Default looping reaches the source end, restarts and keeps the same identity.
+  await page.selectOption('#duration','loop');await page.click('#start');
+  await page.waitForFunction(()=>window.liveDubBrowserReport().mouth?.generatedFrames>0,null,{timeout:80000});
+  const loopCaptures=(await page.evaluate(()=>window.liveDubBrowserReport())).mouth.calibrationTextures;
+  await page.$eval('#video',v=>{v.playbackRate=1;v.currentTime=v.duration-.4;});
+  await page.waitForFunction(()=>window.liveDubBrowserReport().replay.loops>=1&&document.querySelector('#video').currentTime<2,null,{timeout:15000});
+  assert.equal((await page.evaluate(()=>window.liveDubBrowserReport())).mouth.calibrationTextures,loopCaptures);await page.click('#stop');
   let held,seen;const waiting=new Promise(resolve=>seen=resolve);
   await page.route('**/browser-mouth/manifest.json',r=>{held=r;seen();});await page.click('#start');await waiting;await page.click('#stop');await held.abort().catch(()=>{});
   assert(await page.$eval('#video',v=>v.paused&&!v.src&&!v.srcObject));

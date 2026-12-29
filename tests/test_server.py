@@ -45,6 +45,21 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.get('/../.env')).status,404)
         self.assertFalse(self.sessions)
 
+    async def test_browser_token_auth_origin_and_payload(self):
+        data={'provider':'gemini','language':'fr'}
+        self.assertEqual((await self.client.post('/api/browser-token',json=data)).status,401)
+        self.assertEqual((await self.client.post('/api/browser-token',json=data,headers={'Authorization':'Bearer test-access'})).status,403)
+        for invalid in ([],{'provider':[],'language':'fr'},{**data,'api_key':'must-not-be-accepted'}):
+            self.assertEqual((await self.client.post('/api/browser-token',json=invalid,headers=self.headers)).status,400)
+        from unittest.mock import AsyncMock
+        with patch('live_dub.live_server.BrowserTokens.mint',new=AsyncMock(return_value={'token':'single-use'})) as mint:
+            response=await self.client.post('/api/browser-token',json=data,headers=self.headers)
+            self.assertEqual(response.status,200)
+            self.assertEqual(response.headers['Cache-Control'],'no-store')
+            self.assertEqual(await response.json(),{'token':'single-use'})
+            mint.assert_awaited_once_with('gemini','fr','operator')
+        self.assertFalse(self.sessions)
+
     async def test_browser_pipeline_page_and_public_landmark_task(self):
         for name in ('browser-test.html','browser-test.js','browser-tracker.js',
                      'browser-audio.js','browser-model.js','browser-appearance.js','browser-mouth.js'):

@@ -25,7 +25,7 @@ self.onmessage = async ({data}) => {
         trackingContext.drawImage(data.image,0,0,640,height);input=trackingCanvas;
       }
       const result=landmarker.detectForVideo(input,data.timestamp);
-      self.postMessage({type:'result',sceneEpoch:data.sceneEpoch,sourceTime:data.sourceTime,ms:performance.now()-start,
+      self.postMessage({type:'result',sceneEpoch:data.sceneEpoch,sourceTime:data.sourceTime,observationTime:data.observationTime,loopId:data.loopId,ms:performance.now()-start,
         count:result.faceLandmarks.length, points:result.faceLandmarks.length===1 ? result.faceLandmarks[0] : null,
         image:data.image},[data.image]);
     } catch (error) {self.postMessage({type:'frame-error',error:String(error.message).slice(0,200)});}

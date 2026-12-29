@@ -2,8 +2,8 @@
 
 The [browser test](https://sa-dev.agora.io/live-dub/browser-test.html) has an explicit
 **Render personalized mouth** mode. Select Ben reference clip, Start, and allow eight
-neutral observations for calibration. **Full screen composite** preserves the complete
-scene while making the face easier to inspect. French reference audio is optional.
+neutral observations for calibration. The fullscreen control appears over the output
+on hover/focus (or on touch). The complete scene stays visible. Reference audio is optional.
 Disable the mouth mode to reproduce the earlier video-pass-only benchmark.
 
 ## Implemented scope
@@ -16,8 +16,13 @@ tracked original bitmap without a generated cover. Before calibration, output is
 
 The default reference uses the supplied 1080p Ben recording, normalized to zero-start
 30fps and paired with the existing French soundtrack. Its articulation is the cached
-French coefficient sequence already bound to the accepted audio in the replay evidence.
-Both use one video's media time; no second audio clock is introduced. **This reference
+French coefficient sequence. `prepare_browser_languages.py` prepares French, Spanish,
+German and original English audio with matching offline articulation from the operator's
+separately supplied model. No model weights are exported. Web Audio decodes the four
+tracks once and follows the unchanged video's media time, resynchronizing after a
+loop/seek or language selection. Language switching replaces soundtrack and articulation
+together without reloading video or clearing identity. A mid-word manual switch cuts
+the previous reference language; this is not a live phrase scheduler. **This reference
 is not browser A2C inference, new translation or live provider timing.** Camera, file
 and Agora inputs currently receive a neutral mouth; a live local audio driver remains
 to be connected. The optional local-model benchmark remains independent.
@@ -58,6 +63,32 @@ The short Ben clip can have only an initial history image and zero later candida
 does not establish improvement or enable teeth/interior learning. Reports separate
 calibration texture count, generated/original frame counts and later appearance revisions.
 
+## Progressive source mouth colours
+
+`browser-materials.js` samples the exact tracked source bitmap at most twice per source
+second. Outer/inner lip polygons identify a lip ring and visible oral region. Frontal,
+crop, native-mouth-width (32 pixels), motion and detail gates precede heuristic colour
+classification of bright neutral teeth, dark cavity and reddish lower oral tissue.
+These are colour estimates, not segmentation ground truth, teeth/tongue tracking or new
+anatomy. Occlusions and unusual lighting can still contaminate a sample.
+
+The Appearance history tab shows the best source crop per region, RGB swatches and the
+latest 18 accepted observations. Best crops require a 2.5% evidence-score increase;
+acceptable later colours use .15 averaging with observation differences clipped to 12
+byte levels. The experimental, enabled-by-default colour option applies estimates on
+a later observed frame: lip delta within ±10 byte levels under a canonical lip-ring
+mask, tooth gains .85–1.15, oral tissue gains .88–1.12 and bounded warm cavity fill.
+Neutral atlas geometry and translated articulation stay unchanged. Clear resets both
+material and exterior histories; Stop keeps them for inspection. Copied reports contain
+metadata only. Perceptual improvement is unproven; use the checkbox for comparison.
+
+Clip/file playback defaults to **Loop until Stop**, with **Full clip once** and timed
+diagnostic options. Loops retain calibration and histories. Observation time remains
+monotonic while source time wraps for audio/articulation. A bounded frame-index set
+prevents the same clip frame counting as new learning evidence. Replaying the same
+recording cannot manufacture new anatomy or detail. Live camera/Agora tests are bounded
+to 60 seconds; tab hiding and page exit stop every mode.
+
 ## Assets and lifetime
 
 `scripts/prepare_browser_mouth.py` prepares the same authorized demonstration reference
@@ -68,8 +99,9 @@ Reference rig data is about 1.5MB. The 1080p reference movie is about16MB. The f
 26MB generic-avatar bundle remains unserved and retains its separate experiment boundary.
 This demo does not grant rights to reuse/redistribute assets for other purposes.
 
-Only authenticated `/browser-mouth/{manifest.json,rig.json,reference.json,reference.mp4}`
-paths are served from ignored `.run/browser-mouth/`. Length/hash checks bind downloaded
+Only authenticated allowlisted `/browser-mouth/` paths (base assets, `languages.json`,
+`language-{fr,es,de,en}.json` and `audio-{fr,es,de,en}.m4a`) are served from ignored
+`.run/browser-mouth/`. Length/hash checks bind downloaded
 assets; they are not signed supply-chain authentication. Loading the page downloads none
 of these assets and starts no media. Explicit Start initializes them. Stop, duration/end,
 hidden-state and page exit release workers, GPU resources, RTC/media and object URLs.

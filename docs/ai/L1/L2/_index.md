@@ -20,3 +20,8 @@ Load the relevant owning project document only when its L1 summary is insufficie
 [Next-phase plan](../../../next-phase-plan.md) owns the reviewed experiment sequence for browser execution, progressive exterior/interior appearance and placement stability; consult it before planning those changes.
 
 [Progressive appearance and visual replay](../../../progressive-appearance.md) owns the implemented default-off exterior trial, material gates and paired short-clip workflow.
+
+[Browser mouth composite](../../../browser-mouth-composite.md) owns local mesh fitting,
+looping multilingual replay and progressive source-mouth colour evidence.
+[Browser provider tokens](../../../browser-provider-tokens.md) owns direct browser audio
+trials, temporary credentials, admission limits and cleanup.

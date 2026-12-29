@@ -58,6 +58,7 @@ export class AppearanceHistory{
     this.reference=null;this.current=null;this.paused=false;this.error=null;
     this.initial=null;this.initialQuality=null;this.mask=null;
     this.calibrationCount=0;this.calibrated=false;this.origin=null;this.dwellMs=0;this.runState='idle';
+    this.seen=new Set();
     if(this.canvas)this.canvas.width=SIZE;
   }
   reject(reason,time){
@@ -65,8 +66,8 @@ export class AppearanceHistory{
     this.lastReason=reason;this.rejected[reason]=(this.rejected[reason]||0)+1;
     if(!this.events.length||this.events.at(-1).reason!==reason){this.events.push({time,reason});if(this.events.length>60)this.events.shift();}
   }
-  observe(data,{calibrated,calibrationAccepted=false,calibrationCount=0,reason,paused}){
-    this.observed++;this.paused=paused;const t=data.sourceTime;
+  observe(data,{calibrated,calibrationAccepted=false,calibrationCount=0,reason,paused,repeatable=false}){
+    this.observed++;this.paused=paused;const t=data.observationTime??data.sourceTime;
     this.calibrated=calibrated;this.calibrationCount=calibrationCount;
     const gap=this.lastTime!==null?t-this.lastTime:0;this.lastTime=t;
     if(this.error)return;
@@ -81,6 +82,8 @@ export class AppearanceHistory{
       if(t-this.dwell<.25){this.reject('Waiting for 250 ms stable closure',t);return;}
       if(t-this.lastAttempt<.5)return;
     }else{this.dwell=null;this.dwellMs=0;}
+    const key=repeatable?Math.round(data.sourceTime*30):null;
+    if(key!==null&&this.seen.has(key)){this.reject('Repeated clip frame · no new evidence',t);return;}
     this.lastAttempt=t;this.attempts++;
     try{
       const p=data.points,image=data.image,pts=p.map(v=>({x:v.x*image.width,y:v.y*image.height}));
@@ -105,10 +108,11 @@ export class AppearanceHistory{
       if(pixels.some((v,i)=>i%4===3&&v<255)){this.reject('Incomplete registered crop',t);return;}
       const quality=imageQuality(pixels,this.mask,SIZE);
       if(quality.pixels<80||quality.mean<25||quality.mean>225||quality.clipped>.03){this.reject('Clipped or dark skin sample',t);return;}
+      if(key!==null){this.seen.add(key);if(this.seen.size>2048)this.seen.delete(this.seen.values().next().value);}
       if(!this.current){
         this.initial=new Uint8ClampedArray(pixels);this.current=new Uint8ClampedArray(pixels);this.initialQuality=quality;
         this.origin=seed?'admitted calibration sample':'stable closure after calibration';
-        this.add(t,quality,0,0,seed?'Initial calibration texture':'Initial registered texture');
+        this.add(t,quality,0,0,seed?'Initial calibration texture':'Initial registered texture',data.sourceTime);
         this.lastReason=seed?'Initial texture retained from calibration':'Initial texture captured';return;
       }
       const gain=quality.mean/this.initialQuality.mean;
@@ -122,7 +126,7 @@ export class AppearanceHistory{
       if(skinErrors[Math.floor(skinErrors.length*.9)]>24){this.reject('Skin differs: expression, shadow or occlusion',t);return;}
       const result=refineTexture(this.initial,this.current,pixels,this.mask,linearGain);
       if(!result.changed){this.reject('No material pixel change',t);return;}
-      this.current=result.pixels;this.updates++;this.add(t,quality,result.meanDrift,result.maxDrift,'Exterior texture candidate');
+      this.current=result.pixels;this.updates++;this.add(t,quality,result.meanDrift,result.maxDrift,'Exterior texture candidate',data.sourceTime);
       this.lastReason='Candidate recorded; visible improvement unproven';
     }catch(error){this.error=error.name||'Appearance error';this.reject('Appearance capture failed: '+this.error,t);}
   }
@@ -139,8 +143,8 @@ export class AppearanceHistory{
     }
     return mask;
   }
-  add(time,quality,meanDrift,maxDrift,label){
-    this.entries.push({revision:this.updates,time,quality,meanDrift,maxDrift,label,pixels:new Uint8ClampedArray(this.current)});
+  add(observationTime,quality,meanDrift,maxDrift,label,time=observationTime){
+    this.entries.push({revision:this.updates,time,observationTime,quality,meanDrift,maxDrift,label,pixels:new Uint8ClampedArray(this.current)});
     if(this.entries.length>MAX_REVISIONS)this.entries.splice(1,1); // Always retain the initial reference.
   }
   summary(){

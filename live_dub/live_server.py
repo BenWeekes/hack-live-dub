@@ -17,6 +17,7 @@ from .live_translate import LANGUAGES
 from .palabra_translate import DELTA2_TARGETS
 from .channel import select_channel
 from .video_recovery import MODES,validate_mode
+from .browser_tokens import BrowserTokens, BrokerRefused
 
 WEB=Path(__file__).with_name('web')
 
@@ -26,6 +27,7 @@ def create_app(args):
         raise ValueError('A non-local deployment requires LIVE_DUB_ACCESS_TOKEN')
     app=web.Application(client_max_size=16384)
     state={'session':None,'starting':False}
+    browser_tokens=BrowserTokens(getattr(args,'env',None))
 
     def proxy_authenticated(request):
         return bool(getattr(args,'trust_proxy_auth',False) and request.remote in ('127.0.0.1','::1')
@@ -46,6 +48,24 @@ def create_app(args):
     def origin(request):
         authorize(request)
         if request.headers.get('Origin')!=args.public_origin:raise web.HTTPForbidden(text='Origin refused')
+
+    def browser_owner(request):
+        return request.headers['X-Live-Dub-User'] if proxy_authenticated(request) else 'operator'
+
+    async def browser_token(request):
+        origin(request)
+        try:data=await request.json()
+        except ValueError:raise web.HTTPBadRequest(text='Expected provider and language') from None
+        if not isinstance(data,dict) or set(data)!={'provider','language'} or not all(isinstance(v,str) for v in data.values()):
+            raise web.HTTPBadRequest(text='Expected provider and language')
+        try:result=await browser_tokens.mint(data['provider'],data['language'],browser_owner(request))
+        except BrokerRefused as error:return web.json_response({'error':str(error)},status=error.status,headers={'Cache-Control':'no-store'})
+        return web.json_response(result,headers={'Cache-Control':'no-store','Pragma':'no-cache'})
+
+    async def browser_token_stop(request):
+        origin(request)
+        released=await browser_tokens.release(request.match_info['id'],browser_owner(request))
+        return web.json_response({'released':released},headers={'Cache-Control':'no-store'})
 
     async def start(request):
         origin(request)
@@ -159,7 +179,8 @@ def create_app(args):
         name=request.match_info.get('name','index.html')
         if name not in ('index.html','app.js','style.css','pitch.html','review-player.js',
                         'browser-test.html','browser-test.js','browser-tracker.js',
-                        'browser-audio.js','browser-model.js','browser-appearance.js','browser-mouth.js'):raise web.HTTPNotFound()
+                        'browser-audio.js','browser-model.js','browser-appearance.js','browser-mouth.js',
+                        'browser-replay.js','browser-materials.js','browser-provider.js'):raise web.HTTPNotFound()
         return web.FileResponse(WEB/name,headers={'Cache-Control':'no-store'})
 
     async def browser_landmarks(request):
@@ -173,7 +194,10 @@ def create_app(args):
     async def browser_mouth(request):
         authorize(request)
         name=request.match_info['file']
-        if name not in ('manifest.json','rig.json','reference.json','reference.mp4'):raise web.HTTPNotFound()
+        allowed={'manifest.json','rig.json','reference.json','reference.mp4','languages.json'}
+        allowed.update(f'{prefix}-{language}.{suffix}' for language in ('fr','es','de','en')
+                       for prefix,suffix in [('language','json'),('audio','m4a')])
+        if name not in allowed:raise web.HTTPNotFound()
         root=(args.work.parent/'browser-mouth').resolve()
         path=(root/name).resolve()
         if path.parent!=root or not path.is_file():raise web.HTTPNotFound()
@@ -209,9 +233,12 @@ def create_app(args):
         yield
         guard.cancel();await asyncio.gather(guard,return_exceptions=True)
         if state['session']:await state['session'].close()
+        await browser_tokens.close()
 
     app.cleanup_ctx.append(lifetime)
     app.router.add_get('/api/config',config)
+    app.router.add_post('/api/browser-token',browser_token)
+    app.router.add_post('/api/browser-token/{id}/stop',browser_token_stop)
     app.router.add_post('/api/start',start);app.router.add_get('/api/session/{id}',status)
     app.router.add_post('/api/session/{id}/stop',stop)
     app.router.add_post('/api/session/{id}/input',input_state)

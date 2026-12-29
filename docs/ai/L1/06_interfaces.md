@@ -24,12 +24,18 @@ Mutations require the exact configured Origin. The server accepts one session gl
 
 ## Media and inference
 
+- Authenticated, exact-Origin `POST /api/browser-token` accepts only provider/language
+  and returns a single-use temporary credential with no-store headers.
+  `POST /api/browser-token/{id}/stop` releases an owner-bound lease. No audio is proxied.
+  [Provider scopes, lifetime and rate limits](../../browser-provider-tokens.md).
 - Authenticated `/browser-mouth/{manifest.json,rig.json,reference.json,reference.mp4}`
-  serves only the prepared demonstration assets in ignored runtime storage. No trained
+  and allowlisted `languages.json`, `language-{fr,es,de,en}.json` and
+  `audio-{fr,es,de,en}.m4a` serve only the prepared demonstration assets in ignored runtime storage. No trained
   model is exposed. [Browser composite scope](../../browser-mouth-composite.md).
 
-- `/browser-test.html` starts client-only stage work after explicit Start; no session
-  API is called. Authenticated `/browser-assets/face_landmarker.task` serves only the
+- `/browser-test.html` starts client-only visual work after explicit Start; normal
+  visual replay calls no session API. The separate provider button mints a temporary
+  credential. Authenticated `/browser-assets/face_landmarker.task` serves only the
   configured public landmark task. It cannot serve A2C weights or arbitrary paths.
   [Diagnostic scope and reports](../../browser-pipeline-test.md).
 

@@ -62,10 +62,16 @@ The [browser pipeline test](https://sa-dev.agora.io/live-dub/browser-test.html) 
 local video decoding, face tracking, neutral capture and a WebGPU video pass, with an
 optional local audio/A2C model benchmark. Press Start, then copy the device report.
 Its **Render personalized mouth** mode now fits a neutral identity and renders the
-mouth mesh locally over the full source picture. The Ben reference uses the original
-1080p picture and cached French articulation/audio; camera/Agora currently use a neutral
-pose. This is not integrated live browser translation or local A2C yet.
-The **Appearance history** tab records separate exterior candidates; applying them to
+mouth mesh locally over the full source picture. The Ben reference loops the original
+1080p picture with switchable French, Spanish, German and original English reference
+audio/articulation; camera/Agora currently use a neutral
+pose. The separate **Direct browser translation** trial uses single-use provider session
+tokens to stream the English audio directly to Palabra or Gemini. Master keys remain
+private. Provider output is not connected to browser mouth scheduling or local A2C yet.
+[Token design and limits](docs/browser-provider-tokens.md).
+The **Appearance history** tab shows growing lip/interior source-colour evidence and
+bounded experimental mouth-material adaptation; anatomical teeth/tongue reconstruction
+is not implemented. It also records separate exterior candidates; applying those to
 the mesh is default-off and visible benefit remains unproven. See
 [mouth scope and reproduction](docs/browser-mouth-composite.md) and
 [stage measurements](docs/browser-pipeline-test.md).

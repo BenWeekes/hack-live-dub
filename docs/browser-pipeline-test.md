@@ -4,14 +4,16 @@ Open [the authenticated browser test](https://sa-dev.agora.io/live-dub/browser-t
 in Chrome on the target device. Loading it starts no media, tracking, inference or
 subscription. Press **Start local test**, then **Copy report** or **Download JSON**.
 Reports stay in the tab until explicitly copied/downloaded; there is no upload endpoint.
-The server only delivers page/runtime assets and the existing reference recording.
+For visual replay the server delivers page/runtime assets and prepared reference recordings.
+A separate explicit [provider audio trial](browser-provider-tokens.md) requests temporary
+credentials; audio then travels directly from the browser to the selected provider.
 All visual computation in this diagnostic runs on the receiving device.
 
 ## What runs
 
 | Stage | Execution and evidence |
 | --- | --- |
-| Source | Ben reference replay, local file, camera, or selected live Agora publisher. Mouth mode uses the supplied full-resolution Ben picture with the existing French reference soundtrack; pass-only mode retains the 640×360 benchmark. Camera requests video only; Agora subscribes to video only. |
+| Source | Ben reference replay, local file, camera, or selected live Agora publisher. Mouth mode uses the supplied full-resolution Ben picture with the selectable French, Spanish, German or original English soundtrack; pass-only mode retains the 640×360 benchmark. Camera requests video only; Agora subscribes to video only. |
 | Decode / cadence | Video frame callbacks record media-time intervals, wall-clock callback gaps and presentation skips separately. RAF fallback is declared in environment capabilities. This measures observed presentation, not decoder hardware time. |
 | Tracking | MediaPipe Tasks Vision 0.10.21 in a classic worker, public Face Landmarker task, up to two faces. CPU or GPU delegate is selected explicitly. MediaPipe GPU is distinct from WebGPU. Full image is resized to at most 640 pixels wide with its aspect preserved. One transferable bitmap is in flight; busy frames are counted and skipped rather than queued. |
 | Neutral capture | Eight stable, closed, frontal observations with adequate visible face size. Initial gates: mouth-width fraction ≥.035, lip-gap/width <.075, nose between .3 and .7 of eye span, maximum anchor movement ≤.012 of normalized image coordinates, chin above .94 image height. Samples are ≥100 ms apart in source time. The thumbnail uses the exact tracked bitmap. These heuristic gates need camera/pose validation; they are not fitted 3D identity or an atlas. |
@@ -19,13 +21,22 @@ All visual computation in this diagnostic runs on the receiving device.
 | A2C, optional | Local file selection for separately supplied A2C.5.2 weights and an audio/video file. Web Audio decodes/downmixes/resamples at most the first five seconds to 16 kHz. The worker computes the native-contract Hann/STFT/Slaney mel frontend and recurrent 11-coefficient inference with ONNX Runtime Web 1.22.0, single-thread WASM or requested WebGPU provider. No model is downloaded from this server. |
 
 Local identity fitting, calibration atlas preparation and generated-mouth compositing
-are implemented in mouth mode. The reference is driven by cached French coefficients;
+are implemented in mouth mode. The reference is driven by cached selected-language coefficients;
 camera/file/Agora use a neutral pose. Browser A2C is still an independent benchmark;
-live translation, its scheduling and output RTC publication are not integrated here.
+direct provider audio is a separate test; its live mouth scheduling and output RTC
+publication are not integrated here.
 This is a visual prototype, not a complete live browser dubbing demo. Previously
 accepted recordings and the native live service are preserved.
 
 ## Appearance history tab
+
+The tab first shows [progressive mouth colour evidence](browser-mouth-composite.md#progressive-source-mouth-colours):
+best lip/teeth/cavity/oral-tissue crops, colour estimates and the latest 18 observations.
+Inner and outer lip contours locate these samples; teeth/tongue anatomy is not tracked.
+A bounded experimental material option can apply colour estimates to the mesh on a later
+frame. No perceptual gain is established. The stricter exterior refinement below remains
+a separate default-off application path.
+
 
 Select **Appearance history**, then Start. The original video remains visible across
 tabs so switching panels does not hide the media element or stop its frame callbacks.
@@ -87,7 +98,10 @@ work, not inferred from exterior/closed-mouth samples.
 
 ## Lifetime, reports and privacy
 
-Tests stop at 15/30/60 seconds of running time, media end, Stop, hidden tab or page exit.
+Clip/file playback defaults to Loop until Stop; Full clip once and 15/30/60-second
+diagnostics remain selectable. Camera/Agora are capped at 60 seconds. Stop, hidden tab
+and page exit release media in every mode. Loops retain calibration and histories.
+Observation time stays monotonic; repeated source frames are not new learning evidence.
 Initialization has a separate 60-second bound. Model work has a 90-second bound and
 cannot overlap a video test. Stop terminates workers, destroys GPU resources, cancels
 callbacks, releases local camera tracks/object URLs and leaves Agora. Late camera or

@@ -23,6 +23,13 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 
 ## Supporting files
 
+- `browser_tokens.py` brokers short-lived provider credentials; `web/browser-provider.js`
+  owns an explicit browser-to-provider audio trial. [Trust and limits](../../browser-provider-tokens.md).
+- `web/browser-replay.js` aligns selected prerecorded audio to unchanged video playback.
+  `web/browser-materials.js` records bounded source-mouth colour observations and history.
+  [Mouth owner](../../browser-mouth-composite.md).
+
+
 - `web/browser-mouth.js`: local canonical mesh, averaged calibration atlas, median
   identity fit, inverse-map composite and bounded jaw warp. `prepare_browser_mouth.py`
   and `check_browser_mouth.cjs` in `scripts/` prepare/check the reference demo without

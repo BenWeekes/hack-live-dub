@@ -5,7 +5,11 @@
 ## Secrets and assets
 
 - Keep provider keys and Agora certificates only in a private ignored environment file, preferably mode 0600. An ignored file alone cannot guarantee no leak: code, logs, proxy configuration and deployment permissions must preserve this boundary.
-- The browser needs short-lived RTC tokens, never provider keys or the app certificate.
+- The browser receives short-lived RTC tokens and, only for an explicit direct-provider
+  test, single-use provider session tokens; never master provider keys or the app certificate.
+  The authenticated exact-Origin broker has global mint/lease bounds, no-store responses
+  and owner-bound Palabra revocation. Gemini leases remain admitted until expiration.
+  [Token scopes and limits](../../browser-provider-tokens.md).
 - Never commit `.env`, `.models`, `.deps`, `.run`, `.build`, trained weights, datasets, logs or arbitrary captured media. The only recording exception is the reviewed submission demo listed by hash in `submission/media-manifest.json`. Run the export audit before publication.
 - Keep A2C weights outside the checkout. Included reference geometry/textures and inference/rendering implementation retain their provenance; code and reference assets have separate terms in NOTICE.md.
 

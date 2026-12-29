@@ -75,6 +75,7 @@ The product target is a standalone in-repo live Agora subscriber with local trac
 
 The browser test implements the visual slice with local tracking, up to eight GPU
 texture captures, a median neutral shape, canonical mesh rendering and an inverse-map
-full-frame composite. Reference mode uses cached French articulation/audio; other inputs
-currently use a neutral pose. This does not integrate live translation, local A2C or
-output RTC. [Browser mouth owner](../../browser-mouth-composite.md).
+full-frame composite. Reference mode loops cached French/Spanish/German/English articulation/audio; other inputs
+currently use a neutral pose. Mouth colour evidence can adapt bounded materials; its source crops stay local. A separate
+[direct-provider audio trial](../../browser-provider-tokens.md) uses temporary credentials.
+This does not connect provider output to local A2C, a delayed mouth timeline or output RTC. [Browser mouth owner](../../browser-mouth-composite.md).

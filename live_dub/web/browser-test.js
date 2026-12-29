@@ -1,17 +1,21 @@
 import {runModelTest} from './browser-model.js';
 import {AppearancePanel} from './browser-appearance.js';
 import {BrowserMouth,loadMouthAssets} from './browser-mouth.js';
+import {ReplayAudio} from './browser-replay.js';
+import {MouthMaterials} from './browser-materials.js';
+import {ProviderTrial} from './browser-provider.js';
 const $=id=>document.getElementById(id), video=$('video');
 const appearance=new AppearancePanel();appearance.reset();
+const materials=new MouthMaterials();
 const names={decode:'Video decode / cadence',tracking:'Face tracking',calibration:'Neutral capture',render:'WebGPU video rendering',a2c:'Local audio → A2C',rig:'Personalized rig / texture fitting',composite:'Generated-mouth composite',translation:'Live translation / output RTC'};
-let report, current=null, modelWorker=null, modelTimer=null;
+let report, current=null, modelWorker=null, modelTimer=null,providerTrial=null;
 function resetReport(){
   report={version:1,created:new Date().toISOString(),environment:{userAgent:navigator.userAgent,
     secureContext:isSecureContext,webgpu:!!navigator.gpu,offscreenCanvas:typeof OffscreenCanvas!=='undefined',
     videoFrameCallback:typeof video.requestVideoFrameCallback==='function',crossOriginIsolated},
     stages:Object.fromEntries(Object.keys(names).map(k=>[k,{status:'not tested',detail:''}])),metrics:{},events:[]};
   for(const k of ['rig','composite'])setStage(k,'not tested','Enable Render personalized mouth and press Start.');
-  setStage('translation','not implemented','The reference soundtrack is prerecorded; no live translator runs on this page.');
+  setStage('translation','not tested','Replay is prerecorded. A separate explicit direct-provider audio test is available; live mouth scheduling and output RTC are not connected.');
 }
 function log(message){
   const event={at:new Date().toISOString(),message};report.events.push(event);if(report.events.length>100)report.events.shift();
@@ -24,7 +28,9 @@ function sample(run,key,value){const a=run.samples[key]??=[];if(a.length<2000)a.
 function refresh(){
   const r=current;
   report.appearance=appearance.summary();appearance.render();
+  report.materials=materials.summary();materials.render();
   if(r){
+    report.replay={language:r.language,loops:r.loops,seeks:r.seeks,audio:r.audio?.summary(),mode:$('duration').value};
     if(r.mouth)report.mouth=r.mouth.summary();
     report.metrics={...report.metrics,frames:r.frames,trackingSent:r.sent,trackingResults:r.results,gpuBusySkips:r.gpuSkips??0,
       trackingBusySkips:r.busySkips,decodedFramesSkipped:r.skipped,faceMissing:r.missing,multipleFaces:r.multiple,
@@ -93,8 +99,10 @@ async function openSource(r){
     }else if(r.mouthAssets?.media){r.url=URL.createObjectURL(new Blob([r.mouthAssets.media],{type:'video/mp4'}));video.src=r.url;}
     else video.src='review/ben2-20261219/source.mp4';
   }
-  video.muted=!(r.mouthAssets?.reference&&$('referenceAudio').checked);
+  video.loop=['clip','file'].includes(source)&&$('duration').value==='loop';
+  video.muted=r.audio?true:!(r.mouthAssets?.reference&&$('referenceAudio').checked);
   await deadline(video.play(),r,30000,'Video startup');
+  if(r.audio)await r.audio.enable($('referenceAudio').checked,video);
   if(!active(r))throw new DOMException('Stopped','AbortError');
   report.source={width:video.videoWidth,height:video.videoHeight,duration:Number.isFinite(video.duration)?video.duration:null};
   setStage('decode','running','Cadence uses decoded media timestamps; wall-clock gaps are measured separately.');
@@ -165,12 +173,12 @@ function drawGPU(r){
     r.device.queue.onSubmittedWorkDone().then(()=>{if(active(r)&&measure)sample(r,'gpuQueueCompletion',performance.now()-start);}).catch(()=>{}).finally(()=>r.gpuInFlight--);
   }catch(error){gpuFailed(r,error.message);}
 }
-function clearCalibration(r){r.sceneEpoch=(r.sceneEpoch??0)+1;r.calibration={count:0,rejected:{},last:null,lastAccepted:-Infinity};r.mouth?.clear();appearance.reset();appearance.setRunState('running');$('neutral').removeAttribute('src');$('neutral').style.display='none';$('calibration').textContent='Calibration: waiting for stable frontal closed-mouth observations.';setStage('calibration','waiting','Eight stable neutral samples required.');}
+function clearCalibration(r){r.sceneEpoch=(r.sceneEpoch??0)+1;r.calibration={count:0,rejected:{},last:null,lastAccepted:-Infinity};r.mouth?.clear();materials.reset();appearance.reset();appearance.setRunState('running');$('neutral').removeAttribute('src');$('neutral').style.display='none';$('calibration').textContent='Neutral capture: waiting.';setStage('calibration','waiting','Eight stable neutral samples required.');}
 function drawMouth(r,data){
   if(!r.mouth)return;
   const start=performance.now();
   try{
-    const drew=r.mouth.draw(data,{samples:r.calibration.count,history:appearance.history,applyAppearance:$('applyAppearance').checked});
+    const drew=r.mouth.draw(data,{samples:r.calibration.count,history:appearance.history,applyAppearance:$('applyAppearance').checked,materials:$('applyMaterials').checked?materials:null});
     if(drew){
       const info=r.mouth.summary();r.rendered++;
       setStage('rig',info.ready?'fitted':'calibrating','Local median identity mapping and averaged neutral texture atlas: '+info.calibrationTextures+' captures.');
@@ -183,7 +191,7 @@ function drawMouth(r,data){
 }
 function onLandmarks(r,data){
   r.lastPoints=data.points;r.lastPointTime=data.sourceTime;
-  if(data.count!==1){if(data.count>1)r.multiple++;else r.missing++;appearance.observe(data,{calibrated:r.calibration.count>=8,calibrationCount:r.calibration.count,paused:!$('learnAppearance').checked,reason:'Missing or multiple faces'});return;}
+  if(data.count!==1){if(data.count>1)r.multiple++;else r.missing++;appearance.observe(data,{calibrated:r.calibration.count>=8,calibrationCount:r.calibration.count,paused:!$('learnAppearance').checked,reason:'Missing or multiple faces'});materials.observe(data);return;}
   const p=data.points,c=r.calibration,dist=(a,b)=>Math.hypot(p[a].x-p[b].x,p[a].y-p[b].y);
   const width=dist(61,291),gap=dist(13,14)/width,left=p[33].x,right=p[263].x;
   const frontal=(p[1].x-left)/(right-left),anchors=[33,133,362,263,168,6,197,195,5,4,1,98,327];
@@ -194,13 +202,14 @@ function onLandmarks(r,data){
   let calibrationAccepted=false;
   const observeAppearance=()=>{
     const appearanceStart=performance.now();
-    appearance.observe(data,{calibrated:c.count>=8,calibrationAccepted,calibrationCount:c.count,reason,paused:!$('learnAppearance').checked});
+    appearance.observe(data,{calibrated:c.count>=8,calibrationAccepted,calibrationCount:c.count,reason,paused:!$('learnAppearance').checked,repeatable:['clip','file'].includes(report.input)});
+    materials.observe(data,{enabled:$('learnAppearance').checked,calibrationAccepted,reason,repeatable:['clip','file'].includes(report.input)});
     sample(r,'appearanceObserve',performance.now()-appearanceStart);
   };
   if(c.count>=8){observeAppearance();return;}
   if(reason){c.rejected[reason]=(c.rejected[reason]||0)+1;observeAppearance();return;}
-  if(data.sourceTime-c.lastAccepted<.1){observeAppearance();return;}
-  c.lastAccepted=data.sourceTime;c.count++;calibrationAccepted=true;data.calibrationAccepted=true;
+  if(data.observationTime-c.lastAccepted<.1){observeAppearance();return;}
+  c.lastAccepted=data.observationTime;c.count++;calibrationAccepted=true;data.calibrationAccepted=true;
   if(c.count===1){
     // Diagnostic crop of the current source, not a synthesized texture or replacement.
     const xs=p.map(v=>v.x),ys=p.map(v=>v.y),x=Math.max(0,Math.min(...xs)),y=Math.max(0,Math.min(...ys));
@@ -210,7 +219,7 @@ function onLandmarks(r,data){
     $('neutral').src=canvas.toDataURL('image/jpeg',.85);$('neutral').style.display='block';
   }
   setStage('calibration',c.count===8?'capture complete':'collecting',c.count+'/8 stable neutral observations; '+(r.mouth?'used by the local mesh atlas.':'mouth composite is disabled in this run.'));
-  $('calibration').textContent='Neutral capture: '+c.count+'/8. Thumbnail is an observation from the source, not a generated mouth.';
+  $('calibration').textContent='Neutral capture: '+c.count+'/8';
   observeAppearance();
 }
 function drawMarkers(r,time){
@@ -222,7 +231,10 @@ function tick(r,now,metadata){
   if(!active(r))return;
   const time=metadata?.mediaTime??video.currentTime;
   if(time!==r.lastMedia){
-    if(r.lastMedia!==null){sample(r,'mediaFrameInterval',(time-r.lastMedia)*1000);sample(r,'callbackWallInterval',now-r.lastWall);}
+    if(r.lastMedia!==null&&time<r.lastMedia-.5){const wrapped=video.loop&&r.lastMedia>video.duration-.75&&time<.75;if(wrapped)r.loops++;else r.seeks++;r.sourceOffset+=Number.isFinite(video.duration)?video.duration:r.lastMedia;r.calibration.last=null;log(wrapped?'Replay loop '+r.loops+' · calibration retained':'Source seek · calibration retained');}
+    const observationTime=r.sourceOffset+time,loopId=r.loops;
+    if(r.lastMedia!==null&&time>r.lastMedia){sample(r,'mediaFrameInterval',(time-r.lastMedia)*1000);sample(r,'callbackWallInterval',now-r.lastWall);}
+    r.audio?.sync(video);
     if(metadata&&r.presented!==null)r.skipped+=Math.max(0,metadata.presentedFrames-r.presented-1);
     r.presented=metadata?.presentedFrames??null;r.lastMedia=time;r.lastWall=now;r.frames++;
     drawGPU(r);drawMarkers(r,time);
@@ -238,7 +250,7 @@ function tick(r,now,metadata){
           try{
             if(w>640)trackingImage=await createImageBitmap(image,{resizeWidth:640,resizeHeight:Math.round(h*640/w)});
             if(!active(r)){image.close();trackingImage?.close();return;}
-            sample(r,'bitmapTransferPrep',performance.now()-r.sentAt);r.sent++;r.worker.postMessage({type:'frame',image,trackingImage,timestamp:now,sourceTime:time,sceneEpoch},trackingImage?[image,trackingImage]:[image]);
+            sample(r,'bitmapTransferPrep',performance.now()-r.sentAt);r.sent++;r.worker.postMessage({type:'frame',image,trackingImage,timestamp:now,sourceTime:time,observationTime,loopId,sceneEpoch},trackingImage?[image,trackingImage]:[image]);
           }catch(error){image.close();trackingImage?.close();throw error;}
         }).catch(()=>{r.busy=false;if(active(r)){setStage('tracking','failed','Video frame transfer failed');r.trackerReady=false;}});
       }
@@ -248,10 +260,11 @@ function tick(r,now,metadata){
 }
 async function start(){
   if(current)return;
+  if(providerTrial&&!providerTrial.closed)return;
   if(modelWorker){$('state').textContent='Stop the model test before starting video.';return;}
   resetReport();
-  const r={abort:new AbortController(),samples:{},frames:0,sent:0,results:0,rendered:0,busySkips:0,skipped:0,missing:0,multiple:0,lastMedia:null,presented:null};current=r;
-  $('start').disabled=true;$('stop').disabled=false;$('clear').disabled=false;$('modelRun').disabled=true;
+  const r={abort:new AbortController(),samples:{},frames:0,sent:0,results:0,rendered:0,busySkips:0,skipped:0,missing:0,multiple:0,lastMedia:null,presented:null,loops:0,seeks:0,sourceOffset:0,language:$('replayLanguage').value};current=r;
+  $('start').disabled=true;$('stop').disabled=false;$('clear').disabled=false;$('modelRun').disabled=true;$('providerRun').disabled=true;
   for(const id of ['source','file','delegate','duration','mouthEnabled','renderWidth'])$(id).disabled=true;
   clearCalibration(r);$('state').textContent='Starting local stages…';log('Local test requested');refresh();
   r.initLimit=setTimeout(()=>{if(active(r))stop('Initialization deadline');},60000);
@@ -265,9 +278,10 @@ async function start(){
       r.mouthAssets=await deadline(loadMouthAssets(r.abort.signal,$('source').value==='clip'),r,30000,'Mouth assets');
       const mouth=await deadline(BrowserMouth.create(r.device,r.gpuContext,$('gpu'),r.mouthAssets,r.abort.signal),r,30000,'Mouth renderer');
       if(!active(r)){mouth.close();return;}r.mouth=mouth;r.initializingMouth=false;
-      report.articulation=$('source').value==='clip'?'Cached accepted French coefficients, not local A2C inference':'Neutral pose only; no audio driver connected';
-      $('outputTitle').textContent=$('source').value==='clip'?'Browser-generated mouth · French reference replay':'Browser-generated mouth · neutral pose';
-      $('sourceTitle').textContent=$('source').value==='clip'?'Original picture · optional French reference soundtrack':'Original source · tracking markers are diagnostics';
+      if(Object.keys(r.mouthAssets.languages).length){r.audio=await deadline(ReplayAudio.create(r.mouthAssets.languages,r.abort.signal),r,20000,'Reference audio');if(!active(r)){r.audio.close();return;}r.audio.language=r.language;r.mouth.reference=r.mouthAssets.languages[r.language].motion;}
+      report.articulation=$('source').value==='clip'?'Cached reference coefficients, not local A2C inference':'Neutral pose only; no audio driver connected';
+      $('outputTitle').textContent=$('source').value==='clip'?'Browser-generated mouth · '+$('replayLanguage').selectedOptions[0].text+' replay':'Browser-generated mouth · neutral pose';
+      $('sourceTitle').textContent='Original picture · reference soundtrack is selectable';
       setStage('rig','calibrating','Mesh loaded; waiting for local neutral identity capture.');
       $('gpuState').textContent='Calibrating · generated mouth starts after eight neutral observations';
     }else{
@@ -276,7 +290,7 @@ async function start(){
     }
     await openSource(r);if(!active(r))return;
     clearTimeout(r.initLimit);r.started=performance.now();report.started=new Date().toISOString();
-    r.timer=setTimeout(()=>stop('Duration limit'),Number($('duration').value)*1000);
+    const seconds=Number($('duration').value);if(seconds>0)r.timer=setTimeout(()=>stop('Duration limit'),seconds*1000);else if(['camera','agora'].includes(report.input))r.timer=setTimeout(()=>stop('Live source 60-second limit'),60000);
     r.ui=setInterval(refresh,1000);video.onended=()=>stop('Media ended');video.onerror=()=>stop('Media playback error');
     $('state').textContent='Running · all visual processing is local';log('Playback and local pipeline started');tick(r,performance.now());refresh();
   }catch(error){if(active(r)){setStage(r.initializingMouth?'composite':'decode','failed',String(error.message).slice(0,250));stop((r.initializingMouth?'Mouth initialization failed: ':'Input failed: ')+String(error.message).slice(0,250));}}
@@ -285,7 +299,8 @@ async function stop(reason='Stopped by user'){
   const r=current;if(!r)return;
   refresh();r.abort.abort();clearTimeout(r.timer);clearTimeout(r.initLimit);clearInterval(r.ui);
   if(r.callback!==undefined)video.cancelVideoFrameCallback(r.callback);if(r.raf!==undefined)cancelAnimationFrame(r.raf);
-  r.worker?.terminate();r.mouth?.close();r.device?.destroy();r.gpuContext?.unconfigure();r.script?.remove();
+  r.worker?.terminate();r.audio?.close();r.mouth?.close();r.device?.destroy();r.gpuContext?.unconfigure();r.script?.remove();
+  if(report.replay&&r.audio)report.replay.audio=r.audio.summary();
   video.pause();video.onended=null;video.onerror=null;
   if(r.rtc){r.rtc.removeAllListeners();r.rtc.leave().catch(()=>{});}else r.stream?.getTracks().forEach(t=>t.stop());
   video.srcObject=null;video.removeAttribute('src');video.load();if(r.url)URL.revokeObjectURL(r.url);
@@ -297,7 +312,7 @@ async function stop(reason='Stopped by user'){
   if(r.mouth){report.mouth=r.mouth.summary();if(report.stages.composite.status==='rendering')setStage('composite','measured',report.mouth.generatedFrames+' generated mesh frames; '+report.mouth.originalFrames+' original-only frames. Appearance parity unproven.');}
   if(r.calibration.count<8)setStage('calibration',r.results?'incomplete':'not tested',r.calibration.count+'/8 admitted neutral observations; rejection counts are in the report.');
   log(reason);current=null;$('state').textContent=reason+' · report ready';
-  $('start').disabled=false;$('stop').disabled=true;$('clear').disabled=true;$('modelRun').disabled=false;
+  $('start').disabled=false;$('stop').disabled=true;$('clear').disabled=true;$('modelRun').disabled=false;$('providerRun').disabled=false;
   for(const id of ['source','file','delegate','duration','mouthEnabled','renderWidth'])$(id).disabled=false;refresh();
 }
 function stopModel(reason='Stopped by user'){
@@ -306,7 +321,7 @@ function stopModel(reason='Stopped by user'){
   $('modelState').textContent=report.stages.a2c.detail;$('modelRun').disabled=false;$('modelStop').disabled=true;$('start').disabled=false;refresh();
 }
 $('modelRun').onclick=()=>{
-  if(current||modelWorker)return;
+  if(current||modelWorker||providerTrial&&!providerTrial.closed)return;
   const model=$('model').files[0],audio=$('audio').files[0];if(!model||!audio){$('modelState').textContent='Select both a local model and an audio file.';return;}
   setStage('a2c','running','Loading local audio/model; no upload');$('modelState').textContent='Loading local model and audio…';
   $('modelRun').disabled=true;$('modelStop').disabled=false;$('start').disabled=true;
@@ -330,8 +345,20 @@ function selectTab(index,focus=false){
 tabs.forEach((tab,index)=>{tab.onclick=()=>selectTab(index);tab.onkeydown=event=>{let next=index;if(event.key==='ArrowRight'||event.key==='ArrowLeft')next=1-index;else if(event.key==='Home')next=0;else if(event.key==='End')next=1;else return;event.preventDefault();selectTab(next,true);};});
 if(location.hash==='#appearance')selectTab(1);
 $('fullScreenOutput').onclick=()=>{$('gpu').requestFullscreen?.().catch(()=>{$('state').textContent='Full screen is unavailable in this browser';});};
-$('referenceAudio').onchange=()=>{if(current)video.muted=!(current.mouthAssets?.reference&&$('referenceAudio').checked);};
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stop('Tab hidden');stopModel('Tab hidden');}});
-window.addEventListener('pagehide',()=>{stop('Page left');stopModel('Page left');});
+$('referenceAudio').onchange=()=>{if(current?.audio)current.audio.enable($('referenceAudio').checked,video).catch(()=>stop('Reference audio failed'));else if(current)video.muted=!(current.mouthAssets?.reference&&$('referenceAudio').checked);};
+$('replayLanguage').onchange=()=>{const r=current;if(!r?.mouthAssets?.languages?.[$('replayLanguage').value])return;r.language=$('replayLanguage').value;r.mouth.reference=r.mouthAssets.languages[r.language].motion;r.audio?.select(r.language,video);$('outputTitle').textContent='Browser-generated mouth · '+$('replayLanguage').selectedOptions[0].text+' replay';log('Reference language changed · video and calibration retained');refresh();};
+$('providerRun').onclick=()=>{
+  if(current||modelWorker||providerTrial&&!providerTrial.closed)return;
+  $('providerRun').disabled=true;$('providerStop').disabled=false;$('start').disabled=true;$('modelRun').disabled=true;
+  providerTrial=new ProviderTrial($('provider').value,$('providerLanguage').value,metrics=>{
+    report.directProvider=metrics;$('providerState').textContent=`${metrics.state} · sent ${metrics.inputSeconds.toFixed(1)}s · received ${metrics.outputSeconds.toFixed(1)}s`;
+    setStage('translation',metrics.outputSeconds?'audio received':'testing',`${metrics.provider}: ${metrics.inputSeconds.toFixed(1)}s source / ${metrics.outputSeconds.toFixed(1)}s returned. Direct browser audio only; mouth/A2C/RTC not connected. ${metrics.state}`);
+    if(providerTrial?.closed){$('providerRun').disabled=false;$('providerStop').disabled=true;$('start').disabled=false;$('modelRun').disabled=false;}
+    refresh();
+  });providerTrial.start();
+};
+$('providerStop').onclick=()=>providerTrial?.stop();
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stop('Tab hidden');stopModel('Tab hidden');providerTrial?.stop('Tab hidden');}});
+window.addEventListener('pagehide',()=>{stop('Page left');stopModel('Page left');providerTrial?.stop('Page left');});
 resetReport();refresh();window.liveDubBrowserReport=()=>{refresh();return structuredClone(report);};
 window.liveDubBrowserMouthSnapshot=()=>current?.mouth?.snapshot()??Promise.reject(Error('Mouth compositor not active'));

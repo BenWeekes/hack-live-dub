@@ -9,15 +9,19 @@
 [hidden]{display:none!important}label{max-width:100%;box-sizing:border-box;flex-wrap:wrap}input[type=file]{max-width:100%;box-sizing:border-box}.tabs{display:flex;gap:8px;margin-top:20px}.tabs [aria-selected=true],#appearanceTimeline [aria-pressed=true]{background:#287c72}.appearanceCompare{display:grid;grid-template-columns:repeat(2,minmax(0,320px));gap:20px}.appearanceCompare canvas{aspect-ratio:1;image-rendering:pixelated}#appearanceTimeline{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0}#appearanceTimeline button{font-size:13px}#revision{width:min(90%,600px)}#appearanceHistory{padding:16px 0}@media(max-width:600px){.appearanceCompare{gap:8px}}
 </style>
 <h1>LiveDub · Browser pipeline test</h1>
-<p>Run the visual stages locally and share the report. The optional browser mouth composite uses local tracking and captured identity texture. The Ben clip uses prerecorded French motion/audio; live translation and local A2C are separate unfinished integrations. No camera frames or model files are uploaded.</p>
+<style>
+.outputWrap{position:relative}#fullScreenOutput{position:absolute;right:8px;top:8px;opacity:0;background:#142535bb;border:0;padding:3px 9px;font-size:24px}.outputWrap:hover #fullScreenOutput,#fullScreenOutput:focus-visible{opacity:1}#materialCards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}#materialCards img{width:100%;display:block}#materialCards p,#materialHistory{font-size:13px}#materialHistory{display:flex;gap:8px;overflow:auto}#materialHistory figure{min-width:128px;max-width:128px}#materialHistory img{width:128px}.colourSwatch{height:12px;border-radius:3px}@media(max-width:700px){#materialCards{grid-template-columns:repeat(2,minmax(0,1fr))}#fullScreenOutput{opacity:.7}}
+</style>
+<p>Run the visual stages locally and share the report. The optional browser mouth composite uses local tracking and captured identity texture. The Ben clip uses selectable prerecorded motion/audio; live translation and local A2C are separate unfinished integrations. No camera frames or model files are uploaded.</p>
 <div class="controls">
 <label>Input <select id="source"><option value="clip">Ben reference clip</option><option value="file">Local video</option><option value="camera">Camera</option><option value="agora">Agora subscription</option></select></label>
 <label>Local video <input id="file" type="file" accept="video/*"></label>
 <label>Tracking <select id="delegate"><option>CPU</option><option>GPU</option><option>Off</option></select></label>
-<label>Duration <select id="duration"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
+<label>Playback <select id="duration"><option value="loop">Loop until Stop</option><option value="full">Full clip once</option><option value="15">15-second test</option><option value="30">30-second test</option><option value="60">60-second test</option></select></label>
 <label><input id="markers" type="checkbox" checked> Tracking markers</label>
 <label><input id="mouthEnabled" type="checkbox" checked> Render personalized mouth</label>
-<label><input id="referenceAudio" type="checkbox" checked> French reference audio</label>
+<label>Replay language <select id="replayLanguage"><option value="fr">French</option><option value="es">Spanish</option><option value="de">German</option><option value="en">Original English</option></select></label>
+<label><input id="referenceAudio" type="checkbox" checked> Reference audio</label>
 <label>Output detail <select id="renderWidth"><option value="1920">Native · up to 1080p</option><option value="1280">Up to 720p</option><option value="640">Up to 360p</option></select></label>
 <details><summary>Agora subscriber settings · no publishing</summary>
 <p>A video publisher must already be in the channel. Credentials stay in this tab and are excluded from reports. Remote audio is not subscribed.</p>
@@ -32,6 +36,12 @@
 <button id="modelRun">Run 5-second audio/model test</button><button id="modelStop" disabled>Stop model test</button>
 <div id="modelState">Not tested · no model selected</div>
 </details>
+<details><summary>Direct browser translation · temporary session token</summary>
+<p>Separate audio test: stream the original English reference directly from this browser to the selected provider and listen to its response. The server issues a temporary credential; it receives no audio. This test is not connected to the mouth, video delay or A2C yet. Stop the visual replay before testing. Takes about 32 seconds.</p>
+<label>Provider <select id="provider"><option value="palabra">Palabra Delta2</option><option value="gemini">Gemini 4 Live Translate</option></select></label>
+<label>Target <select id="providerLanguage"><option value="fr">French</option><option value="es">Spanish</option><option value="de">German</option></select></label>
+<button id="providerRun">Test direct translation</button> <button id="providerStop" disabled>Stop translation test</button><p id="providerState">Not tested · no provider session created</p>
+</details>
 <p><button id="start">Start local test</button> <button id="stop" disabled>Stop</button> <button id="clear" disabled>Clear calibration</button> <button id="copy">Copy report</button> <button id="download">Download JSON</button></p>
 <div id="state">Idle · media starts only when you press Start</div>
 </div>
@@ -41,15 +51,21 @@
 </div>
 <div class="views">
 <figure><div class="stack"><video id="video" muted playsinline preload="none"></video><canvas id="markersCanvas"></canvas></div><figcaption id="sourceTitle">Original source · tracking markers are diagnostics</figcaption></figure>
-<figure><canvas id="gpu"></canvas><figcaption id="outputTitle">Browser mouth composite · waiting for Start</figcaption><div id="gpuState"></div><button id="fullScreenOutput">Full screen composite</button></figure>
+<figure><div class="outputWrap"><canvas id="gpu"></canvas><button id="fullScreenOutput" title="Full screen composite" aria-label="Full screen composite">⛶</button></div><figcaption id="outputTitle">Browser mouth composite · waiting for Start</figcaption><div id="gpuState"></div></figure>
 </div>
 <section id="pipelinePanel" role="tabpanel" aria-labelledby="pipelineTab">
 <table><thead><tr><th>Stage</th><th>Result</th><th>Measurements / limits</th></tr></thead><tbody id="stages"></tbody></table>
-<img id="neutral" alt="First admitted neutral face crop"><p id="calibration">Calibration: waiting for a stable, frontal, closed-mouth observation.</p>
-<p class="note">The mesh becomes active after neutral capture and eight admitted calibration observations. Original video remains visible when a fit is unavailable. The reference clip uses cached French articulation; camera/Agora use a neutral pose. Appearance parity and live browser dubbing are not established. Runs stop at the duration limit, on media end, hiding this tab or Stop.</p>
+<p id="calibration">Neutral capture: waiting.</p>
+<p class="note">Replay language changes use prerecorded audio and matching articulation, keeping the video and calibration running. Camera/Agora use a neutral pose. Looping preserves calibration; hiding this tab or Stop releases resources. Camera/Agora tests are bounded to 60 seconds.</p>
 </section>
 <section id="appearanceHistory" role="tabpanel" aria-labelledby="appearanceTab" hidden>
 <h2>Appearance over time</h2>
+<p>Source mouth observations accumulate below while the mesh runs. Inner and outer lip contours locate colour regions; teeth and tongue geometry are not reconstructed. These are conservative colour estimates, not proven quality gains.</p>
+<label><input id="applyMaterials" type="checkbox" checked> Adapt mouth colours · experimental</label>
+<p id="materialState"></p><div id="materialCards"></div>
+<details open><summary>Recent source observations · repeated clip frames do not add evidence</summary><div id="materialHistory"></div></details>
+<details><summary>First neutral observation</summary><img id="neutral" alt="First admitted neutral face crop"></details>
+<h3>Exterior skin refinement</h3>
 <p>Local exterior-texture experiment: capture the initial lower face, align later stable observations to it and record conservative skin refinements. Visible improvement must be judged from the comparison.</p>
 <p id="meshCalibrationState">The mouth mesh's calibration atlas and this exterior-candidate history are separate.</p>
 <label><input id="learnAppearance" type="checkbox" checked> Collect texture candidates while running</label>
