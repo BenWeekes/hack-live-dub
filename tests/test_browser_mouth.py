@@ -13,6 +13,19 @@ from scipy.spatial import Delaunay
 
 @unittest.skipUnless(shutil.which('node'),'Node required for browser geometry check')
 class BrowserMouthChecks(unittest.TestCase):
+    def test_tooth_reference_ignores_unused_uv_texels(self):
+        module=Path(__file__).resolve().parents[1]/'live_dub/web/browser-mouth.js'
+        script="""
+import fs from 'node:fs';
+const {toothReference}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(process.argv[1])).toString('base64'));
+const pixels=new Uint8Array([128,128,128,255,255,255,255,255,255,255,255,255]);
+console.log(JSON.stringify({masked:toothReference(pixels,new Uint8Array([0,0,0,255,0,0,0,0,0,0,0,0])),unmasked:toothReference(pixels)}));
+"""
+        result=subprocess.run(['node','--input-type=module','-e',script,str(module)],text=True,capture_output=True,timeout=10,check=True)
+        data=json.loads(result.stdout)
+        self.assertAlmostEqual(data['masked'],.2158605,places=6)
+        self.assertEqual(data['unmasked'],1.)
+
     def test_rigid_and_neck_geometry_matches_native(self):
         rng=np.random.default_rng(9)
         reference=rng.uniform([50,40],[140,180],(468,2)).astype(np.float32)

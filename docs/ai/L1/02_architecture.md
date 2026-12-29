@@ -79,3 +79,9 @@ full-frame composite. Reference mode loops cached French/Spanish/German/English 
 currently use a neutral pose. Mouth colour evidence can adapt bounded materials; its source crops stay local. A separate
 [direct-provider audio trial](../../browser-provider-tokens.md) uses temporary credentials.
 This does not connect provider output to local A2C, a delayed mouth timeline or output RTC. [Browser mouth owner](../../browser-mouth-composite.md).
+
+The browser default refines a coarse detection on the same native-source face crop;
+full-frame detail options and CPU/GPU delegates remain available. Current source
+silhouette support independently bounds atlas capture, compositing and jaw sampling,
+preserving surrounding scene pixels. Tooth material uses accepted source colour as its
+base with retained texture shading. [Tracking scope and comparison](../../browser-tracking.md).

@@ -11,7 +11,7 @@
 | Language | Python 3.12 / aiohttp, JavaScript, Go / Agora, OpenGL |
 | Deploy Target | Linux GPU host; systemd and nginx at `https://sa-dev.agora.io/live-dub/` |
 | Team | Ben Weekes and Yi Zu · 13LiveDub · RTE+ |
-| Last Reviewed | 2026-12-29 · looping multilingual browser replay, mouth colour evidence and provider session tokens |
+| Last Reviewed | 2026-12-29 · source-scoped face composite, observed tooth base and browser tracking detail comparisons |
 
 ## L1 — Summaries
 

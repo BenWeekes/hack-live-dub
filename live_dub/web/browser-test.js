@@ -118,13 +118,13 @@ async function initTracker(r){
         if(!active(r)){data.image?.close();return;}
         if(data.type==='ready'){r.trackerReady=true;resolve();}
         else if(data.type==='init-error')reject(new Error(data.error));
-        else if(data.type==='result'){r.busy=false;if(data.sceneEpoch!==r.sceneEpoch){data.image.close();return;}r.results++;sample(r,'trackingInference',data.ms);sample(r,'trackingRoundTrip',performance.now()-r.sentAt);try{onLandmarks(r,data);drawMouth(r,data);}finally{data.image.close();}}
+        else if(data.type==='result'){r.busy=false;if(data.sceneEpoch!==r.sceneEpoch){data.image.close();return;}r.results++;report.tracking.lastObservation=data.tracking;if(data.tracking?.refined)report.tracking.refinedResults=(report.tracking.refinedResults??0)+1;if(data.tracking?.refusal)report.tracking.refinementRejected=(report.tracking.refinementRejected??0)+1;sample(r,'trackingInference',data.ms);if(data.tracking?.coarse_ms!==undefined)sample(r,'trackingCoarse',data.tracking.coarse_ms);if(data.tracking?.refinement_ms!==undefined)sample(r,'trackingCrop',data.tracking.refinement_ms);sample(r,'trackingRoundTrip',performance.now()-r.sentAt);try{onLandmarks(r,data);drawMouth(r,data);}finally{data.image.close();}}
         else if(data.type==='frame-error'){r.busy=false;setStage('tracking','failed',data.error);log('Tracking frame failed: '+data.error);r.trackerReady=false;worker.terminate();refresh();}
       };
       worker.onerror=()=>{r.busy=false;r.trackerReady=false;reject(new Error('Tracking worker failed'));if(active(r)){setStage('tracking','failed','Tracking worker failed');refresh();}};
-      worker.postMessage({type:'init',delegate:$('delegate').value,model:new URL('browser-assets/face_landmarker.task',location.href).href});
+      worker.postMessage({type:'init',delegate:$('delegate').value,mode:$('trackingMode').value,model:new URL('browser-assets/face_landmarker.task',location.href).href});
     }),r,45000,'Tracking initialization');
-    if(active(r)){report.tracking={requestedDelegate:$('delegate').value,library:'MediaPipe Tasks Vision 0.10.21',model:'face_landmarker.task',init_ms:performance.now()-t};setStage('tracking','ready','Local worker; one frame in flight. Requested delegate: '+$('delegate').value);}
+    if(active(r)){report.tracking={requestedDelegate:$('delegate').value,mode:$('trackingMode').value,library:'MediaPipe Tasks Vision 0.10.21',model:'face_landmarker.task',init_ms:performance.now()-t};setStage('tracking','ready','Local worker; one frame in flight. '+$('trackingMode').selectedOptions[0].text+' · '+$('delegate').value);}
   }catch(error){if(active(r)){r.worker?.terminate();r.trackerReady=false;setStage('tracking','failed',String(error.message).slice(0,300));log('Tracking initialization failed: '+String(error.message).slice(0,300));}}
 }
 async function initGPU(r){
@@ -242,13 +242,14 @@ function tick(r,now,metadata){
       if(r.busy)r.busySkips++;
       else{
         r.busy=true;r.sentAt=performance.now();
-        const w=Math.min(r.mouth?Number($('renderWidth').value):640,video.videoWidth),h=Math.round(video.videoHeight*w/video.videoWidth);r.trackSize=[Math.min(640,w),Math.round(h*Math.min(640,w)/w)];
+        const trackWidth=Number($('trackingMode').value.split('-')[1])||640;
+        const w=Math.min(r.mouth?Number($('renderWidth').value):$('trackingMode').value==='face-640'?1920:Math.max(640,trackWidth),video.videoWidth),h=Math.round(video.videoHeight*w/video.videoWidth);r.trackSize=[Math.min(trackWidth,w),Math.round(h*Math.min(trackWidth,w)/w)];
         const sceneEpoch=r.sceneEpoch;
         createImageBitmap(video,{resizeWidth:w,resizeHeight:h}).then(async image=>{
           if(!active(r)){image.close();return;}
           let trackingImage;
           try{
-            if(w>640)trackingImage=await createImageBitmap(image,{resizeWidth:640,resizeHeight:Math.round(h*640/w)});
+            if(w>trackWidth)trackingImage=await createImageBitmap(image,{resizeWidth:trackWidth,resizeHeight:Math.round(h*trackWidth/w)});
             if(!active(r)){image.close();trackingImage?.close();return;}
             sample(r,'bitmapTransferPrep',performance.now()-r.sentAt);r.sent++;r.worker.postMessage({type:'frame',image,trackingImage,timestamp:now,sourceTime:time,observationTime,loopId,sceneEpoch},trackingImage?[image,trackingImage]:[image]);
           }catch(error){image.close();trackingImage?.close();throw error;}
@@ -265,7 +266,7 @@ async function start(){
   resetReport();
   const r={abort:new AbortController(),samples:{},frames:0,sent:0,results:0,rendered:0,busySkips:0,skipped:0,missing:0,multiple:0,lastMedia:null,presented:null,loops:0,seeks:0,sourceOffset:0,language:$('replayLanguage').value};current=r;
   $('start').disabled=true;$('stop').disabled=false;$('clear').disabled=false;$('modelRun').disabled=true;$('providerRun').disabled=true;
-  for(const id of ['source','file','delegate','duration','mouthEnabled','renderWidth'])$(id).disabled=true;
+  for(const id of ['source','file','delegate','trackingMode','duration','mouthEnabled','renderWidth'])$(id).disabled=true;
   clearCalibration(r);$('state').textContent='Starting local stages…';log('Local test requested');refresh();
   r.initLimit=setTimeout(()=>{if(active(r))stop('Initialization deadline');},60000);
   try{
@@ -313,7 +314,7 @@ async function stop(reason='Stopped by user'){
   if(r.calibration.count<8)setStage('calibration',r.results?'incomplete':'not tested',r.calibration.count+'/8 admitted neutral observations; rejection counts are in the report.');
   log(reason);current=null;$('state').textContent=reason+' · report ready';
   $('start').disabled=false;$('stop').disabled=true;$('clear').disabled=true;$('modelRun').disabled=false;$('providerRun').disabled=false;
-  for(const id of ['source','file','delegate','duration','mouthEnabled','renderWidth'])$(id).disabled=false;refresh();
+  for(const id of ['source','file','delegate','trackingMode','duration','mouthEnabled','renderWidth'])$(id).disabled=false;refresh();
 }
 function stopModel(reason='Stopped by user'){
   if(!modelWorker)return;modelWorker.terminate();modelWorker=null;clearTimeout(modelTimer);

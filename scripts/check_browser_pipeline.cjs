@@ -23,7 +23,7 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
     await page.uncheck('#mouthEnabled');
     assert(await page.$eval('#video',v=>v.paused&&!v.src&&!v.srcObject));
     assert(requests.every(u=>new URL(u).origin===origin&&!u.endsWith('.task')&&!u.endsWith('.mp4')));
-    await page.selectOption('#duration','15');await page.click('#start');
+    await page.selectOption('#trackingMode','full-640');await page.selectOption('#duration','15');await page.click('#start');
     await page.waitForFunction(()=>window.liveDubBrowserReport().metrics.trackingResults>2,null,{timeout:60000});
     if(process.env.LIVE_DUB_FULL_CLIP==='1')await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{timeout:25000});
     else await page.click('#stop');

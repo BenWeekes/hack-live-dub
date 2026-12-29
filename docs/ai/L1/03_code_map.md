@@ -29,6 +29,11 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   `web/browser-materials.js` records bounded source-mouth colour observations and history.
   [Mouth owner](../../browser-mouth-composite.md).
 
+- `web/browser-tracker.js` owns full-frame detail choices and same-frame face-crop
+  refinement. `check_browser_tracking.cjs` compares known-warp consistency;
+  `check_browser_face_quality.cjs` produces matched source-time renderer regressions.
+  [Tracking owner](../../browser-tracking.md).
+
 
 - `web/browser-mouth.js`: local canonical mesh, averaged calibration atlas, median
   identity fit, inverse-map composite and bounded jaw warp. `prepare_browser_mouth.py`

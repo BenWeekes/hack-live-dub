@@ -29,8 +29,8 @@ to be connected. The optional local-model benchmark remains independent.
 
 ## Frame and identity ownership
 
-The page transfers one source bitmap at a time. The worker tracks a 640-pixel-wide copy
-and returns the unchanged bitmap, up to 1920 pixels wide, with normalized landmarks,
+The page transfers one source bitmap at a time. The worker defaults to a coarse 640-pixel-wide pass plus native-source face-crop
+refinement (or the selected full-frame detail), and returns the unchanged bitmap, up to 1920 pixels wide, with normalized landmarks,
 source time and scene generation. The compositor consumes that exact bitmap with its
 observation, rather than applying an old pose over a newer picture. Its latency includes
 local tracking. Busy tracking/render work is skipped and counted; slower output can
@@ -57,6 +57,23 @@ Teeth are reference anatomy, not reconstructed from the participant. Native-rend
 appearance parity is unproven; a generated-frame count does not prove good lip sync or
 continuous acceptable replacement.
 
+Atlas capture and final output also use an independent **current-frame source support**:
+the observed lower-face contour with a tapered central upper-neck extension. An inward
+margin of at least 1.5 source pixels or 4% of mouth width protects the silhouette, with
+a further inward feather. Capture refuses pixels outside this support; uncaptured atlas
+alpha remains transparent. Both jaw-warp destination and sampling coordinates must stay
+inside it. Outside the current support, the exact current original pixel is returned
+without warping. This prevents a neutral calibration outline or the broad jaw-warp
+cylinder from moving the wall/room behind a cheek. A source-space bounding box avoids
+running polygon checks over the rest of the picture. This is a landmark-based guard,
+not person segmentation: profile, hands, hair, neckline and inaccurate contours still
+need validation. Neck support is explicitly narrower than the jaw extension.
+
+The default [detailed tracking mode](browser-tracking.md) refines the coarse full-frame
+detection on a native-source face crop. Full-frame 640/960/1280 modes and CPU/GPU
+delegates remain selectable for device comparisons. It improves measured consistency,
+not a demonstrated equivalence with the native server's full pipeline.
+
 The appearance-history learner remains a separate, conservative exterior experiment.
 The short Ben clip can have only an initial history image and zero later candidates.
 **Apply exterior candidate to mesh** is an explicit, default-off preview option; it
@@ -68,16 +85,28 @@ calibration texture count, generated/original frame counts and later appearance 
 `browser-materials.js` samples the exact tracked source bitmap at most twice per source
 second. Outer/inner lip polygons identify a lip ring and visible oral region. Frontal,
 crop, native-mouth-width (32 pixels), motion and detail gates precede heuristic colour
-classification of bright neutral teeth, dark cavity and reddish lower oral tissue.
+classification of relatively bright, less-red teeth, dark cavity and reddish lower oral
+tissue. The tooth gate includes upper and lower oral bands and warm/shaded colours;
+it does not require near-white RGB or a fixed 120-luma floor. Tooth candidates are
+excluded from cavity/tissue estimates so the same pixels do not train multiple regions.
 These are colour estimates, not segmentation ground truth, teeth/tongue tracking or new
 anatomy. Occlusions and unusual lighting can still contaminate a sample.
 
 The Appearance history tab shows the best source crop per region, RGB swatches and the
-latest 18 accepted observations. Best crops require a 2.5% evidence-score increase;
+latest 18 accepted observations. The best-source RGB and smoothed renderer tooth-base
+RGB are shown separately. Best crops require a 2.5% evidence-score increase;
 acceptable later colours use .15 averaging with observation differences clipped to 12
 byte levels. The experimental, enabled-by-default colour option applies estimates on
 a later observed frame: lip delta within ±10 byte levels under a canonical lip-ring
-mask, tooth gains .85–1.15, oral tissue gains .88–1.12 and bounded warm cavity fill.
+mask, oral tissue gains .88–1.12 and bounded warm cavity fill. Tooth adaptation uses the
+observed smoothed RGB directly (each channel bounded to 32–245), replacing the generic
+tooth base rather than multiplying already-darkened texture by a small tint gain. The
+generic tooth texture supplies relative linear-luminance shading clamped to .7–1.25;
+its neutral-tooth median is measured once at initialization, restricted to used mesh UV
+texels so unused texture background cannot bias the reference. Pink tissue is excluded
+from the tooth mask. No accepted source tooth estimate means the original generic
+material stays active. The source swatch is the base colour, not a promise that every
+shaded output tooth pixel has identical RGB.
 Neutral atlas geometry and translated articulation stay unchanged. Clear resets both
 material and exterior histories; Stop keeps them for inspection. Copied reports contain
 metadata only. Perceptual improvement is unproven; use the checkbox for comparison.
@@ -130,3 +159,16 @@ The browser geometry check compares rigid fitting, neck controls and a Delaunay 
 with native math; HTTP checks enforce authentication, range support, path bounds and private-file
 exclusion. Real-device sustained1080p throughput, received RTC sync and broader appearance
 evaluation remain gates before calling this a complete browser LiveDub implementation.
+
+`check_browser_face_quality.cjs` samples the same authorized clip across its duration,
+requires an actual source tooth observation, and renders matched source times at 1s,
+12.633s and 14.767s against the earlier renderer from this repository. An independent
+two-colour tooth-material fixture must change real generated tooth pixels, rather than
+only a report field. These fixture colours are not published as human-quality evidence.
+`build_browser_face_review.py` rejects unequal original pixels or any updated output
+change outside current source support, then prepares the authenticated
+[matched-frame review](https://sa-dev.agora.io/live-dub/review/ben2-browser-quality-20261229/).
+The source swatch and smoothed tooth base differ slightly by design; rendered shading
+remains separate. The regression proves colour plumbing and geometric scene preservation,
+not reconstructed teeth, naturalness or paced browser throughput. Previous accepted
+server-rendered recordings are preserved.

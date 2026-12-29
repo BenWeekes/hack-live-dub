@@ -25,3 +25,6 @@ Load the relevant owning project document only when its L1 summary is insufficie
 looping multilingual replay and progressive source-mouth colour evidence.
 [Browser provider tokens](../../../browser-provider-tokens.md) owns direct browser audio
 trials, temporary credentials, admission limits and cleanup.
+
+[Browser tracking](../../../browser-tracking.md) owns selectable tracking detail,
+same-frame crop refinement, consistency evidence and device timing limitations.

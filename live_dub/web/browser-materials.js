@@ -19,10 +19,14 @@ export function classifyMouth(pixels,width,height,outer,inner){
  }
  const regions={};if(lips.length>=20)regions.lip={rgb:rgbMedian(lips),pixels:lips.length};
  if(oral.length>=24&&bottom-top>=4){
-  const threshold=median(oral.map(p=>p.l));
-  const teeth=oral.filter(p=>p.l>Math.max(120,threshold+20)&&p.y<top+(bottom-top)*.8&&(Math.max(...p.c)-Math.min(...p.c))/Math.max(...p.c)<.32).map(p=>p.c);
-  const cavity=oral.filter(p=>p.l<=Math.min(100,threshold)&&p.y>top+1&&p.y<bottom-1).map(p=>p.c);
-  const tissue=oral.filter(p=>p.y>top+(bottom-top)*.45&&p.l>30&&p.l<170&&p.c[0]>p.c[1]*1.15&&p.c[0]-p.c[1]>15).map(p=>p.c);
+  const sorted=oral.map(p=>p.l).sort((a,b)=>a-b),threshold=median(sorted),darkQuartile=sorted[Math.floor(sorted.length*.25)];
+  // Teeth under warm/shaded source light need not be white. Look for a brighter,
+  // less-red oral band relative to the cavity, not an absolute white cutoff.
+  // Include lower teeth: the reference speaker often exposes those before uppers.
+  const isTooth=p=>p.l>Math.max(70,darkQuartile+20)&&p.y>top+(bottom-top)*.05&&p.y<top+(bottom-top)*.95&&p.c[0]<p.c[1]*1.5&&p.c[2]>p.c[1]*.65&&(Math.max(...p.c)-Math.min(...p.c))/Math.max(...p.c)<.45;
+  const teeth=oral.filter(isTooth).map(p=>p.c);
+  const cavity=oral.filter(p=>!isTooth(p)&&p.l<=Math.min(100,threshold)&&p.y>top+1&&p.y<bottom-1).map(p=>p.c);
+  const tissue=oral.filter(p=>!isTooth(p)&&p.y>top+(bottom-top)*.45&&p.l>30&&p.l<170&&p.c[0]>p.c[1]*1.5&&p.c[0]-p.c[1]>15).map(p=>p.c);
   for(const [name,colours] of [['teeth',teeth],['cavity',cavity],['tissue',tissue]])if(colours.length>=10)regions[name]={rgb:rgbMedian(colours),pixels:colours.length};
  }
  return {regions,detail:detail/Math.max(1,lips.length+oral.length)};
@@ -68,12 +72,12 @@ export class MouthMaterials{
  tones(){
   const baseline=this.baselines.length?rgbMedian(this.baselines):this.means.lip;
   const lip=this.means.lip&&baseline?this.means.lip.map((v,i)=>clamp(v-baseline[i],-10,10)/255):[0,0,0];
-  const tooth=this.means.teeth?this.means.teeth.map((v,i)=>clamp(v/[205,200,190][i],.85,1.15)):[1,1,1];
+  const tooth=(this.means.teeth??[205,200,190]).map(v=>clamp(v,32,245)/255);
   const cavity=this.means.cavity?this.means.cavity.map((v,i)=>clamp([.035,.018,.012][i]*.7+linear(v)*.3,.004,.055)):[.035,.018,.012];
   const tissue=this.means.tissue?this.means.tissue.map((v,i)=>clamp(v/[130,65,60][i],.88,1.12)):[1,1,1];
-  return {lip,tooth,cavity,tissue};
+  return {lip,tooth,toothValid:!!this.means.teeth,cavity,tissue};
  }
- applied(time){return time>this.lastActivation?this.tones():(this.previous??{lip:[0,0,0],tooth:[1,1,1],cavity:[.035,.018,.012],tissue:[1,1,1]});}
+ applied(time){return time>this.lastActivation?this.tones():(this.previous??{lip:[0,0,0],tooth:[205/255,200/255,190/255],toothValid:false,cavity:[.035,.018,.012],tissue:[1,1,1]});}
  summary(){return {mode:'Source mouth colour estimates; existing geometry retained',observations:this.observations,revision:this.revision,storedObservations:this.entries.length,best:Object.fromEntries(Object.entries(this.best).map(([name,{image,...entry}])=>[name,entry])),tones:this.tones(),rejected:{...this.rejected},lastReason:this.lastReason,teethGeometryTracked:false};}
  render(){
   const root=document.getElementById('materialCards');if(!root)return;
@@ -81,7 +85,7 @@ export class MouthMaterials{
   const key=this.observations+':'+this.revision;if(this.renderKey===key)return;this.renderKey=key;
   root.replaceChildren(...Object.entries(MATERIAL_LABELS).map(([name,label])=>{
    const card=document.createElement('figure'),title=document.createElement('figcaption');title.textContent=label;card.append(title);const best=this.best[name];
-   if(best){const img=new Image();img.src=best.image;img.alt=label+' source observation';card.append(img);const text=document.createElement('p');text.textContent=`Source ${best.time.toFixed(2)}s · ${best.nativeWidth.toFixed(0)}px mouth · RGB ${best.rgb.map(Math.round).join(', ')}`;card.append(text);const swatch=document.createElement('div');swatch.className='colourSwatch';swatch.style.backgroundColor=`rgb(${best.rgb.join(',')})`;card.append(swatch);}
+   if(best){const img=new Image();img.src=best.image;img.alt=label+' source observation';card.append(img);const text=document.createElement('p');text.textContent=`Source ${best.time.toFixed(2)}s · ${best.nativeWidth.toFixed(0)}px mouth · best RGB ${best.rgb.map(Math.round).join(', ')}`;card.append(text);const swatch=document.createElement('div');swatch.className='colourSwatch';swatch.style.backgroundColor=`rgb(${best.rgb.join(',')})`;card.append(swatch);if(name==='teeth'){const estimate=this.tones().tooth.map(v=>Math.round(v*255)),label=document.createElement('p');label.textContent='Renderer base RGB '+estimate.join(', ')+' · texture shading retained';card.append(label);const applied=document.createElement('div');applied.className='colourSwatch';applied.style.backgroundColor=`rgb(${estimate.join(',')})`;card.append(applied);}}
    else{const text=document.createElement('p');text.textContent='Waiting for a clear visible sample';card.append(text);}return card;
   }));
   document.getElementById('materialHistory').replaceChildren(...this.entries.map(e=>{const item=document.createElement('figure'),img=new Image();img.src=e.image;img.alt='Source mouth observation';const caption=document.createElement('figcaption');caption.textContent=`${e.time.toFixed(2)}s · ${Object.keys(e.regions).join(', ')}`;item.append(img,caption);return item;}));

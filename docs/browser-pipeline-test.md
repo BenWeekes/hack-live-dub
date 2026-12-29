@@ -7,15 +7,18 @@ Reports stay in the tab until explicitly copied/downloaded; there is no upload e
 For visual replay the server delivers page/runtime assets and prepared reference recordings.
 A separate explicit [provider audio trial](browser-provider-tokens.md) requests temporary
 credentials; audio then travels directly from the browser to the selected provider.
-All visual computation in this diagnostic runs on the receiving device.
+All visual computation in this diagnostic runs on the receiving device. The default
+[detailed face-crop tracker](browser-tracking.md) and full-frame 640/960/1280 options
+can be compared with CPU/GPU delegates; their separate coarse/refinement timings are
+included in reports. Output remains the complete original scene.
 
 ## What runs
 
 | Stage | Execution and evidence |
 | --- | --- |
-| Source | Ben reference replay, local file, camera, or selected live Agora publisher. Mouth mode uses the supplied full-resolution Ben picture with the selectable French, Spanish, German or original English soundtrack; pass-only mode retains the 640×360 benchmark. Camera requests video only; Agora subscribes to video only. |
+| Source | Ben reference replay, local file, camera, or selected live Agora publisher. Mouth mode uses the supplied full-resolution Ben picture with the selectable French, Spanish, German or original English soundtrack; the explicit Full frame · 640 pass-only mode retains the 640×360 benchmark. Camera requests video only; Agora subscribes to video only. |
 | Decode / cadence | Video frame callbacks record media-time intervals, wall-clock callback gaps and presentation skips separately. RAF fallback is declared in environment capabilities. This measures observed presentation, not decoder hardware time. |
-| Tracking | MediaPipe Tasks Vision 0.10.21 in a classic worker, public Face Landmarker task, up to two faces. CPU or GPU delegate is selected explicitly. MediaPipe GPU is distinct from WebGPU. Full image is resized to at most 640 pixels wide with its aspect preserved. One transferable bitmap is in flight; busy frames are counted and skipped rather than queued. |
+| Tracking | MediaPipe Tasks Vision 0.10.21 in a classic worker, public Face Landmarker task, up to two faces. CPU or GPU delegate is selected explicitly. MediaPipe GPU is distinct from WebGPU. Full-frame options use at most 640/960/1280 pixels wide with aspect preserved. Default face-crop mode adds a 640-square refinement from the native source bitmap after the coarse 640-wide detection. One transferable bitmap is in flight; busy frames are counted and skipped rather than queued. |
 | Neutral capture | Eight stable, closed, frontal observations with adequate visible face size. Initial gates: mouth-width fraction ≥.035, lip-gap/width <.075, nose between .3 and .7 of eye span, maximum anchor movement ≤.012 of normalized image coordinates, chin above .94 image height. Samples are ≥100 ms apart in source time. The thumbnail uses the exact tracked bitmap. These heuristic gates need camera/pose validation; they are not fitted 3D identity or an atlas. |
 | GPU rendering | With mouth mode disabled, an actual WebGPU external-video-texture pass. With mouth mode enabled, a real canonical mesh render, inverse identity-map composite and jaw warp over the matching tracked bitmap. At most two render frames are in flight; skips are counted. Timings are not hardware GPU timestamps. [Mouth owner](browser-mouth-composite.md). |
 | A2C, optional | Local file selection for separately supplied A2C.5.2 weights and an audio/video file. Web Audio decodes/downmixes/resamples at most the first five seconds to 16 kHz. The worker computes the native-contract Hann/STFT/Slaney mel frontend and recurrent 11-coefficient inference with ONNX Runtime Web 1.22.0, single-thread WASM or requested WebGPU provider. No model is downloaded from this server. |

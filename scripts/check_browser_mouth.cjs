@@ -16,6 +16,7 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
   await page.goto(url);await page.waitForFunction(()=>window.liveDubBrowserReport);
   assert(requests.every(u=>!u.includes('/browser-mouth/')));assert(await page.$eval('#video',v=>v.paused&&!v.src));
   await page.uncheck('#referenceAudio');await page.selectOption('#duration','60');
+  await page.selectOption('#trackingMode',process.env.LIVE_DUB_TRACKING_MODE||'face-640');
   await page.selectOption('#renderWidth',process.env.LIVE_DUB_MOUTH_TEST_WIDTH||'1280');
   await page.evaluate(()=>{const v=document.querySelector('#video');v.defaultPlaybackRate=.1;v.playbackRate=.1;});
   await page.click('#start');
@@ -37,13 +38,15 @@ const url=process.argv[2]||'http://127.0.0.1:8878/browser-test.html',origin=new 
   for(const key of ['output','source'])fs.writeFileSync('.run/browser-mouth/check/wide-'+key+'.png',Buffer.from(wide[key].split(',')[1],'base64'));
   const pixels=await page.evaluate(async picture=>{
     async function read(url){const image=new Image();image.src=url;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;canvas.getContext('2d').drawImage(image,0,0);return {width:image.width,height:image.height,pixels:canvas.getContext('2d').getImageData(0,0,image.width,image.height).data};}
-    const a=await read(picture.source),b=await read(picture.output);let changed=0,outside=0,maximum=0;
+    const inside=(x,y,polygon)=>{let yes=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])yes=!yes;}return yes;};
+    const a=await read(picture.source),b=await read(picture.output);let changed=0,outside=0,outsideSilhouette=0,wallChanged=0,maximum=0;
     for(let y=0;y<a.height;y++)for(let x=0;x<a.width;x++){
       const i=(y*a.width+x)*4,d=Math.max(...[0,1,2].map(c=>Math.abs(a.pixels[i+c]-b.pixels[i+c])));
-      maximum=Math.max(maximum,d);if(d){changed++;if(x<a.width*.38||x>a.width*.6||y<a.height*.28||y>a.height*.66)outside++;}
-    }return {changed,outside,maximum,fraction:changed/(a.width*a.height)};
+      maximum=Math.max(maximum,d);if(d){changed++;if(x<a.width*.38||x>a.width*.6||y<a.height*.28||y>a.height*.66)outside++;if(!inside(x+.5,y+.5,picture.support))outsideSilhouette++;if(x>a.width*.375&&x<a.width*.43&&y>a.height*.30&&y<a.height*.50)wallChanged++;}
+    }return {changed,outside,outsideSilhouette,wallChanged,maximum,fraction:changed/(a.width*a.height)};
   },wide);
   assert(pixels.changed>200&&pixels.maximum>10,'No visible generated output');assert.equal(pixels.outside,0,'Pixels outside the face region changed');assert(pixels.fraction<.1,'Unexpected frame-wide cover');
+  assert.equal(pixels.outsideSilhouette,0,'Current background was warped or composited');assert.equal(pixels.wallChanged,0,'Wall picture changed');
   // Switching a reference must preserve source playback and the fitted identity.
   const src=await page.$eval('#video',v=>v.src),captures=(await page.evaluate(()=>window.liveDubBrowserReport())).mouth.calibrationTextures;
   for(const code of ['de','es','en','fr']){

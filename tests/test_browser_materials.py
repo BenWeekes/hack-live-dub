@@ -22,8 +22,10 @@ for(let y=0;y<48;y++)for(let x=0;x<64;x++){
 }
 const open=classifyMouth(pixels,64,48,box(4,4,56,40),box(12,14,40,20));
 const closed=classifyMouth(pixels,64,48,box(4,4,56,40),box(12,24,40,1));
+for(let y=14;y<34;y++)for(let x=12;x<52;x++)pixels.set([...(y>=28?[145,110,100]:[35,25,20]),255],(y*64+x)*4);
+const warmLower=classifyMouth(pixels,64,48,box(4,4,56,40),box(12,14,40,20));
 const learner=new MouthMaterials();learner.means={lip:[255,0,255],teeth:[255,255,255],cavity:[255,255,255],tissue:[255,0,255]};learner.baselines=[[100,100,100]];
-console.log(JSON.stringify({open:open.regions,closed:closed.regions,tones:learner.tones()}));
+console.log(JSON.stringify({open:open.regions,closed:closed.regions,warmLower:warmLower.regions,tones:learner.tones()}));
 """
         result = subprocess.run(['node', '--input-type=module', '-e', script, str(module)],
                                 text=True, capture_output=True, timeout=10, check=True)
@@ -32,7 +34,10 @@ console.log(JSON.stringify({open:open.regions,closed:closed.regions,tones:learne
         self.assertEqual(data['open']['teeth']['rgb'], [210, 205, 195])
         self.assertEqual(data['open']['cavity']['rgb'], [35, 25, 20])
         self.assertEqual(set(data['closed']), {'lip'})
+        self.assertEqual(data['warmLower']['teeth']['rgb'], [145, 110, 100])
+        self.assertNotIn('tissue', data['warmLower'], 'Tooth pixels must not also train oral-tissue colour')
         self.assertTrue(all(abs(v) <= 10/255 for v in data['tones']['lip']))
-        self.assertTrue(all(.85 <= v <= 1.15 for v in data['tones']['tooth']))
+        self.assertTrue(all(32/255 <= v <= 245/255 for v in data['tones']['tooth']))
+        self.assertTrue(data['tones']['toothValid'])
         self.assertTrue(all(.004 <= v <= .055 for v in data['tones']['cavity']))
         self.assertTrue(all(.88 <= v <= 1.12 for v in data['tones']['tissue']))

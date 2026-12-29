@@ -76,6 +76,12 @@ the mesh is default-off and visible benefit remains unproven. See
 [mouth scope and reproduction](docs/browser-mouth-composite.md) and
 [stage measurements](docs/browser-pipeline-test.md).
 
+Browser tracking defaults to a detailed face crop with full-frame 640/960/1280 choices
+and CPU/GPU delegates for comparison. The current face boundary protects the surrounding
+scene from compositing/jaw warps. Accepted tooth observations now set the rendered tooth
+base colour; the history distinguishes source RGB from the smoothed renderer estimate.
+[Tracking evidence and limits](docs/browser-tracking.md).
+
 The [reviewed next-phase plan](docs/next-phase-plan.md) separates browser execution,
 progressive appearance and placement diagnostics. The [progress gallery](https://sa-dev.agora.io/live-dub/review/ben2-progress-20261226/)
 preserves earlier component recordings. Sustained client performance, native appearance
