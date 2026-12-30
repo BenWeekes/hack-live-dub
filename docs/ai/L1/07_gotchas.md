@@ -17,7 +17,7 @@
 - Input mute may leave already accepted speech to finish. Playback mute changes only local listening, not generated output publication.
 - Provider backpressure can drop old unsent source audio; inspect drop/underrun counters.
 - Provider and source choices are fixed until the session ends, and so is the language in a Gemini session. A Palabra session can switch only among the configured model’s targets (French/Spanish/German in Delta2 mode); add a target there only after it passes the provider sweep in validation. Tokens must cover that session; renewal is not implemented.
-- Never send a Palabra target update while a phrase is in flight: the provider cuts that phrase off and can drop the next part. A switch selected mid-phrase stays pending until the dub has played out.
+- Never send a Palabra target update while a phrase is in flight: the provider cuts that phrase off and can drop the next part. The slotted runtime prepares a separate target stream and hands over at a source pause, retaining old utterances on their own streams. Target selection precedes hearing its audio by the fixed output delay.
 - Translated audio can arrive in bursts. The live source-slot path uses 1000ms render headroom, not the older Palabra continuation reserve. Missing in-slot data produces silence; late utterances and excess tails are dropped. Historical queue measurements do not describe this path.
 
 ## Runtime

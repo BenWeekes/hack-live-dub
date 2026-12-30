@@ -15,7 +15,7 @@ Paths are backend-relative; the public prefix is `/live-dub/`.
 | POST `/api/start` | Select provider/language/source and create a session |
 | GET `/api/session/{id}` | Report status and refresh heartbeat |
 | POST `/api/session/{id}/input` | Set translator input mute and optional AEC telemetry |
-| POST `/api/session/{id}/language` | Ask a Palabra session to change to another switchable target at the next phrase boundary; 400 outside `switchable` |
+| POST `/api/session/{id}/language` | Ask a Palabra session to change to another switchable target at a source pause with old streams draining independently; 400 outside `switchable` |
 | POST `/api/session/{id}/source-window` | Bind a declared file source to its original publisher epoch before speech |
 | POST `/api/session/{id}/scene` | Explicitly clear the face reference while translation continues |
 | POST `/api/session/{id}/stop` | Close current media work |
@@ -65,3 +65,6 @@ preview phase. `reference_loop: false` retains a finite replay. Reference Start 
 previews. The session owns publisher cleanup. [Source/timing](../../server-reference.md).
 `/browser-baseline/9aae0fa/` serves an allowlisted, prepared previous browser visual
 test behind the same authentication. It cannot serve arbitrary commits, files or weights.
+
+The dubbed-pane fullscreen control expands the current video with contain framing;
+it starts no capture/session and changes no media clock.

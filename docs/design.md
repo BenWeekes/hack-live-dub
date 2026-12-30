@@ -26,7 +26,7 @@ The model commits through render headroom +240ms of audio lookahead. Its commitm
 
 This applies to Palabra and Gemini. The tested continuous Gemini translation stream did not return verified source/audio association or transcript offsets; the implementation does not infer ownership from transcript arrival. Palabra's standalone adapter still supports its transcription IDs and in-place `set_task`, but the live source-slot wrapper uses fresh utterance connections. Delta2 defaults remain unchanged; enabled targets are French, Spanish and German. Gemini uses the configured live translation model and its broader enabled targets. No automatic provider/model downgrade occurs.
 
-A requested Palabra target switch waits for the current source utterance and its playable slot to finish, prepares a new warm connection for the target, and then reports readiness. Existing source/video/model/calibration state is preserved. Stop before changing provider or source. Gemini target remains fixed for a controller session. Input mute discards unsent input and closes the current source utterance; already committed output can still play. Warm provider connections receive synthetic silence, never captured muted microphone audio.
+A requested Palabra target switch prepares one new target connection during the current source utterance and applies it at a source pause. Earlier utterance-owned streams keep delivering into their original slots; queued playback does not block target readiness. Only unused old warm streams are closed at handover; a second warm stream refills asynchronously. Existing source/video/model/calibration state is preserved. Stop before changing provider or source. Gemini target remains fixed for a controller session. Input mute discards unsent input and closes the current source utterance; already committed output can still play. Warm provider connections receive synthetic silence, never captured muted microphone audio.
 
 ## Video continuity and generated face
 
@@ -86,8 +86,11 @@ Each utterance connection has one asynchronous cleanup owner shared by receive,
 target switching and shutdown. Concurrent disposal waits on the same shielded task;
 intentional target cleanup is skipped by the receive monitor. Completed cancelled
 warm-up tasks do not cancel that monitor. A pending Palabra change finishes the
-current source utterance, prevents new old-target admission and drains its playback.
-The new target waits for a fresh source pause, with skipped input counted explicitly.
+current source utterance, prevents new old-target admission and prepares the next
+connection in parallel with old playback. If preparation overlaps new voiced source
+input, handover waits for the next natural pause; it does not resume a clipped word.
+Bounded `provider_streams.source_utterances` metadata records target ownership, source
+onset and scheduled output time separately from actual slot admission.
 
 Closed sessions release their queued source frames, decoded observations, prepared
 composites/mattes, input audio, pending marks and ledger byte parts after readers

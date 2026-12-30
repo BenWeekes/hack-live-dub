@@ -40,13 +40,14 @@ class SlottedTranslation:
         self.factory,self.slots,self.language=factory,slots,language
         self.now_sample,self.on_caption=now_sample,on_caption
         self.connections=[];self.warm=[];self.current=None;self.opening=None
-        self.serial=0;self.quiet=0;self.closed=False;self.switching=False;self.drain_for_switch=False;self.wait_source_pause=False;self.switch_quiet=0
+        self.serial=0;self.quiet=0;self.closed=False;self.switching=False;self.drain_for_switch=False;self.wait_source_pause=False;self.switch_quiet=0;self.switch_input_midphrase=False
         self.counts=Counter();self.dropped=Counter();self.heard=deque(maxlen=3)
         self.errors=deque(maxlen=16)
+        self.source_utterances=deque(maxlen=64)
         self.model=self.model_name=None;self.input_chunk_ms=20
         self.retry_after=0.;self.failures=0
 
-    async def create(self,language):
+    async def create(self,language,pending_target=False):
         if len(self.connections)>=12:
             self.counts['connection_bound_drops']+=1
             return None
@@ -71,7 +72,7 @@ class SlottedTranslation:
         started=time.monotonic()
         try:
             await asyncio.wait_for(c.adapter.start(),5)
-            if self.closed or language!=self.language:
+            if self.closed or (language!=self.language and not pending_target):
                 await self.dispose(c);return None
             c.receiver=asyncio.create_task(c.adapter.receive())
             c.sender=asyncio.create_task(self.sender(c))
@@ -135,7 +136,7 @@ class SlottedTranslation:
         self.quiet=0;self.heard.clear()
 
     def set_switch_pending(self,pending):
-        if self.drain_for_switch and not pending and self.current is None:
+        if self.drain_for_switch and not pending and self.current is None and self.switch_input_midphrase:
             self.wait_source_pause=True;self.switch_quiet=0
         self.drain_for_switch=bool(pending)
 
@@ -149,8 +150,11 @@ class SlottedTranslation:
         voiced=bool(len(samples) and np.sqrt(np.mean(samples*samples))>160)
         if c is None and (self.drain_for_switch or self.wait_source_pause):
             self.heard.clear();self.dropped['language_switch_input_samples']+=len(samples)*3
+            if voiced:self.switch_input_midphrase=True;self.switch_quiet=0
+            else:
+                self.switch_quiet+=len(samples)*3
+                if self.switch_quiet>=RATE*3//10:self.switch_input_midphrase=False
             if self.wait_source_pause and not self.drain_for_switch:
-                self.switch_quiet=0 if voiced else self.switch_quiet+len(samples)*3
                 if self.switch_quiet>=RATE*3//10:self.wait_source_pause=False
             return
         self.heard.append((source_sample,pcm,voiced))
@@ -160,6 +164,8 @@ class SlottedTranslation:
             self.slots.open(key,source_start)
             c=self.warm.pop(0) if self.warm else Connection(closed=True)
             c.key=key;c.source_start=source_start;c.source_end=source_sample
+            self.source_utterances.append(dict(key=key,language=self.language,
+                source_start_ms=source_start*1000/RATE,scheduled_output_ms=(source_start+self.slots.delay)*1000/RATE))
             self.current=c;self.quiet=0
             if c.closed:self.dropped['unready_source_utterances']+=1
             else:
@@ -182,20 +188,33 @@ class SlottedTranslation:
         return self.current is not None or any(c.key is not None and not c.closed and getattr(c.adapter,'phrase_open',lambda:False)() for c in self.connections)
     async def wait_command_slot(self):pass
 
-    async def set_target(self,language):
-        old=self.language;self.switching=True
-        if self.opening:
-            task,self.opening=self.opening,None
-            task.cancel();await asyncio.gather(task,return_exceptions=True)
-        for c in list(self.connections):
-            if c.key is not None:self.slots.drop(c.key,'language_change')
-            await self.dispose(c)
-        self.warm.clear();self.language=language;self.switching=False
-        self.ensure_warm();task=self.opening
-        if task:await asyncio.shield(task)
-        if not self.warm:
-            self.language=old;self.ensure_warm()
-            raise TargetRefused('send_failed')
+    async def set_target(self,language,still_wanted=None):
+        # Utterances already own independent provider streams. Prepare the new
+        # target while the source phrase finishes; old streams/PCM may drain
+        # normally after the handover on the unchanged source clock.
+        self.switching=True;prepared=None;applied=False
+        try:
+            if self.opening:
+                task,self.opening=self.opening,None
+                task.cancel();await asyncio.gather(task,return_exceptions=True)
+            prepared=await self.create(language,pending_target=True)
+            if prepared is None:raise TargetRefused('send_failed')
+            while self.current is not None or self.switch_input_midphrase:
+                if self.closed:raise asyncio.CancelledError
+                if still_wanted is not None and not still_wanted():return False
+                await asyncio.sleep(.01)
+            if still_wanted is not None and not still_wanted():return False
+            old_warm=self.warm
+            self.warm=[prepared];self.language=language
+            self.drain_for_switch=False;self.wait_source_pause=False;self.switch_quiet=0
+            applied=True
+            for c in old_warm:self.begin_dispose(c)
+            return True
+        except asyncio.CancelledError:raise
+        except Exception as error:raise TargetRefused('send_failed') from error
+        finally:
+            if prepared is not None and not applied:await self.dispose(prepared)
+            self.switching=False;self.ensure_warm()
 
     async def receive(self):
         while not self.closed:
@@ -228,10 +247,13 @@ class SlottedTranslation:
     async def dispose(self,c):
         # Receive, target switching and shutdown can discover the same closed
         # stream together. One owner closes the adapter; callers share completion.
+        await asyncio.shield(self.begin_dispose(c))
+
+    def begin_dispose(self,c):
         if c.cleanup is None:
             c.closed=True
             c.cleanup=asyncio.create_task(self.dispose_once(c))
-        await asyncio.shield(c.cleanup)
+        return c.cleanup
 
     async def dispose_once(self,c):
         for task in (c.receiver,c.sender):

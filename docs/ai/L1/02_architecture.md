@@ -18,7 +18,7 @@ Composite + translated audio -> separate Agora output -> browser
 - Source and output use separate channels to avoid subscribing to generated output as input.
 - Publisher and model readers consume the same committed translated samples; hashes compare equal sample positions.
 - The model reads the immutable ledger through render headroom +240ms. Fixed source utterance slots start at source onset plus the session delay (4500ms default; optional longer provider buffer); unready starts and excess tails are dropped. Both readers consume the same committed cuts/silence. See runtime design for the effective provider budget.
-- Source VAD utterances own isolated prewarmed provider connections. This provides verified audio ownership for both providers. A Palabra target change waits for the playable source slot, then prepares a new target connection.
+- Source VAD utterances own isolated prewarmed provider connections. This provides verified audio ownership for both providers. A Palabra target change prepares a new connection ahead of a source pause; earlier utterances keep their own streams/slots and do not block handover on queued playback.
 - Passive closed-mouth observations adapt the reference lower face to a live speaker without a prepared presenter asset.
 - Original preview is live and silent. Dubbed video has a fixed session source delay (4500ms default; each provider can be configured longer); provider translation latency varies.
 - EGL rendering, isolated source tracking, optional GPU landmarks and optional GPU colour conversion share a bounded runtime rather than requiring a CUDA training environment.

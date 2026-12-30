@@ -78,8 +78,14 @@ fresh session without a page reload; Reset also clears the previews/captions/cou
 A Palabra session started in a switchable target keeps the language selector live; the
 source language is English. The options it leaves enabled come from the session's
 `language_switch.switchable` list. Delta2 mode enables French, Spanish and German; standard mode retains the broader checked targets. Select another
-language during a pause. The selector shows it as "switching…" while the current source slot finishes playing and a new target connection warms up, then shows the plain language name
-with "ready" beside it. Speak the next line once it shows ready: speech before readiness can be dropped. Each source VAD utterance owns a separate provider connection; a 300ms pause or eight-second source limit closes it. The camera, Agora session and calibrated mouth keep running.
+language during a pause. The selector shows "switching…" while a new connection is
+prepared and the current source phrase reaches a pause. Old utterances retain their
+own provider streams and timed PCM slots; their playback does not block handover.
+"Selected" means the new input target is ready; its first complete source phrase
+still travels through the fixed output delay. Source speech skipped during warm-up
+is counted. Source-pause detection is independent of reference-video loop boundaries.
+Each source VAD utterance owns a connection; a 300ms pause or eight-second source
+limit closes it. The camera, Agora session and calibrated mouth keep running.
 
 Selecting the same language again does nothing, and selecting the active language cancels a
 switch that is still waiting. If Palabra refuses or does not confirm the change, the selector
@@ -98,3 +104,11 @@ The main toolbar keeps source, provider, target language, Start/Stop/Reset and m
 ## Source muscle motion
 
 The live composite uses a calibrated lower-face patch from left cheek to right cheek and down to the chin. Its opaque interior hides source cheek/chin changes as well as source lips; translated PCM controls the generated mouth and silence returns it to neutral. The upper face and head pose remain live. The contour feather and changed silhouettes can still expose differences, so mostly frontal pose and a stable, unobstructed camera view remain important. Use Clear scene for a new speaker/reference rather than expecting an automatic reset.
+
+The bounded provider-stream report lists source-utterance target ownership and
+scheduled output times. These are distinct from actual PCM slot admission. A live
+French-to-Spanish reference check reached target readiness about five seconds after
+selection; its admitted Spanish slot was scheduled at 27.01s, before the first output
+loop ended at 33.60s. It received 874 frames with 100% fresh replacement after
+calibration and no media error. This is one bounded timing check, not a latency SLA
+or independent translation/lip-sync assessment.

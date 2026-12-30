@@ -228,8 +228,44 @@ class RecoveryChecks(unittest.IsolatedAsyncioTestCase):
             await t.send_at(pcm(320,0),0)
             await update
             self.assertEqual(t.language,'fr')
+            self.assertTrue(t.warm,'Handover requires a ready target stream')
+            if t.opening:await t.opening
             self.assertEqual(len(t.warm),2)
-            self.assertEqual(sum(c.key is None for c in t.connections),2)
+            self.assertEqual(sum(c.key is None and not c.closed for c in t.connections),2)
+        finally:await t.close()
+
+    async def test_new_target_uses_next_source_phrase_while_old_audio_drains(self):
+        t,s,adapters=self.build();await t.start()
+        try:
+            await t.send_at(pcm(320),0);await t.send_at(pcm(320),960)
+            old=t.current;t.set_switch_pending(True)
+            update=asyncio.create_task(t.set_target('es'))
+            await asyncio.sleep(.015)
+            self.assertFalse(update.done(),'Current source phrase must finish')
+            for i in range(2,17):await t.send_at(pcm(320,0),i*960)
+            await asyncio.wait_for(update,1)
+            self.assertEqual(t.language,'es')
+            self.assertFalse(old.closed)
+            self.assertFalse(s.slots[old.key].dropped)
+            await adapters[0].audio(np.full(2400,.2,'f4'),last=True)
+            self.assertGreater(len(s.slots[old.key].pcm),0,'Retain late old-target audio in its original slot')
+            await t.send_at(pcm(320),17*960);await t.send_at(pcm(320),18*960)
+            self.assertIsNotNone(t.current,'No second source pause after handover')
+            self.assertIsNot(t.current,old)
+            self.assertEqual(s.slots[t.current.key].start,17*960+s.delay)
+            self.assertEqual([row['language'] for row in t.source_utterances],['de','es'])
+        finally:await t.close()
+
+    async def test_cancel_prepared_target_preserves_current_source_stream(self):
+        t,s,_=self.build();await t.start();wanted=['es']
+        try:
+            await t.send_at(pcm(320),0);await t.send_at(pcm(320),960)
+            old=t.current;t.set_switch_pending(True)
+            update=asyncio.create_task(t.set_target('es',lambda:wanted[0]=='es'))
+            await asyncio.sleep(.015);wanted[0]='de';t.set_switch_pending(False)
+            self.assertFalse(await asyncio.wait_for(update,1))
+            self.assertEqual(t.language,'de');self.assertIs(t.current,old)
+            self.assertFalse(old.closed);self.assertFalse(s.slots[old.key].dropped)
         finally:await t.close()
 
     async def test_arrival_jitter_does_not_inject_silence_between_live_input_chunks(self):

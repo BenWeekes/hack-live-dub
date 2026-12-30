@@ -6,7 +6,9 @@ preselects it without starting media. Select Palabra Delta2 and French, Spanish 
 German, then press Start. No camera or microphone permission is requested.
 
 The original pane starts the local, silent MP4 immediately and loops while the server
-warms up. It is labelled as a local preview. The dubbed pane receives newly translated,
+warms up. It is labelled as a local preview. A small fullscreen control at the bottom-right of the dubbed pane expands the full
+picture without cropping; click it again or press Esc to return. Fullscreen does not
+start media or change its timing. The dubbed pane receives newly translated,
 server-generated video and audio through Agora; it does not play a saved dub.
 The [approved recordings](https://sa-dev.agora.io/live-dub/review/ben2-palabra-selected-20261220/)
 remain unchanged for comparison. Browser rendering R&D is currently parked.
@@ -33,16 +35,22 @@ preview alignment, not a measured output lip-sync guarantee.
 
 Reference mode uses eight seconds of source delay and two seconds of render headroom.
 Source video and translated slots share that fixed delay. It does not change camera
-or channel defaults and cannot guarantee complete translated speech. The optional
+or channel defaults and cannot guarantee complete translated speech. First dubbed
+playback also waits for per-session model/RTC startup; first translated speech adds
+the source calibration lead. A roughly twenty-second cold start is consistent with
+these stages, but the running source/output delay is eight seconds. Cross-session
+model prewarming is not implemented. The optional
 API setting `reference_loop: false` retains finite EOF commitment; the studio loops
 and omits a finite source window. The worker has a bounded lifetime in either mode.
 
-Change a Palabra target while running. The current source utterance finishes and its
-translated playback drains; new old-target utterances are held out so continuous
-source playback cannot starve the switch. After the target is ready, a fresh 300ms
-source pause is required before accepting new speech. Skipped input is counted;
-switching does not restart video or clear calibration. Gemini retains its starting
-target. Stop closes the source publisher and the session; Start creates a new run.
+Change a Palabra target while running. Its new connection is prepared during the
+current source phrase, then handover uses a natural source pause. Earlier utterances
+retain their own provider streams and original audio slots, so playback does not
+need to drain before preparing/admitting the next target. No loop boundary is used.
+If preparation misses a whole source phrase, that input is counted as skipped rather
+than resumed in the middle of a word. The selected target still reaches the output
+through the fixed eight-second delay. Neither video nor calibration restarts. Gemini
+retains its starting target. Stop closes the source publisher and session.
 Clear scene explicitly recollects calibration without restarting translation.
 
 The source worker uses spawn/IPC rather than command-line credentials. Its native

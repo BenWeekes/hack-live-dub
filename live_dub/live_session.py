@@ -131,7 +131,8 @@ class LiveSession:
         self.slots.clock=self.now_sample
         self.slots.lookahead_samples=(self.headroom_ms+POSE_LEAD_MS)*RATE//1000
         self.continuation_ms=PALABRA_CONTINUATION_MS if provider=='palabra' else CONTINUATION_MS
-        # `language` is the target ready for playback; `wanted` is the one the viewer last chose.
+        # `language` is the ready source target; earlier owned streams can still drain.
+        # `wanted` is the target the viewer last chose.
         # `applying` is the target of an update that Palabra has not answered yet.
         self.wanted=language;self.applying=None;self.switch_error=None;self.switch_revision=0
         self.switch_wake=asyncio.Event();self.switch_events=deque(maxlen=64)
@@ -271,8 +272,9 @@ class LiveSession:
 
     def language_state(self):
         pending=self.wanted if self.wanted!=self.language else None
-        # With nothing left to play the update goes out on the next tick, so report it as applying.
-        phase=None if pending is None else 'applying' if self.applying==pending or self.phrase_finished() else 'draining'
+        # Slotted streams prepare in parallel with old playback. Legacy shared
+        # streams still have to drain before their in-place provider update.
+        phase=None if pending is None else 'applying' if isinstance(self.translator,SlottedTranslation) or self.applying==pending or self.phrase_finished() else 'draining'
         return dict(active=self.language,pending=pending,phase=phase,
             error=self.switch_error,switchable=list(self.switch_languages),revision=self.switch_revision,
             switches=self.counts['language_switches'],dropped_chunks=dict(getattr(self.translator,'dropped',None) or {}),
@@ -295,8 +297,8 @@ class LiveSession:
         return self.language_state()
 
     def on_target(self,language):
-        # Called from the provider receive loop at the acknowledgement, so the audio after it
-        # in the same stream is already the new target's.
+        # Slotted sessions call this at source handover; legacy adapters call it
+        # on acknowledgement. Earlier owned streams keep their existing PCM.
         self.language=language;self.counts['language_switches']+=1
         # Anything the resampler still holds is the previous target's and must not lead the next phrase.
         self.output_resampler=self.new_output_resampler()
@@ -324,11 +326,13 @@ class LiveSession:
                 slot=getattr(self.translator,'wait_command_slot',None)
                 if slot is not None:await slot()
                 if target!=self.wanted:continue
-                if not self.phrase_finished():
+                if not isinstance(self.translator,SlottedTranslation) and not self.phrase_finished():
                     await asyncio.sleep(.02);continue
                 self.applying=target;self.switch_event('applying',target)
                 try:
-                    await self.translator.set_target(target)
+                    if isinstance(self.translator,SlottedTranslation):
+                        if not await self.translator.set_target(target,lambda:self.wanted==target):continue
+                    else:await self.translator.set_target(target)
                     if self.language!=target:self.on_target(target)
                 except TargetRefused as error:
                     # The provider keeps its previous target, so the session carries on with it.
@@ -771,7 +775,7 @@ class LiveSession:
         timing['translation_voice']=getattr(self.translator,'voice_name',None)
         timing['source_language_hint']=getattr(self.translator,'source_hint',None)
         if isinstance(self.translator,SlottedTranslation):
-            timing['provider_streams']=dict(counts=dict(self.translator.counts),drops=dict(self.translator.dropped),errors=list(self.translator.errors))
+            timing['provider_streams']=dict(counts=dict(self.translator.counts),drops=dict(self.translator.dropped),errors=list(self.translator.errors),source_utterances=list(self.translator.source_utterances))
         timing['video_clock_events']=list(self.video_clock_events)
         return dict(video_recovery=dict(mode=self.video_recovery.mode),render_finish_lateness_p95_ms=float(np.percentile(self.render_lateness,95)) if self.render_lateness else None,id=self.id,provider=self.provider,language=self.language,latency=latency,epoch_ms=getattr(self,'epoch_ms',None),source_timing=timing,source_publish_offset_ms=self.video_source_anchor[1]*1000/RATE-(self.video_source_anchor[0]-self.epoch_ms) if self.video_source_anchor is not None and self.epoch_ms is not None else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,appearance_mode='progressive_skin' if getattr(self.args,'progressive_appearance',False) else 'baseline',appearance_history=self.appearance_history.report(),
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),

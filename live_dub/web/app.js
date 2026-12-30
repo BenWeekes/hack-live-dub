@@ -45,9 +45,9 @@ function showLanguage(state){
  const failed=state.error||(languageFailed?.revision===state.revision?{language:languageFailed.language,reason:'request'}:null);
  for(const o of select.options)o.textContent=languageName(o.value)+(o.value===state.pending?' — switching…':'');
  select.value=state.pending||state.active;select.setAttribute('aria-busy',String(!!state.pending));
- if(state.pending){note.dataset.phase='pending';note.textContent=state.phase==='applying'?`Switching to ${languageName(state.pending)}: applying the new target…`:`Switching to ${languageName(state.pending)} once the current ${active} phrase has finished playing…`}
+ if(state.pending){note.dataset.phase='pending';note.textContent=state.phase==='applying'?`Preparing ${languageName(state.pending)} for the next source pause…`:`Switching to ${languageName(state.pending)} once the current ${active} phrase has finished playing…`}
  else if(failed){note.dataset.phase='error';note.textContent=`Could not switch to ${languageName(failed.language)}: ${switchReasons[failed.reason]||'no confirmation'}. ${active} is still active; select ${languageName(failed.language)} again to retry.`}
- else if(state.switchable.length){note.dataset.phase='ready';note.textContent=state.switches?`${active} ready. Speak the next line.`:`${active} active. Select another language to switch after the current phrase.`}
+ else if(state.switchable.length){note.dataset.phase='ready';note.textContent=state.switches?`${active} selected. The next source phrase reaches the output after its ${(session?.source_video_delay_ms/1000||0).toFixed(1)}s delay.`:`${active} active. Select another language to switch after the current phrase.`}
  else{note.textContent='';delete note.dataset.phase}
  clearTimeout(languageTimer);if(state.pending&&session)languageTimer=setTimeout(poll,250);
  controls();
@@ -275,3 +275,17 @@ function renderAppearance(report){
 $('history-tab').onclick=()=>{$('history-panel').hidden=false;$('techniques-panel').hidden=true;$('history-tab').setAttribute('aria-pressed','true');$('techniques-tab').setAttribute('aria-pressed','false')};
 $('techniques-tab').onclick=()=>{$('history-panel').hidden=true;$('techniques-panel').hidden=false;$('history-tab').setAttribute('aria-pressed','false');$('techniques-tab').setAttribute('aria-pressed','true')};
 $('clear-history').onclick=()=>{for(const item of appearanceImages){if(item.url)URL.revokeObjectURL(item.url);item.figure.remove();}appearanceImages.length=0;};
+
+$('dubbed-fullscreen').onclick=async()=>{
+ const pane=$('dubbed-pane'),video=$('generated').querySelector('video');$('fullscreen-message').textContent='';
+ try{
+  if(document.fullscreenElement===pane)await document.exitFullscreen();
+  else if(pane.requestFullscreen)await pane.requestFullscreen();
+  else if(video?.webkitEnterFullscreen)video.webkitEnterFullscreen();
+  else $('fullscreen-message').textContent='Fullscreen is unavailable in this browser.';
+ }catch{$('fullscreen-message').textContent='Fullscreen could not open. Try the button again.';}
+};
+document.addEventListener('fullscreenchange',()=>{
+ const active=document.fullscreenElement===$('dubbed-pane'),label=active?'Exit fullscreen':'Fullscreen dubbed video';
+ $('dubbed-fullscreen').setAttribute('aria-pressed',String(active));$('dubbed-fullscreen').setAttribute('aria-label',label);$('dubbed-fullscreen').title=label;
+});
