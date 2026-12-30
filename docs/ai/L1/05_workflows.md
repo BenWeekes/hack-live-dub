@@ -96,3 +96,9 @@ For current server R&D, follow [the server mouth lab](../../server-mouth-lab.md)
 explicit frozen-bank replay with held-out source frames and identical processed
 French poses, raw-hash baseline/collection equality and protected-exterior checks.
 Keep opening trim separate, inspect photo seams and report actual interior use.
+
+The server lab also documents an opt-in 2025 Wikitongues close-up source fixture,
+with attribution/share-alike terms and a separate original-speech preview. Preserve
+native mouth detail for the next experiment, hold output resolution/poses constant,
+and keep source-only preview results separate from generated-mouth comparisons.
+[Close-up source](../../server-mouth-lab.md#close-up-source-fixture).

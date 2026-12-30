@@ -181,3 +181,30 @@ this shared two-core host, and Clear scene mid-speech needs new neutral observat
 The report exposes the latch/source sequence, actual photo and interior frame counts,
 and mesh/photo transition counts. A latched replay is labelled unsuitable for photo
 quality comparison. Full-frame and mouth-detail inspection remain acceptance gates.
+
+## Close-up source fixture
+
+[Daniel speaking English](https://wikitongues.org/videos/daniel_20250704_eng/) is a
+2025 Wikitongues oral-history video. The primary publisher specifies
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); preserve attribution,
+identify changes and share edited footage under the same licence. The
+[Wikimedia copy](https://commons.wikimedia.org/wiki/File:Daniel_speaking_English.webm)
+is 1080×1920 portrait with original speech. A 30-second source 5–35s excerpt is
+available on the [authenticated source preview](https://sa-dev.agora.io/live-dub/review/daniel-source-20261230/).
+It is a source fixture, without generated mouth or translation; it does not replace
+the shared live Ben reference or accepted recordings.
+
+Private preparation uses `.run/source-candidates/daniel-2025/first45.webm`, a stream
+copy of the original's first 45 seconds, and H.264/AAC transcodes the 5–35s excerpt
+without cropping or resizing. Seven independent CPU landmark checks at source
+5, 10, 15, 20, 25, 30 and 35 seconds find a single face; median native mouth width is
+about 200px. Checks, credit/licence and changes are recorded in the preview's
+`provenance.json`. Video and landmarks stay out of Git/export.
+
+The face is close, with natural expression and some head movement; facial stubble
+also provides a useful lip-boundary test. Keep native source detail available to
+appearance capture, and compare mesh/photo variants on identical output geometry,
+poses, audio and resolution. The larger native crop alone is not proof of improved
+synthesis. Downscaling the complete portrait into the live server's 640×360 landscape
+input would lose much of that advantage; a measured face-region rendering experiment
+is needed before adopting it as a live fixture.
