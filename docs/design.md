@@ -16,7 +16,7 @@ The subscriber SDK's common `RenderTimeMs` clock maps once to the session sample
 
 Translated audio is staged outside the immutable ledger. `commit_audio()` is the only production writer: the model pump and audio publisher both call it. If first audio is unavailable when the model must commit the slot start, the entire utterance is dropped. Speech never starts late or delays the next utterance. Delivery stalls produce silence within the existing slot; available remaining speech can resume within that slot. Unfinished tails are discarded at the slot end. A 10ms fade at known slot edges reduces cut clicks. A source-delay-plus-one-second pending-PCM backlog drops the remaining utterance; slot storage is bounded.
 
-The model commits through render headroom +240ms of audio lookahead. The hosted 1000ms headroom commits about 1240ms before public start, leaving 3.26 seconds for first provider audio at 4500ms delay, or 4.26 seconds in the Gemini 5500ms test configuration and 4.76 seconds at the Palabra 6000ms review setting. With this 4.5-second source clock, a 160ms-headroom configuration has a 4.1-second provider budget. There is no additional 1200ms Palabra continuation reserve on this path. Source VAD timing has 20ms granularity and may include onset/quiet classification error; this is not sample-perfect semantic alignment.
+The model commits through render headroom +240ms of audio lookahead. Its commitment horizon is also capped by the slowest PCM reader plus the eight-second retention limit minus one model quantum. A stalled publisher or inference worker therefore applies backpressure without enlarging the buffer, rewriting samples or skipping reader positions. `model_backpressure_cycles` exposes this condition. The hosted 1000ms headroom commits about 1240ms before public start, leaving 3.26 seconds for first provider audio at 4500ms delay, or 4.26 seconds in the Gemini 5500ms test configuration and 4.76 seconds at the Palabra 6000ms review setting. With this 4.5-second source clock, a 160ms-headroom configuration has a 4.1-second provider budget. There is no additional 1200ms Palabra continuation reserve on this path. Source VAD timing has 20ms granularity and may include onset/quiet classification error; this is not sample-perfect semantic alignment.
 
 `PcmLedger` retains committed bytes until both independent readers consume them, with equal-position hashes. A2C sees the same fades, silence and cuts as the publisher. Speech activity is derived from committed PCM, not received/dropped audio. No audio is rewritten after model read. Reports expose the committed voice end and explicit finite-window enforcement. The recording audio sample clock is anchored once to the published PCM energetic onset, because its observer PTS is not the preserved video clock; this is clock calibration, not time stretching.
 
@@ -79,3 +79,22 @@ Media trials can use a ten-second silent lead to finish face/provider warm-up be
 ## Experimental progressive exterior appearance
 
 The default live path still freezes its initial eight-sample neutral reference. `PassiveCompositor(progressive_appearance=True)` is a lab-only opt-in requiring explicit source-quiet context on each source-timed render; the public Start API does not enable it. It refines calibrated stable exterior skin after rendering while keeping geometry, articulated pose timing and lip core fixed. Drift is bounded against the initial material; learning pauses on uncertain/speaking input and clears with manual identity reset. Synchronous material application is not yet deadline-safe, so no live-quality claim or rollout follows from the paired replay. [Progressive appearance](progressive-appearance.md) owns gates, replay commands, measurements and remaining limits.
+
+## Translation connection cleanup
+
+Each utterance connection has one asynchronous cleanup owner shared by receive,
+target switching and shutdown. Concurrent disposal waits on the same shielded task;
+intentional target cleanup is skipped by the receive monitor. Completed cancelled
+warm-up tasks do not cancel that monitor. A pending Palabra change finishes the
+current source utterance, prevents new old-target admission and drains its playback.
+The new target waits for a fresh source pause, with skipped input counted explicitly.
+
+Closed sessions release their queued source frames, decoded observations, prepared
+composites/mattes, input audio, pending marks and ledger byte parts after readers
+stop. Reports preserve counters, committed positions and reader hashes; no stopped
+session retains the media heap into a new run. This matters under the shared memory
+high-water limit: reclaim stalls can otherwise look like a landmark timeout.
+
+Before loading another model/renderer, the controller detaches the closed session,
+collects its task cycles and, when glibc supports it, trims unused heap pages. This
+reclaims this process only; cgroup limits, GPU libraries and other services are unchanged.

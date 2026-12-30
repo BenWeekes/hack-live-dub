@@ -37,17 +37,21 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.temp.cleanup()
     async def test_reference_source_admission_and_explicit_start(self):
         from unittest.mock import AsyncMock
-        clip=SimpleNamespace(duration=20)
+        preview=Path(self.temp.name)/'preview.mp4';preview.write_bytes(b'0123456789')
+        clip=SimpleNamespace(duration=20,lead_seconds=3,preview=preview)
         with patch('live_dub.reference_source.ReferenceClip',return_value=clip):
             config=await self.client.get('/api/config',headers=self.headers)
             self.assertTrue((await config.json())['reference_available'])
+            self.assertEqual((await self.client.get('/reference-source.mp4')).status,401)
+            response=await self.client.get('/reference-source.mp4',headers=dict(self.headers,Range='bytes=0-3'))
+            self.assertEqual(response.status,206);self.assertEqual(await response.read(),b'0123')
             self.assertFalse(self.sessions)
-            result=await self.client.post('/api/start',headers=self.headers,json={'source':'reference','provider':'palabra','language':'fr','input':{'channel':'must-be-ignored'}})
+            result=await self.client.post('/api/start',headers=self.headers,json={'source':'reference','reference_loop':False,'provider':'palabra','language':'fr','input':{'channel':'must-be-ignored'}})
             self.assertEqual(result.status,200)
             session=self.sessions[-1]
             self.assertTrue(session.incoming.channel.startswith('live-dub-reference-'))
             self.assertEqual(session.incoming.browser_uid,'1104')
-            self.assertEqual(session.source_window,(10000,20000))
+            self.assertEqual(session.source_window,(3000,20000))
             self.assertEqual(session.args.palabra_source_delay_ms,8000)
             self.assertEqual(session.args.render_headroom_ms,2000)
             self.assertFalse(hasattr(self.args,'palabra_source_delay_ms'),'Reference defaults must not mutate other modes')
@@ -70,6 +74,30 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.get('/browser-baseline/arbitrary/',headers=self.headers)).status,404)
             self.assertFalse(self.sessions)
         finally:path.unlink();target.rmdir();target.parent.rmdir()
+
+    async def test_reference_loop_and_appearance_are_explicit_and_bounded(self):
+        preview=Path(self.temp.name)/'preview.mp4';preview.write_bytes(b'preview')
+        clip=SimpleNamespace(duration=20,lead_seconds=3,preview=preview)
+        with patch('live_dub.reference_source.ReferenceClip',return_value=clip):
+            for invalid in ({'appearance_mode':'invented'},{'reference_loop':'yes'}):
+                response=await self.client.post('/api/start',headers=self.headers,json={'source':'reference','provider':'palabra','language':'fr',**invalid})
+                self.assertEqual(response.status,400)
+            self.assertFalse(self.sessions)
+            response=await self.client.post('/api/start',headers=self.headers,json={'source':'reference','provider':'palabra','language':'fr','appearance_mode':'progressive_skin'})
+            self.assertEqual(response.status,200)
+            s=self.sessions[-1]
+            self.assertIsNone(s.source_window)
+            self.assertTrue(s.reference_loop);self.assertTrue(s.args.progressive_appearance)
+            self.assertFalse(getattr(self.args,'progressive_appearance',False))
+            s.work=Path(self.temp.name)/'history-session'
+            directory=s.work/'appearance-history';directory.mkdir(parents=True)
+            (directory/'0.jpg').write_bytes(b'jpeg')
+            s.appearance_history=SimpleNamespace(entries=[{'index':0}])
+            self.assertEqual((await self.client.get('/api/session/test/appearance/0.jpg')).status,401)
+            image=await self.client.get('/api/session/test/appearance/0.jpg',headers=self.headers)
+            self.assertEqual(await image.read(),b'jpeg')
+            self.assertEqual(image.headers['Cache-Control'],'private, no-store')
+            self.assertEqual((await self.client.get('/api/session/test/appearance/1.jpg',headers=self.headers)).status,404)
 
     async def test_pitch_and_reviewed_demo_do_not_start_media(self):
         pitch=await self.client.get('/pitch.html')

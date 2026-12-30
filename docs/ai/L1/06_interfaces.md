@@ -56,7 +56,12 @@ Mutations require the exact configured Origin. The server accepts one session gl
 
 `source: reference` on authenticated same-origin Start selects only the fixed prepared
 Ben fixture in a server-generated input channel. `/api/config.reference_available`
-controls admission. `POST /api/session/{id}/reference` explicitly begins its single
-replay after viewer joins; the session owns cleanup. [Source/timing](../../server-reference.md).
+controls admission. `POST /api/session/{id}/reference` explicitly begins its bounded
+loop after the output viewer joins; optional `preview_position_ms` aligns the local
+preview phase. `reference_loop: false` retains a finite replay. Reference Start accepts
+`appearance_mode: baseline|progressive_skin`; baseline is default. Authenticated
+`/reference-source.mp4` serves only the fixed original preview, and
+`/api/session/{id}/appearance/{index}.jpg` serves bounded private neutral material
+previews. The session owns publisher cleanup. [Source/timing](../../server-reference.md).
 `/browser-baseline/9aae0fa/` serves an allowlisted, prepared previous browser visual
 test behind the same authentication. It cannot serve arbitrary commits, files or weights.

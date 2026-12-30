@@ -22,7 +22,10 @@ This is an experimental, mostly frontal, single-face prototype. Broader coverage
 
 The [server reference test](https://sa-dev.agora.io/live-dub/?source=reference) publishes
 the supplied clip through Agora and generates a new dub on the server. It uses a
-ten-second calibration lead and an eight-second buffer; it does not play a saved dub.
+three-second server calibration lead and an eight-second buffer. The local original
+starts immediately and loops; Palabra can change target live. The server appearance
+lab keeps a fixed baseline and offers opt-in progressive skin updates with actual
+material history. It does not play a saved dub.
 [Source, preparation and timing](docs/server-reference.md).
 
 ## Run locally
@@ -62,6 +65,10 @@ This entry builds on an authorized existing facial-animation foundation and inco
 Project source uses the [MIT license](LICENSE), subject to [component exclusions and credits](NOTICE.md). Reference rendering assets and the supplied recording have separate permissions. A2C weights remain proprietary and external; commercial use requires an appropriate agreement with Trulience. See [included/excluded material](docs/scope.md).
 
 ## Next experiments
+
+Current R&D starts from the server renderer in the [reference lab](https://sa-dev.agora.io/live-dub/?source=reference),
+with fixed baseline, opt-in progressive exterior skin and actual material history.
+Browser rendering experiments below are preserved for comparison and currently parked.
 
 The [browser pipeline test](https://sa-dev.agora.io/live-dub/browser-test.html) runs
 local video decoding, face tracking, neutral capture and a WebGPU video pass, with an

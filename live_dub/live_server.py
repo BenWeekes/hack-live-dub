@@ -7,6 +7,7 @@ import re
 import time
 import secrets
 import copy
+import gc
 from urllib.parse import urlsplit
 import asyncio
 from contextlib import suppress
@@ -95,7 +96,11 @@ def create_app(args):
             if source_kind=='reference':
                 clip=reference_clip()
                 incoming=select_channel({'input':{'channel':'live-dub-reference-'+secrets.token_hex(6),'source_uid':'1101','browser_uid':'1104','observer_uid':'1103'}},args,'channel')
-                source_window=(10000,round(clip.duration*1000))
+                appearance_mode=data.get('appearance_mode','baseline')
+                if appearance_mode not in ('baseline','progressive_skin'):raise ValueError('Unsupported appearance technique')
+                reference_loop=data.get('reference_loop',True)
+                if not isinstance(reference_loop,bool):raise ValueError('Reference loop must be boolean')
+                source_window=None if reference_loop else (clip.lead_seconds*1000,round(clip.duration*1000))
             else:incoming=select_channel(data,args,source_kind)
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
         try:host=snapshot()
@@ -104,15 +109,27 @@ def create_app(args):
         if reason:raise web.HTTPServiceUnavailable(text=reason)
         state['starting']=True;s=None
         try:
+            if state['session'] is not None:
+                # Drop the closed task/session cycles before loading another
+                # renderer/model under the shared memory high-water limit.
+                state['session']=None
+                def reclaim_closed_session():
+                    gc.collect()
+                    import ctypes
+                    try:ctypes.CDLL(None).malloc_trim(0)
+                    except (AttributeError,OSError):pass
+                await asyncio.to_thread(reclaim_closed_session)
             session_args=args
             if source_kind=='reference':
                 session_args=copy.copy(args)
+                session_args.progressive_appearance=appearance_mode=='progressive_skin'
                 session_args.render_headroom_ms=2000
                 session_args.palabra_source_delay_ms=8000
                 session_args.gemini_source_delay_ms=8000
             s=LiveSession(session_args,provider,language,source_kind,incoming);s.source_window=source_window;state['session']=s
             if source_kind=='reference':
                 from .reference_source import ReferencePublisher
+                s.reference_loop=reference_loop
                 s.reference_source=ReferencePublisher(s,clip)
             s.set_video_recovery(recovery)
             startup=asyncio.create_task(s.start())
@@ -137,7 +154,12 @@ def create_app(args):
     async def play_reference(request):
         origin(request);s=session(request)
         if s.closed or not getattr(s,'reference_source',None):raise web.HTTPBadRequest(text='No active reference source')
-        try:return web.json_response(await s.reference_source.start())
+        try:
+            data=await request.json()
+            if not isinstance(data,dict) or set(data)-{'preview_position_ms'}:raise ValueError('Expected preview position only')
+            position=data.get('preview_position_ms')
+            if position is not None and (isinstance(position,bool) or not isinstance(position,(int,float)) or not 0<=position<=40000):raise ValueError('Invalid preview position')
+            return web.json_response(await s.reference_source.start(position))
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
         except asyncio.CancelledError:
             await s.close();raise
@@ -159,7 +181,7 @@ def create_app(args):
 
     async def config(request):
         authorize(request)
-        try:reference_clip();reference_available=True
+        try:reference_available=reference_clip().preview.is_file()
         except ValueError:reference_available=False
         return web.json_response(dict(reference_available=reference_available,video_recovery_modes=list(MODES),app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,provider_languages={'palabra':list(DELTA2_TARGETS) if getattr(args,'palabra_model','standard')=='delta2' else list(LANGUAGES),'gemini':list(LANGUAGES)},palabra_model=getattr(args,'palabra_model','standard'),login_mode='site' if proxy_authenticated(request) else 'code'))
     async def stop(request):
@@ -207,6 +229,22 @@ def create_app(args):
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
         if s.closed:raise web.HTTPConflict(text='Session is closed')
         return web.json_response(s.set_video_recovery(mode))
+
+    async def appearance_image(request):
+        authorize(request);s=session(request)
+        index=request.match_info['index']
+        if not re.fullmatch(r'[0-9]{1,2}',index):raise web.HTTPNotFound()
+        if not hasattr(s,'appearance_history') or int(index)>=len(s.appearance_history.entries):raise web.HTTPNotFound()
+        path=s.work/'appearance-history'/f'{int(index)}.jpg'
+        if not path.is_file():raise web.HTTPNotFound()
+        return web.FileResponse(path,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+    async def reference_preview(request):
+        authorize(request)
+        try:clip=reference_clip()
+        except ValueError:raise web.HTTPNotFound() from None
+        if not clip.preview.is_file():raise web.HTTPNotFound()
+        return web.FileResponse(clip.preview,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
     async def browser_baseline(request):
         authorize(request)
@@ -288,6 +326,7 @@ def create_app(args):
 
     app.cleanup_ctx.append(lifetime)
     app.router.add_get('/api/config',config)
+    app.router.add_get('/reference-source.mp4',reference_preview)
     app.router.add_post('/api/browser-token',browser_token)
     app.router.add_post('/api/browser-token/{id}/stop',browser_token_stop)
     app.router.add_post('/api/start',start);app.router.add_get('/api/session/{id}',status)
@@ -298,6 +337,7 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/recovery',video_recovery)
     app.router.add_post('/api/session/{id}/source-window',bind_source_window)
     app.router.add_post('/api/session/{id}/reference',play_reference)
+    app.router.add_get('/api/session/{id}/appearance/{index}.jpg',appearance_image)
     app.router.add_get('/review/{batch}/',review)
     app.router.add_get('/review/{batch}/{file}',review)
     app.router.add_get('/yi-demo.mp4',demo)

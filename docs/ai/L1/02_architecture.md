@@ -67,7 +67,7 @@ Optional provider-local duration fitting sits between staged provider PCM and im
 
 Valid publisher timestamps preserve cadence, checked against recent active-video frame periods and common SDK timestamp deltas. Static warm-up gaps cannot teach the active-video cadence; bounded rejection events expose clock repairs. Rejecting one bad metadata timestamp never rebases every later frame. A verified-cadence fallback avoids squeezing a burst of frames into a few milliseconds; the original anchor still binds finite-source EOF. The hosted review uses fixed 5500ms for Gemini and 6000ms for Palabra; both its slots and video use that same session value.
 
-The live default retains its initial neutral reference. A default-off `progressive_appearance` compositor option and operator CLI flag can refine calibrated stable exterior material from explicitly source-timed quiet observations, with frozen geometry and protected lip core. A single bounded CPU worker calculates material changes; only the render owner uploads them, after generation, identity and source-time checks. The public API cannot enable it. Paced native timing and perceptual benefit remain rollout gates. [Progressive appearance](../../progressive-appearance.md) owns this experimental path.
+The live default retains its initial neutral reference. A default-off `progressive_appearance` compositor option and operator CLI flag can refine calibrated stable exterior material from explicitly source-timed quiet observations, with frozen geometry and protected lip core. A single bounded CPU worker calculates material changes; only the render owner uploads them, after generation, identity and source-time checks. The reference-only Start selector can explicitly enable it; camera/channel defaults remain off. Paced native timing and perceptual benefit remain rollout gates. [Progressive appearance](../../progressive-appearance.md) owns this experimental path.
 
 The local WebGL2 experiment replays cached articulation on a canonical demonstration rig; tracking, inference, face compositing and RTC remain outside that browser slice. Its client bundle is loopback-only. The separate default-off calibrated-size experiment changes one post-calibration admission check while retaining frontal/support guards. These experiments do not change the hosted pipeline defaults; their owners describe measured boundaries and remaining gates.
 
@@ -97,8 +97,16 @@ The default mesh and current-scene support remain. A frozen-bank held-out compar
 is separate from the accepted recordings. [Image-bank scope](../../browser-mouth-bank.md).
 
 The studio reference source is a server-owned encoded Agora publisher in an isolated
-spawned worker. It has fixed private input, silent calibration lead, finite EOF and
-an eight-second buffer/two-second render headroom; camera/channel defaults remain.
+spawned worker. It has fixed private input, three-second silent calibration lead,
+looping playback and an eight-second buffer/two-second render headroom. A local silent
+original preview starts immediately; generated output still arrives through Agora.
+Reference tracking retains its configured delegate and normal watchdog; output
+delay stays fixed. Stop releases media buffers before another session starts.
+Camera/channel defaults remain. Material history records actual neutral rendered
+revisions; progressive exterior learning is reference-only and opt-in.
 [Reference owner](../../server-reference.md). Browser canonical colour uses premultiplied
 alpha consistently, with tooth shadow preservation and default-off image collection;
 a pinned earlier visual test is available for regression checks.
+
+Model commitment respects the slowest ledger reader plus bounded retention capacity;
+publication/inference stalls cannot grow the immutable eight-second PCM buffer.

@@ -754,7 +754,7 @@ class PassiveCompositor:
         if newest is not None:
             self.mixer.discard_before(newest-2000)
 
-    def render(self, bgr, source_frame_id, output_ms, source_time_ms=None, speech_active=True, source_quiet=None, appearance_time_ms=None):
+    def render(self, bgr, source_frame_id, output_ms, source_time_ms=None, speech_active=True, source_quiet=None, appearance_time_ms=None, appearance_skip=False):
         self.worker._owner()
         if bgr.shape != (self.height, self.width, 3):
             raise ValueError('Resolution change requires passive compositor reset')
@@ -786,7 +786,9 @@ class PassiveCompositor:
         if getattr(self.worker,'progressive_appearance',False):
             old_revision=self.worker.appearance_applied_revision
             appearance_ms=appearance_time_ms if appearance_time_ms is not None else (round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms))
-            status['appearance']=self.worker.refine_appearance(bgr,appearance_ms,source_quiet,status)
+            if appearance_skip and source_quiet is True and status.get('mouth_replaced'):
+                status['appearance']=dict(self.worker.appearance_report or {},sampling_skipped='verified_flow_frame')
+            else:status['appearance']=self.worker.refine_appearance(bgr,appearance_ms,source_quiet,status)
             if self.worker.appearance_applied_revision!=old_revision:
                 self.neutral_frame=None;self.neutral_alpha=None;self.neutral_revision+=1
         rendered_id = (round(status['held_source_ms']*self.fps/1000) if source_time_ms is None else None) if status.get('observation_held') else source_frame_id

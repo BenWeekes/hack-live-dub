@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import shutil
 
 
 def prepare_encoded(directory,lead=3):
@@ -46,6 +47,7 @@ def main():
         subprocess.run(base+['-vn','-ac','1','-ar','48000','-f','s16le','-y',str(directory/'audio.pcm')],check=True)
         subprocess.run(base+['-vf',filter,'-c:v','libx264','-preset','veryfast','-crf','22','-threads','1',
             '-filter_threads','1','-c:a','aac','-movflags','+faststart','-y',str(review/name_mp4)],check=True)
+    shutil.copyfile(review/'source.mp4',root/'.run'/'ben2-fixture'/'preview.mp4')
     if args.encoded_source:
         prepare_encoded(root/'.run'/'ben2-fixture',args.lead)
     print('Prepared bounded room/face source fixtures under ignored .run')

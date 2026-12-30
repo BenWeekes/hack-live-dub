@@ -1,61 +1,126 @@
 # Live server reference clip
 
 The main studio offers **Ben reference clip · server generation** when its fixed
-private source fixture is prepared. The [reference link](https://sa-dev.agora.io/live-dub/?source=reference)
+private fixture is prepared. The [reference link](https://sa-dev.agora.io/live-dub/?source=reference)
 preselects it without starting media. Select Palabra Delta2 and French, Spanish or
 German, then press Start. No camera or microphone permission is requested.
 
-This is new cloud translation, local server A2C and server GPU compositing over real
-Agora media. It is separate from the browser test's cached articulation/audio replay
-and from the [approved recordings](https://sa-dev.agora.io/live-dub/review/ben2-palabra-selected-20261220/).
-Those recordings remain unchanged and are the appearance comparison, not the studio's
-source or generated output.
+The original pane starts the local, silent MP4 immediately and loops while the server
+warms up. It is labelled as a local preview. The dubbed pane receives newly translated,
+server-generated video and audio through Agora; it does not play a saved dub.
+The [approved recordings](https://sa-dev.agora.io/live-dub/review/ben2-palabra-selected-20261220/)
+remain unchanged for comparison. Browser rendering R&D is currently parked.
 
 ## Source and timing
 
-An independent spawned worker publishes the prepared no-B-frame H.264 source and
-48kHz mono PCM into a fresh private Agora input channel. The normal native subscriber,
-provider, source-slot ledger, model, renderer and output publisher handle it. The
-browser subscribes to the original and generated channels. Only the full scene is
-shown; the configured internal face-processing region remains active.
+An independent spawned worker publishes no-B-frame H.264 and 48kHz mono PCM into
+a fresh private Agora input channel. The normal subscriber, source-slot ledger,
+translation provider, A2C and server GPU compositor produce the output channel.
+The complete camera scene remains visible; the internal face-processing region
+changes tracking detail, not displayed framing. Reference mode retains the configured landmark
+delegate and GPU renderer. Reference tracking uses at most the first twelve
+source frames at full cadence after Start/Clear scene, then full observations at
+about 10Hz with independently verified current-frame recovery. It does not track
+every warm-up frame while waiting for delayed rendered calibration.
 
-The source has ten seconds of silent, still calibration lead, then the complete
-20.884-second input, and a silent last-frame tail. Reference mode uses an eight-second
-source delay and two seconds of rendering headroom; the tail includes two extra seconds
-past that delay. Source onset, translated slots and video timestamps keep the same
-clock. The finite source window limits speech commitment at the known EOF. This
-longer buffer is specific to reference mode and does not change camera/channel defaults.
-It is not a provider-latency or complete-translation guarantee.
+The source has three seconds of silent calibration lead, then loops the complete
+20.884-second clip within the three-minute session limit, including startup. The
+original preview continues during startup. Its playback position is sent when the
+server publisher starts; the server enters that phase on the preceding video IDR
+during warm-up, and sends source audio from that phase after warm-up. The preview
+uses the acknowledged epoch/offset for bounded drift correction. This is approximate
+preview alignment, not a measured output lip-sync guarantee.
 
-Each Start creates one replay; choose the next language and start again after it ends.
-Clear scene retains translation but recollects calibration, so it is best used before
-speech. Stop, reset, cancellation, disconnect, startup failure and the session lifetime
-own both the source worker and its native publisher. The parent uses spawn/IPC rather
-than command-line credentials; native private files retain the existing 0600 policy.
-No path, file, channel, credentials or alternate source can be supplied to this mode.
+Reference mode uses eight seconds of source delay and two seconds of render headroom.
+Source video and translated slots share that fixed delay. It does not change camera
+or channel defaults and cannot guarantee complete translated speech. The optional
+API setting `reference_loop: false` retains finite EOF commitment; the studio loops
+and omits a finite source window. The worker has a bounded lifetime in either mode.
+
+Change a Palabra target while running. The current source utterance finishes and its
+translated playback drains; new old-target utterances are held out so continuous
+source playback cannot starve the switch. After the target is ready, a fresh 300ms
+source pause is required before accepting new speech. Skipped input is counted;
+switching does not restart video or clear calibration. Gemini retains its starting
+target. Stop closes the source publisher and the session; Start creates a new run.
+Clear scene explicitly recollects calibration without restarting translation.
+
+The source worker uses spawn/IPC rather than command-line credentials. Its native
+private files retain 0600 permissions. The API accepts no arbitrary input file,
+channel, token or path for reference mode.
+
+## Appearance lab
+
+**Baseline** preserves the established renderer and freezes material after calibration.
+**Progressive skin experiment** is an explicit reference-only Start option. It uses
+source-timed quiet/neutral full observations to refine bounded exterior skin; lip core,
+teeth, cavity and geometry remain protected. There is no established perceptual gain.
+See [progressive appearance](progressive-appearance.md) for its guards.
+
+Appearance history contains actual neutral canonical rendered material previews,
+keyed by identity and applied revision: initial calibration, then accepted skin
+updates if any. It is not a source-thumbnail bank or a score. Zero updates is a valid
+result. Up to 24 JPEGs are kept per session behind authenticated routes; the page
+retains up to 48 loaded thumbnails across runs until Clear history/reload. Clear
+history affects the display only. Clear scene creates a new identity.
+
+The Techniques tab separates implemented skin refinement from future photographed
+mouth banks and interior reconstruction. Gaussian splats remain parked. Replaying
+the same clip supplies repeated evidence, not new detail or proof of improvement.
 
 ## Preparation and verification
 
-Run the existing `scripts/prepare_media_trial.py --source <operator-video> --encoded-source --lead 10`
-inside `mouth-live.slice`. The fixed `.run/ben2-fixture/audio.pcm` and
-`padded-lead10.h264` must agree in duration and remain outside Git. `/api/config`
-reports `reference_available`; unavailable installations keep the source option disabled.
-The authenticated same-origin `POST /api/session/{id}/reference` starts it only after
-the viewer has joined. Start alone creates no reference playback.
+Run `scripts/prepare_media_trial.py --source <operator-video> --encoded-source --lead 3`
+inside `mouth-live.slice`. Fixed `.run/ben2-fixture/{audio.pcm,padded.h264,preview.mp4}`
+remain outside Git. The preview is the normalized original. `/api/config` reports
+`reference_available`; missing installations disable the option. Authenticated,
+same-origin `POST /api/session/{id}/reference` starts the publisher after the output
+viewer joins, accepting only an optional bounded `preview_position_ms`.
 
-Use replacement counts, original-return runs, missed deadlines, source-clock resets,
-provider output and received frames to assess a test. A successful RTC connection or
-30 received FPS is not a quality pass. Preserve approved recordings, inspect actual
-mouth/boundary pixels and compare fixed source times. On the shared two-core host,
-a headless Chrome client competes with the server; run browser and native trials
-sequentially and disclose the client/resource conditions.
+Assess both visible panes, original looping, received generated frames, replacement
+counts, original-return runs, clock resets, provider drops and repeat Start/Stop.
+Transport FPS alone is not a quality pass. Inspect mouth and boundary pixels and
+compare fixed source times. All native/Chrome workers share the host's two-core
+slice; a headless local viewer competes with server work. Run browser/native trials
+sequentially and disclose those conditions.
 
-## Measured reference run
+## Earlier finite-source measurement
 
-The isolated encoded-source/native-receiver French Palabra check at eight-second delay
-received 987 video frames and achieved 977 fresh replacements in 980 frames after
-calibration (99.69%), with no media error. All seven source utterances were admitted;
-about 68ms of tail samples were discarded. This is a received-output/counter check,
-not independent STT, a complete-speech guarantee or proof of equal subjective quality
-to the approved six-second recordings. The lower-delay trials had substantially worse
-coverage and remain private failures rather than selected quality results.
+An isolated encoded-source/native-receiver French Palabra check at eight-second delay
+received 987 frames, with 977 fresh replacements in 980 post-calibration frames
+(99.69%), no media error and seven admitted source utterances. About 68ms of tail
+samples were discarded. This predates looping and is a transport/counter check,
+not independent STT, complete speech or proof of equal subjective quality to the
+approved recordings. Lower-delay failures remain private.
+
+## Looping reference verification
+
+The isolated native French Palabra loop test received 1,022 video frames and
+1,975,200 audio samples. It reported 998 fresh replacements in 998 post-calibration
+frames, one source-audio clock anchor and no media error. Median render time was
+28.6ms. This GPU-tracker trial verifies one bounded loop run and generated-frame ownership on this host;
+it does not establish translation completeness, lip-sync accuracy or a progressive
+appearance gain. A headless Chrome viewer in the same two-core slice substantially
+reduced coverage, so its successful controls/preview checks are not a capacity result.
+
+Shutdown explicitly releases queued source frames, decoded observations, pending
+composites/mattes, model marks, input audio and retained PCM after media readers
+stop. Closed reports keep counters and reader hashes. This prevents the next run
+from retaining the previous media heap under the shared memory limit. Before the next model/renderer loads, the controller drops the closed session,
+collects its task cycles and returns unused glibc heap pages where supported.
+Reference mode retains its configured delegate and ordinary tracking guard.
+
+The selected cleanup path completed consecutive native baseline/progressive runs
+without a session error. Baseline received 868 frames, switched French to Spanish
+and reported 92.94% post-calibration fresh replacements (100% in its final window).
+The following short progressive run received 337 frames with 100% post-calibration
+fresh replacements. Each supplied its actual initial material preview; neither
+established an accepted skin update or perceptual gain. These are bounded shared-host
+trials, not a guarantee of continuous replacement or complete translated speech.
+
+The authenticated browser check also completed two consecutive sessions: immediate
+original preview, original wrap, actual RTC video in the dubbed pane, loaded material
+JPEGs and a French-to-Spanish change. Its same-host Chrome workload had very low
+fresh-replacement coverage, so this is a controls/lifecycle check only. The history's
+calibration count comes from the current identity's renderer state, independently
+of a transient original-only published frame.

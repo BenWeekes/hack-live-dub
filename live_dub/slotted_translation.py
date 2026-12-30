@@ -27,6 +27,7 @@ class Connection:
     sender: object = None
     closed: bool = False
     last_warm_silence: float = 0
+    cleanup: object = None
 
 
 class SlottedTranslation:
@@ -39,7 +40,7 @@ class SlottedTranslation:
         self.factory,self.slots,self.language=factory,slots,language
         self.now_sample,self.on_caption=now_sample,on_caption
         self.connections=[];self.warm=[];self.current=None;self.opening=None
-        self.serial=0;self.quiet=0;self.closed=False;self.switching=False
+        self.serial=0;self.quiet=0;self.closed=False;self.switching=False;self.drain_for_switch=False;self.wait_source_pause=False;self.switch_quiet=0
         self.counts=Counter();self.dropped=Counter();self.heard=deque(maxlen=3)
         self.errors=deque(maxlen=16)
         self.model=self.model_name=None;self.input_chunk_ms=20
@@ -133,6 +134,11 @@ class SlottedTranslation:
         if c is not None:self.slots.progress(c.key,c.source_end,final=True)
         self.quiet=0;self.heard.clear()
 
+    def set_switch_pending(self,pending):
+        if self.drain_for_switch and not pending and self.current is None:
+            self.wait_source_pause=True;self.switch_quiet=0
+        self.drain_for_switch=bool(pending)
+
     async def send_at(self,pcm,source_sample):
         if self.closed:return
         c=self.current
@@ -141,6 +147,12 @@ class SlottedTranslation:
             self.finish();c=None
         samples=np.frombuffer(pcm,'<i2').astype('f4')
         voiced=bool(len(samples) and np.sqrt(np.mean(samples*samples))>160)
+        if c is None and (self.drain_for_switch or self.wait_source_pause):
+            self.heard.clear();self.dropped['language_switch_input_samples']+=len(samples)*3
+            if self.wait_source_pause and not self.drain_for_switch:
+                self.switch_quiet=0 if voiced else self.switch_quiet+len(samples)*3
+                if self.switch_quiet>=RATE*3//10:self.wait_source_pause=False
+            return
         self.heard.append((source_sample,pcm,voiced))
         if c is None and sum(item[2] for item in self.heard)>=2:
             source_start=next(item[0] for item in self.heard if item[2])
@@ -189,10 +201,11 @@ class SlottedTranslation:
         while not self.closed:
             if self.opening and self.opening.done():
                 task,self.opening=self.opening,None
-                await task
+                if not task.cancelled():await task
             if self.current is not None and self.now_sample()-self.current.source_end>RATE//2:
                 self.counts['source_watchdog_splits']+=1;self.finish()
             for c in list(self.connections):
+                if c.closed:continue
                 dead=any(task is not None and task.done() for task in (c.receiver,c.sender))
                 if dead:
                     for stage,task in [('receive',c.receiver),('send',c.sender)]:
@@ -213,7 +226,14 @@ class SlottedTranslation:
             await asyncio.sleep(.02)
 
     async def dispose(self,c):
-        c.closed=True
+        # Receive, target switching and shutdown can discover the same closed
+        # stream together. One owner closes the adapter; callers share completion.
+        if c.cleanup is None:
+            c.closed=True
+            c.cleanup=asyncio.create_task(self.dispose_once(c))
+        await asyncio.shield(c.cleanup)
+
+    async def dispose_once(self,c):
         for task in (c.receiver,c.sender):
             if task:task.cancel()
         await asyncio.gather(*(t for t in (c.receiver,c.sender) if t),return_exceptions=True)

@@ -95,3 +95,6 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
 - `prepare_browser_baseline.py`, `check_browser_regression.cjs`,
   `replay_browser_regression.cjs` and `build_browser_regression_review.py`: pinned
   visual baseline and identical-input GPU boundary/interior checks.
+
+- `appearance_history.py`: bounded private neutral-render previews, identity/revision
+  deduplication and image-free report metadata. [Server lab](../../server-reference.md).

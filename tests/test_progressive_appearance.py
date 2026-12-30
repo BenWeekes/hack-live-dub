@@ -47,8 +47,22 @@ class ProgressiveAppearanceChecks(unittest.TestCase):
         x=np.arange(256,dtype='f4')[:,None].repeat(3,axis=1)
         np.testing.assert_allclose(to_srgb(to_linear(x)),x,atol=4e-5)
 
+    def test_sparse_full_detections_keep_dwell_but_long_gaps_reset(self):
+        a,b=self.make();candidate=b.copy();candidate[15:]+=10
+        for t in (0,100,233,333,433):self.feed(a,candidate,t)
+        self.assertGreater(a.revision,0)
+        a,b=self.make()
+        for t in (0,100,300,400):self.feed(a,candidate,t)
+        self.assertEqual(a.revision,0)
+
 
 class NeutralMotionChecks(unittest.TestCase):
+    def test_full_detection_cadence_survives_a_single_133ms_period(self):
+        w=NeutralMotionWindow();points=np.zeros((4,2))
+        for t in (0,100,233):value=w.observe(points,t,40)
+        self.assertEqual(value,0)
+        self.assertTrue(np.isinf(w.observe(points,434,40)))
+
     def test_noisy_stillness_and_real_motion_are_distinguished(self):
         rng=np.random.default_rng(92);still=NeutralMotionWindow();moving=NeutralMotionWindow()
         base=np.zeros((20,2),np.float32)

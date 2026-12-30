@@ -2,6 +2,7 @@
 import asyncio
 import re
 import multiprocessing
+import math
 import os
 import signal
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 from .agora_transport import AgoraTransport
 from .channel import rtc_token
 
-LEAD_SECONDS=10
+LEAD_SECONDS=3
 TAIL_SECONDS=8
 FPS=30
 RATE=48000
@@ -20,8 +21,10 @@ RATE=48000
 class ReferenceClip:
     def __init__(self, directory):
         self.directory=Path(directory)
-        self.video=self.directory/'padded-lead10.h264'
+        self.video=self.directory/'padded.h264'
+        self.lead_seconds=LEAD_SECONDS
         self.audio=self.directory/'audio.pcm'
+        self.preview=self.directory/'preview.mp4'
         if not self.video.is_file() or not self.audio.is_file():
             raise ValueError('Prepared reference clip is unavailable')
         size=self.audio.stat().st_size
@@ -46,16 +49,20 @@ class ReferencePublisher:
         self.session,self.clip=session,clip
         self.transport=None;self.task=None;self.closed=False;self.started=False
 
-    async def start(self):
+    async def start(self,preview_position_ms=None):
         if self.closed or self.started:raise ValueError('Reference source already started or closed')
-        self.started=True
+        self.started=True;requested=time.monotonic()
         s=self.session;incoming=s.input_channel
         settings=dict(mode='publish',encoded_video=True,app_id=incoming.app_id,channel=incoming.channel,
             uid=incoming.source_uid,remote_uid='0',string_uids=False,
             token=rtc_token(s.args.app_id,s.args.certificate,incoming.channel,incoming.source_uid,publisher=True),
-            width=640,height=360,fps=FPS,seconds=90)
+            width=640,height=360,fps=FPS,seconds=180)
         self.tail_seconds=max(TAIL_SECONDS,s.source_video_delay_ms//1000+2)
         settings['_tail_seconds']=self.tail_seconds
+        settings['_loop']=bool(getattr(s,'reference_loop',False))
+        settings['_media_seconds']=max(1,int(s.remaining_seconds())-3)
+        settings['_preview_position_ms']=preview_position_ms
+        settings['_requested_mono']=requested
         context=multiprocessing.get_context('spawn')
         parent,child=context.Pipe(duplex=False);self.connection=parent
         self.process=context.Process(target=_worker,args=(str(self.clip.directory),str(s.args.binary),
@@ -67,10 +74,12 @@ class ReferencePublisher:
             if parent.poll():
                 message=parent.recv()
                 if 'epoch_ms' not in message:raise RuntimeError('Reference publisher failed')
-                s.bind_source_window(message['epoch_ms'])
+                if s.source_window is not None:s.bind_source_window(message['epoch_ms'])
+                self.info=dict(message,loop=settings['_loop'],duration_seconds=self.clip.duration)
                 self.task=asyncio.create_task(self.monitor(),name='reference-publisher')
                 return dict(lead_seconds=LEAD_SECONDS,duration_seconds=self.clip.duration,
-                            tail_seconds=self.tail_seconds,start_epoch_ms=message['epoch_ms'])
+                            tail_seconds=self.tail_seconds,start_epoch_ms=message['epoch_ms'],server_now_ms=int(time.time()*1000),
+                            loop=settings['_loop'],content_offset_seconds=message.get('content_offset_seconds',0))
             if not self.process.is_alive():raise RuntimeError('Reference publisher exited')
             await asyncio.sleep(.1)
         raise TimeoutError('Reference publisher startup timeout')
@@ -84,17 +93,33 @@ class ReferencePublisher:
             asyncio.create_task(self.session.close())
 
     async def run(self,frames,pcm,epoch,epoch_ms):
-        total=LEAD_SECONDS+self.clip.duration+getattr(self,'tail_seconds',TAIL_SECONDS)
+        loop=getattr(self,'loop',False)
+        total=getattr(self,'media_seconds',150) if loop else LEAD_SECONDS+self.clip.duration+getattr(self,'tail_seconds',TAIL_SECONDS)
+        offset=getattr(self,'content_offset_seconds',0)
+        lead_frames=LEAD_SECONDS*FPS
+        content_count=max(1,len(frames)-lead_frames-5*FPS)
+        # Enter an arbitrary preview phase on its preceding IDR, during warm-up.
+        transition=math.ceil((LEAD_SECONDS-(offset-math.floor(offset)))*FPS-1e-7)
         async def video():
             for index in range(round(total*FPS)):
                 await asyncio.sleep(max(0,epoch+index/FPS-time.monotonic()))
                 stamp=epoch_ms+round(index*1000/FPS)
-                await self.transport.send(2,frames[min(index,len(frames)-1)],stamp,stamp,640,360)
+                position=index/FPS-LEAD_SECONDS
+                if index<transition:frame_index=min(index,len(frames)-1)
+                elif not loop and position>=self.clip.duration:frame_index=len(frames)-1
+                else:
+                    phase=(offset+position)%self.clip.duration
+                    frame_index=lead_frames+min(content_count-1,int(phase*FPS+1e-7))
+                await self.transport.send(2,frames[frame_index],stamp,stamp,640,360)
         async def audio():
             for index in range(round(total*100)):
                 await asyncio.sleep(max(0,epoch+index*.01-time.monotonic()))
-                offset=(index-LEAD_SECONDS*100)*960
-                data=pcm[offset:offset+960] if 0<=offset<len(pcm) else b''
+                sample=(index-LEAD_SECONDS*100)*480
+                if sample<0 or (not loop and sample>=len(pcm)//2):data=b''
+                else:
+                    start=(sample+round(offset*RATE))%(len(pcm)//2)*2
+                    data=pcm[start:start+960]
+                    if loop and len(data)<960:data+=pcm[:960-len(data)]
                 stamp=epoch_ms+index*10
                 await self.transport.send(1,data.ljust(960,b'\0'),stamp,stamp,RATE,1)
         jobs=[asyncio.create_task(video()),asyncio.create_task(audio())]
@@ -132,19 +157,22 @@ def _worker(directory,binary,work,library,settings,connection):
     os.setsid()
     async def run():
         tail=settings.pop('_tail_seconds',TAIL_SECONDS)
+        loop=settings.pop('_loop',False);media_seconds=settings.pop('_media_seconds',150)
+        preview_position=settings.pop('_preview_position_ms',None);requested=settings.pop('_requested_mono',time.monotonic())
         transport=AgoraTransport(binary,work,settings,library)
-        task=asyncio.current_task();loop=asyncio.get_running_loop()
-        loop.add_signal_handler(signal.SIGTERM,task.cancel)
+        task=asyncio.current_task();event_loop=asyncio.get_running_loop()
+        event_loop.add_signal_handler(signal.SIGTERM,task.cancel)
         clip=ReferenceClip(directory)
         try:
             frames=clip.video_frames();pcm=clip.audio.read_bytes()
             await transport.start()
             epoch=time.monotonic()+1;epoch_ms=int(time.time()*1000)+1000
-            connection.send({'epoch_ms':epoch_ms})
+            content_offset=0 if preview_position is None else (preview_position/1000+epoch+LEAD_SECONDS-requested)%clip.duration
+            connection.send({'epoch_ms':epoch_ms,'content_offset_seconds':content_offset})
             # Feed media in this worker; the controller only owns lifetime and slots.
             class Owner:
                 closed=True
-            feeder=ReferencePublisher(Owner(),clip);feeder.transport=transport;feeder.tail_seconds=tail
+            feeder=ReferencePublisher(Owner(),clip);feeder.transport=transport;feeder.tail_seconds=tail;feeder.loop=loop;feeder.media_seconds=media_seconds;feeder.content_offset_seconds=content_offset
             await feeder.run(frames,pcm,epoch,epoch_ms)
         except asyncio.CancelledError:pass
         except Exception as error:

@@ -147,6 +147,47 @@ class RecoveryChecks(unittest.IsolatedAsyncioTestCase):
         s=SourceSlots();t=SlottedTranslation(factory,s,'de',lambda:0,AsyncMock())
         return t,s,adapters
 
+    async def test_concurrent_connection_disposal_has_one_close_owner(self):
+        t,_,_=self.build();await t.start()
+        c=t.warm[0];closed=[]
+        async def close():
+            closed.append(True);await asyncio.sleep(.01)
+        c.adapter.close=close
+        try:
+            await asyncio.gather(t.dispose(c),t.dispose(c))
+            self.assertEqual(len(closed),1)
+            self.assertNotIn(c,t.connections)
+        finally:await t.close()
+
+    async def test_target_switch_keeps_receive_monitor_alive(self):
+        t,_,_=self.build();await t.start()
+        monitor=asyncio.create_task(t.receive())
+        try:
+            await t.set_target('es');await asyncio.sleep(.03)
+            self.assertFalse(monitor.done())
+            self.assertEqual(t.language,'es')
+        finally:
+            monitor.cancel();await asyncio.gather(monitor,return_exceptions=True);await t.close()
+
+    async def test_language_change_drains_then_resumes_after_fresh_source_pause(self):
+        t,s,_=self.build();await t.start()
+        try:
+            await t.send_at(pcm(320),0);await t.send_at(pcm(320),960)
+            t.set_switch_pending(True)
+            self.assertIsNotNone(t.current,'Keep the current utterance intact')
+            for i in range(2,18):await t.send_at(pcm(320,0),i*960)
+            self.assertIsNone(t.current)
+            for i in range(18,25):await t.send_at(pcm(320),i*960)
+            self.assertEqual(len(s.slots),1,'New old-language speech must not starve the switch')
+            t.set_switch_pending(False)
+            for i in range(25,30):await t.send_at(pcm(320),i*960)
+            self.assertEqual(len(s.slots),1,'Do not resume in the middle of a word')
+            for i in range(30,45):await t.send_at(pcm(320,0),i*960)
+            await t.send_at(pcm(320),45*960);await t.send_at(pcm(320),46*960)
+            self.assertEqual(len(s.slots),2)
+            self.assertGreater(t.dropped['language_switch_input_samples'],0)
+        finally:await t.close()
+
     async def test_input_gap_closes_old_slot_before_new_speech(self):
         t,s,_=self.build();await t.start()
         try:

@@ -14,7 +14,7 @@ class ReferenceChecks(unittest.IsolatedAsyncioTestCase):
             root=Path(directory)
             with self.assertRaises(ValueError):ReferenceClip(root)
             (root/'audio.pcm').write_bytes(b'\0'*960)
-            (root/'padded-lead10.h264').write_bytes(b'\0\0\0\1\x09\xf0')
+            (root/'padded.h264').write_bytes(b'\0\0\0\1\x09\xf0')
             with self.assertRaisesRegex(ValueError,'duration mismatch'):ReferenceClip(root).video_frames()
 
     async def test_stop_cancels_both_feeders_without_closing_recursively(self):
@@ -54,3 +54,21 @@ class ReferenceChecks(unittest.IsolatedAsyncioTestCase):
         await publisher.monitor();await asyncio.sleep(0)
         self.assertEqual(session.end_reason,'reference_complete')
         session.close.assert_awaited_once()
+
+    async def test_loop_restarts_on_content_idr_and_keeps_pcm_clock_monotonic(self):
+        session=SimpleNamespace(closed=True)
+        publisher=ReferencePublisher(session,SimpleNamespace(duration=2.0))
+        publisher.loop=True;publisher.media_seconds=5.1;publisher.content_offset_seconds=1.25
+        calls=[]
+        async def send(*args):calls.append(args)
+        publisher.transport=SimpleNamespace(send=send)
+        frames=[str(i).encode() for i in range(90+60+150)]
+        import numpy as np
+        pcm=np.arange(96000,dtype=np.int16).tobytes()
+        await publisher.run(frames,pcm,0,10000)
+        video=[c for c in calls if c[0]==2];audio=[c for c in calls if c[0]==1]
+        self.assertEqual(int(video[83][1]),120,'Arbitrary preview phase must enter on an IDR')
+        self.assertTrue(any(int(b[1])<int(a[1]) for a,b in zip(video[90:],video[91:])))
+        self.assertTrue(all(len(c[1])==960 for c in audio))
+        self.assertTrue(all(b[2]>a[2] for a,b in zip(audio,audio[1:])))
+        self.assertEqual(audio[300][1],pcm[60000*2:60000*2+960])

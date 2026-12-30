@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id);
 let session,inputClient,outputClient,sourceStream,canvasStream,localTracks=[],remoteInputVideo,remoteAudio,remoteVideo;
 let generation=0,closing=false,busy=false,inputBusy=false,inputMuted=false,outputMuted=false,drawTimer,pollTimer,deadlineTimer,polling=false;
+let referencePreview=null;
+const appearanceSeen=new Set(),appearanceImages=[];let appearanceSession=null;
 let sceneBusy=false,recoveryBusy=false,providerLanguages=null;
 let languageState=null,languageRevision=-1,languageBusy=false,languageChoice=null,languageFailed=null,languageTimer;
 const languageNames={};for(const o of $('language').options)languageNames[o.value]=o.textContent;
@@ -10,8 +12,10 @@ const switchReasons={rejected:'Palabra rejected the update',rate_limited:'too ma
 window.liveMetrics={};
 function status(text,phase='idle'){$('status').textContent=text;$('status').dataset.phase=phase}
 function controls(){
+ if($('source').value!=='reference'&&!session&&!busy)$('appearance-mode').value='baseline';
  const active=!!session||busy,live=session&&!busy&&languageState?.switchable||[];
- for(const id of ['source','provider','connection'])$(id).disabled=active||inputBusy;
+ for(const id of ['source','provider','connection','appearance-mode'])$(id).disabled=active||inputBusy;
+ $('appearance-mode').disabled=active||inputBusy||$('source').value!=='reference';
  // A session that can change target keeps the selector live, limited to those targets.
  $('language').disabled=(active&&!live.length)||inputBusy||closing;
  $('video-recovery').disabled=busy||closing||recoveryBusy;
@@ -85,18 +89,41 @@ async function switchRecovery(){
 }
 function captureStatus(){
  const echo=sourceStream?.getAudioTracks()[0]?.getSettings().echoCancellation;
- $('capture-state').textContent=(inputMuted?'Translation input muted; already queued output may finish. ':'')+($('source').value==='camera'?`Microphone echo cancellation: ${echo===true?'enabled':echo===false?'unavailable/off':'requested at start'}.`:$('source').value==='reference'?'Ben reference: 10 seconds of silent calibration, then the full clip. New translation and mouth rendering run on the server. No microphone capture.':'Existing-channel mode does not capture your microphone. Input mute gates translation; it does not mute the remote publisher.');
+ $('capture-state').textContent=(inputMuted?'Translation input muted; already queued output may finish. ':'')+($('source').value==='camera'?`Microphone echo cancellation: ${echo===true?'enabled':echo===false?'unavailable/off':'requested at start'}.`:$('source').value==='reference'?'Ben reference: 3 seconds of silent calibration, then the full clip. New translation and mouth rendering run on the server. No microphone capture.':'Existing-channel mode does not capture your microphone. Input mute gates translation; it does not mute the remote publisher.');
  controls();
 }
 function startCanvas(video){
  clearInterval(drawTimer);
  const ctx=$('publish').getContext('2d',{alpha:false}),left=$('original').getContext('2d',{alpha:false});
  drawTimer=setInterval(()=>{
+  syncReferencePreview();
   if(video.readyState<2||!video.videoWidth||!video.videoHeight)return;
   const scale=Math.min(640/video.videoWidth,360/video.videoHeight),w=video.videoWidth*scale,h=video.videoHeight*scale;
   ctx.fillStyle='#000';ctx.fillRect(0,0,640,360);ctx.drawImage(video,(640-w)/2,(360-h)/2,w,h);
   left.drawImage($('publish'),0,0);
  },1000/30);
+}
+async function prepareReferencePreview(run){
+ const video=$('capture');video.muted=true;video.src='reference-source.mp4';
+ await new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{cleanup();reject(Error('Reference preview timed out'))},15000);
+  const cleanup=()=>{clearTimeout(timer);video.removeEventListener('loadeddata',ready);video.removeEventListener('error',failed)};
+  const ready=()=>{cleanup();resolve()};const failed=()=>{cleanup();reject(Error('Reference preview unavailable'))};
+  video.addEventListener('loadeddata',ready,{once:true});video.addEventListener('error',failed,{once:true});video.load();
+ });
+ if(run!==generation||closing)throw Error('Startup cancelled');
+ referencePreview={start:null,lead:3,offset:0,loop:true,duration:video.duration};video.loop=true;await video.play();startCanvas(video);
+ $('original-note').textContent='Reference clip · local preview · silent';
+}
+function syncReferencePreview(){
+ if(!referencePreview||referencePreview.start===null)return;
+ const video=$('capture'),time=(performance.now()-referencePreview.start)/1000-referencePreview.lead;
+ if(time<0)return;
+ if(!referencePreview.loop&&time>=referencePreview.duration){video.pause();return}
+ const target=(referencePreview.offset+time)%referencePreview.duration;
+ const drift=Math.abs(video.currentTime-target);
+ if(Math.min(drift,referencePreview.duration-drift)>.25)video.currentTime=target;
+ if(video.paused)void video.play().catch(()=>status('Reference preview playback was blocked.','degraded'));
 }
 async function begin(){
  if(busy||session||closing)return;
@@ -104,26 +131,29 @@ async function begin(){
  const ensure=()=>{if(run!==generation||closing)throw Error('Startup cancelled')};
  clearResults();$('start').textContent='Start dubbing';status('Starting translation and mouth renderer…','warming');window.liveMetrics={};
  try{
-  started=await api('api/start',{provider:$('provider').value,language:$('language').value,source:$('source').value,video_recovery:$('video-recovery').value,input:inputSettings()});ensure();session=started;window.liveSession=started;showLanguage(started.language_switch);showRecovery(started.video_recovery?.mode||'original');$('dub-delay').textContent=`Delayed ${(started.source_video_delay_ms/1000).toFixed(1)}s · translated audio`;
+  if($('source').value==='reference'){status('Loading reference preview…','warming');await prepareReferencePreview(run);ensure();status('Preparing server translation and mouth model…','warming')}
+  else $('original-note').textContent='Live · silent';
+  started=await api('api/start',{provider:$('provider').value,language:$('language').value,source:$('source').value,...($('source').value==='reference'?{reference_loop:true,appearance_mode:$('appearance-mode').value}:{}),video_recovery:$('video-recovery').value,input:inputSettings()});ensure();session=started;window.liveSession=started;showLanguage(started.language_switch);showRecovery(started.video_recovery?.mode||'original');$('dub-delay').textContent=`Delayed ${(started.source_video_delay_ms/1000).toFixed(1)}s · translated audio`;
   deadlineTimer=setTimeout(async()=>{if(session?.id!==started.id)return;status('Three-minute limit reached. Ready to start again.','idle');await stop(false)},Math.max(0,(Math.min(180,started.remaining_seconds??started.limit_seconds??180)-1)*1000));
   ownedOutput=outputClient=AgoraRTC.createClient({mode:'rtc',codec:'h264'});
   const output=ownedOutput;
   output.on('user-published',async(user,type)=>{
-   if(run!==generation||user.uid!==started.output.publisher_uid)return;
+   if(run!==generation||String(user.uid)!==String(started.output.publisher_uid))return;
    try{await output.subscribe(user,type);ensure();if(type==='video'){remoteVideo=user.videoTrack;remoteVideo.play('generated',{fit:'contain',mirror:false})}else{remoteAudio=user.audioTrack;remoteAudio.setVolume(outputMuted?0:100);remoteAudio.play()}}
    catch(e){if(run===generation)status('Output subscription: '+e.message,'error')}
   });
   await output.join(started.output.app_id,started.output.channel,started.output.token||null,started.output.uid);ensure();
+  if($('source').value!=='reference'){
   ownedInput=inputClient=AgoraRTC.createClient({mode:'rtc',codec:'h264'});
   const input=ownedInput,video=$('capture');
-  if(['channel','reference'].includes($('source').value)){
+  if($('source').value==='channel'){
    input.on('user-published',async(user,type)=>{
-    if(run!==generation||user.uid!==started.input.source_uid||type!=='video')return;
+    if(run!==generation||String(user.uid)!==String(started.input.source_uid)||type!=='video')return;
     try{await input.subscribe(user,'video');ensure();remoteInputVideo=user.videoTrack;
      video.srcObject=new MediaStream([remoteInputVideo.getMediaStreamTrack()]);await video.play();ensure();startCanvas(video);
     }catch(e){if(run===generation)status('Input subscription: '+e.message,'error')}
    });
-   input.on('user-unpublished',(user,type)=>{if(run===generation&&user.uid===started.input.source_uid&&type==='video'){clearInterval(drawTimer);status('Source video unavailable; waiting for the publisher.','degraded')}});
+   input.on('user-unpublished',(user,type)=>{if(run===generation&&String(user.uid)===String(started.input.source_uid)&&type==='video'){clearInterval(drawTimer);status('Source video unavailable; waiting for the publisher.','degraded')}});
   }
   await input.join(started.input.app_id,started.input.channel,started.input.token||null,started.input.uid);ensure();
   if($('source').value==='camera'){
@@ -138,7 +168,8 @@ async function begin(){
    if(inputMuted){await audio.setMuted(true);ensure()}
    await input.publish(localTracks);ensure();
   }else{await api('api/session/'+session.id+'/input',{muted:inputMuted,echo_cancellation:null});ensure()}
-  if($('source').value==='reference'){await api('api/session/'+session.id+'/reference',{});ensure()}
+  }else{await api('api/session/'+session.id+'/input',{muted:inputMuted,echo_cancellation:null});ensure()}
+  if($('source').value==='reference'){const replay=await api('api/session/'+session.id+'/reference',{preview_position_ms:Math.round($('capture').currentTime*1000)});ensure();referencePreview.start=performance.now()+(replay.start_epoch_ms-replay.server_now_ms);referencePreview.lead=replay.lead_seconds;referencePreview.duration=replay.duration_seconds;referencePreview.offset=replay.content_offset_seconds??0;referencePreview.loop=replay.loop;}
   busy=false;captureStatus();
   $('output-info').textContent=`Dubbed output: app ${started.output.app_id} · channel ${started.output.channel} · publisher UID ${started.output.publisher_uid}`;
   status('Warming up from natural mouth closures…','warming');pollTimer=setInterval(poll,1000);await poll();
@@ -156,12 +187,12 @@ async function poll(){
  try{
   const id=session.id,r=await api('api/session/'+id);if(session?.id!==id||closing)return;
   const stats=outputClient.getRemoteVideoStats()[session.output.publisher_uid]||{};
-  const local=inputClient.getLocalVideoStats(),source=inputClient.getRemoteVideoStats()[session.input.source_uid]||{};
-  window.liveMetrics={...r,receiver:stats,local,source};if(!languageBusy)showLanguage(r.language_switch);
+  const local=inputClient?.getLocalVideoStats()||{},source=inputClient?.getRemoteVideoStats()[session.input.source_uid]||{};
+  window.liveMetrics={...r,receiver:stats,local,source};renderAppearance(r);if(!languageBusy)showLanguage(r.language_switch);
   if(!recoveryBusy&&r.video_recovery){session.video_recovery=r.video_recovery;showRecovery(r.video_recovery.mode)}
   $('remaining').textContent=`Time remaining: ${Math.max(0,Math.ceil(r.remaining_seconds??Math.min(180,r.limit_seconds)-r.elapsed_s))} s`;
-  $('metrics').textContent=`Source ${session.source==='camera'?(local.captureFrameRate??local.sendFrameRate??'—'):(source.receiveFrameRate??'—')} fps · output received ${stats.receiveFrameRate??'—'} fps · displayed ${stats.renderFrameRate??'—'} fps · input audio ${((r.source_audio_rms??0)*100).toFixed(1)}% · generated in last 90 frames: ${r.replacement_window_pct?.toFixed(0)??'—'}% · render median ${r.render_median_ms?.toFixed(1)??'—'} ms`;
-  $('continuity').textContent=r.first_replacement_ms==null?`Calibration: ${r.state.samples??0}/8 accepted closed-mouth samples`:`Original only: ${r.counts.source_passthrough_frames??0} · held overlay: ${r.counts.held_overlay_frames??0} · frozen picture: ${r.counts.frozen_video_frames??0} frames · longest visual hold ${(r.counts.longest_visual_hold_ms??0).toFixed(0)} ms · late utterances dropped: ${r.source_timing?.counts?.missed_start_utterances??0}`;
+  $('metrics').textContent=`Source ${session.source==='reference'?'reference':session.source==='camera'?(local.captureFrameRate??local.sendFrameRate??'—'):(source.receiveFrameRate??'—')} fps · output received ${stats.receiveFrameRate??'—'} fps · displayed ${stats.renderFrameRate??'—'} fps · input audio ${((r.source_audio_rms??0)*100).toFixed(1)}% · generated in last 90 frames: ${r.replacement_window_pct?.toFixed(0)??'—'}% · render median ${r.render_median_ms?.toFixed(1)??'—'} ms`;
+  $('continuity').textContent=r.first_replacement_ms==null?`Calibration: ${r.calibration_samples??r.state.samples??0}/8 accepted closed-mouth samples`:`Original only: ${r.counts.source_passthrough_frames??0} · held overlay: ${r.counts.held_overlay_frames??0} · frozen picture: ${r.counts.frozen_video_frames??0} frames · longest visual hold ${(r.counts.longest_visual_hold_ms??0).toFixed(0)} ms · late utterances dropped: ${r.source_timing?.counts?.missed_start_utterances??0}`;
   $('source-caption').textContent=r.captions.filter(c=>c.kind==='source').map(c=>c.text).join(' ');
   $('translation-caption').textContent=r.captions.filter(c=>c.kind==='translated').map(c=>c.text).join(' ');
   if(r.closed){const parts={translation_receive:'Translation stream',translation_input:'Translation input',translation_keepalive:'Translation connection',language_switch:'Language switch',video_render:'Mouth renderer',mouth_model:'Mouth animation',agora_receive:'Agora source',audio_publish:'Audio output',video_publish:'Video output'};const detail=r.error_details;const failure=detail?.provider==='palabra'&&detail.code===202103?'Palabra session revoked (202103). Check provider account/session status.':(parts[r.failed_component]||'Session')+' failed'+(detail?.close_code?' (connection code '+detail.close_code+')':detail?.code?' ('+detail.code+')':' ('+r.error+')');status(r.error?failure:r.end_reason==='session_limit'?'Three-minute limit reached. Ready to start again.':'Session ended. Ready to start again.',r.error?'error':'idle');await stop(false)}
@@ -181,7 +212,7 @@ async function stop(show=true){
  const ending=session,clients=[inputClient,outputClient];session=inputClient=outputClient=null;clearLanguage();
  for(const t of localTracks)try{t.close()}catch{}localTracks=[];
  for(const stream of [sourceStream,canvasStream])stream?.getTracks().forEach(t=>t.stop());sourceStream=canvasStream=null;
- $('capture').pause();$('capture').srcObject=null;
+ referencePreview=null;$('capture').pause();$('capture').srcObject=null;$('capture').removeAttribute('src');$('capture').load();
  remoteAudio?.stop();remoteVideo?.stop();remoteInputVideo?.stop();remoteAudio=remoteVideo=remoteInputVideo=null;
  for(const c of clients){c?.removeAllListeners();try{await c?.leave()}catch{}}
  if(ending)try{await api('api/session/'+ending.id+'/stop',{})}catch{}
@@ -224,3 +255,23 @@ window.addEventListener('pagehide',()=>{if(session){void fetch('api/session/'+se
 captureStatus();
 
 api('api/config').then(c=>{providerLanguages=c.provider_languages;$('source').querySelector('option[value=reference]').disabled=!c.reference_available;const params=new URLSearchParams(location.search);if(c.reference_available&&params.get('source')==='reference')$('source').value='reference';if(params.has('language')&&[...$('language').options].some(o=>o.value===params.get('language')))$('language').value=params.get('language');captureStatus();$('provider').querySelector('option[value=palabra]').textContent=c.palabra_model==='delta2'?'Palabra Delta2':'Palabra';controls();if(c.login_mode==='site')$('login-state').textContent='Signed in with the site login.'}).catch(()=>{});
+
+function renderAppearance(report){
+ const history=report.appearance_history,learning=report.state?.appearance;
+ if(!history)return;
+ if(appearanceSession!==report.id){appearanceSeen.clear();appearanceSession=report.id;}
+ $('appearance-status').textContent=`${report.appearance_mode==='progressive_skin'?'Progressive skin experiment':'Baseline renderer'} · calibration ${report.calibration_samples??report.state?.samples??0}/8 · ${history.entries.length} stored material previews. `+(learning?`Accepted updates ${learning.counters?.accepted_updates??0}; revision ${learning.revision??0}. `:'')+(history.error?'History capture unavailable.':report.appearance_mode==='baseline'?'Baseline stays fixed after calibration. Select Progressive skin before the next run to test updates.':'Snapshots show actual rendered neutral materials, not an improvement score.');
+ if(report.appearance_mode==='progressive_skin')$('appearance-status').textContent+=` Source observations: ${report.counts?.appearance_source_quiet??0} quiet, ${report.counts?.appearance_source_speech??0} speaking, ${report.counts?.appearance_source_unknown??0} unverified. Only verified quiet full observations can update skin.`;
+ for(const entry of history.entries){
+  const key=report.id+':'+entry.index;if(appearanceSeen.has(key))continue;appearanceSeen.add(key);
+  const figure=document.createElement('figure'),image=new Image(),caption=document.createElement('figcaption');
+  image.alt=entry.label;caption.textContent=`${report.appearance_mode==='progressive_skin'?'Progressive':'Baseline'} · ${entry.label} · source ${(entry.source_ms/1000).toFixed(1)}s`;
+  figure.append(image,caption);$('server-history').append(figure);
+  const item={figure,url:null};appearanceImages.push(item);
+  fetch(`api/session/${report.id}/appearance/${entry.index}.jpg`).then(r=>{if(!r.ok)throw Error('Preview unavailable');return r.blob()}).then(blob=>{if(!figure.isConnected)return;item.url=URL.createObjectURL(blob);image.src=item.url}).catch(()=>caption.textContent+=' · image unavailable');
+  while(appearanceImages.length>48){const old=appearanceImages.shift();if(old.url)URL.revokeObjectURL(old.url);old.figure.remove();}
+ }
+}
+$('history-tab').onclick=()=>{$('history-panel').hidden=false;$('techniques-panel').hidden=true;$('history-tab').setAttribute('aria-pressed','true');$('techniques-tab').setAttribute('aria-pressed','false')};
+$('techniques-tab').onclick=()=>{$('history-panel').hidden=true;$('techniques-panel').hidden=false;$('history-tab').setAttribute('aria-pressed','false');$('techniques-tab').setAttribute('aria-pressed','true')};
+$('clear-history').onclick=()=>{for(const item of appearanceImages){if(item.url)URL.revokeObjectURL(item.url);item.figure.remove();}appearanceImages.length=0;};

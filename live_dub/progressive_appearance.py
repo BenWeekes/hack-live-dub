@@ -23,7 +23,7 @@ class NeutralMotionWindow:
     def __init__(self):self.points=deque(maxlen=12)
     def clear(self):self.points.clear()
     def observe(self,points,source_ms,width):
-        if self.points and (source_ms<=self.points[-1][0] or source_ms-self.points[-1][0]>100):self.clear()
+        if self.points and (source_ms<=self.points[-1][0] or source_ms-self.points[-1][0]>150):self.clear()
         self.points.append((float(source_ms),np.asarray(points,np.float32).copy()))
         while len(self.points)>1 and source_ms-self.points[0][0]>300:self.points.popleft()
         if len(self.points)<3 or source_ms-self.points[0][0]<150:return float('inf')
@@ -69,7 +69,7 @@ class ProgressiveAtlas:
             return reject('identity_mismatch')
         if not np.isfinite(source_ms):raise ValueError('Non-finite source timestamp')
         if self.last_time is not None and source_ms<=self.last_time:return reject('noncausal_or_repeated')
-        if self.last_time is not None and source_ms-self.last_time>100:self.eligible_since=None
+        if self.last_time is not None and source_ms-self.last_time>150:self.eligible_since=None
         self.last_time=source_ms
         measures=np.asarray([gap,velocity,registration_p90,sharpness,expression_error],float)
         reason=None

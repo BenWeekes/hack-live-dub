@@ -9,9 +9,11 @@ an exterior candidate to the [browser mouth prototype](browser-mouth-composite.m
 a later frame; this does not replace the native experiment's source-audio quiet,
 identity or activation guards. Candidate pixel changes are not a demonstrated gain.
 
-This is a default-off experiment, exposed to the controlled replay harness rather than the public Start API. It refines calibrated exterior skin texels; the lip core and inner-lip seam are protected. It does not reconstruct teeth, train a person-specific model or change identity geometry. Accepted live recordings and the submission presentation remain untouched. The separate interior trial changes existing cavity-fill/tooth-highlight material settings only.
+This is a default-off experiment, available in the controlled replay harness and as an explicit reference-only
+`appearance_mode: progressive_skin` Start option. Baseline remains the default. It refines calibrated exterior skin texels; the lip core and inner-lip seam are protected. It does not reconstruct teeth, train a person-specific model or change identity geometry. Accepted live recordings and the submission presentation remain untouched. The separate interior trial changes existing cavity-fill/tooth-highlight material settings only.
 
-`progressive_appearance.py` owns the bounded linear-colour statistics and source-time motion gate. `PassiveMouth.refine_appearance` samples the current admitted source frame after rendering; a new material revision can affect only later frames. `PassiveCompositor` defaults the option off and requires explicit source-audio quiet context. Unknown context rejects learning. The operator-only `--progressive-appearance` CLI flag can supply source-time quiet context in a controlled live experiment; the public Start API cannot enable it and the hosted service keeps it off.
+`progressive_appearance.py` owns the bounded linear-colour statistics and source-time motion gate. `PassiveMouth.refine_appearance` samples the current admitted source frame after rendering; a new material revision can affect only later frames. `PassiveCompositor` defaults the option off and requires explicit source-audio quiet context. Unknown context rejects learning. The operator-only `--progressive-appearance` CLI flag can supply source-time quiet context in a controlled live experiment; the hosted reference selector can explicitly enable it for that session. Camera/channel
+Start requests cannot enable the experiment.
 
 ## Sampling and identity
 
@@ -24,7 +26,10 @@ This is a default-off experiment, exposed to the controlled replay harness rathe
 - Clear scene clears the atlas learner and motion history. Tracking loss or unknown/speaking source pauses sampling without clearing calibration. Loop boundaries in the replay reset dwell/motion evidence, retaining identity statistics.
 - A single bounded CPU material worker receives one copied source observation at a time. It owns atlas statistics while busy; the render owner applies sparse changed texels and re-renders the cached pose with its existing weights, avoiding an extra articulation sample. No GL operation leaves the render owner. Generation and identity checks discard obsolete work, and source-time checks prevent application to the sampled frame or an earlier frame. Neutral caches are invalidated only for applied revisions. A worker failure disables sampling until explicit Clear scene. Initialization still requires warm-up; this is not a live deadline guarantee.
 - The experimental live quiet timeline retains only bounded 10ms RMS decisions, stamped with the shared media clock before translator cursor smoothing and queried against the original source sample clock over a complete preceding 250ms window. It does not retain audio or infer silence across missing/overlapping packets. Received-while-muted blocks remain unknown after unmute. Missing context and currently muted input refuse sampling. Tracking and articulation clocks keep their existing roles; appearance has a separate explicit source-time argument.
-- Media-clock re-anchors clear quiet evidence. Repaired video timestamps, clock disagreements, source/SDK skew beyond 100ms and flow-derived observations refuse persistent learning. Per-session `appearance_source_quiet`, `appearance_source_speech` and `appearance_source_unknown` counters expose whether usable context exists. These conservative clock checks can make learning inert; do not relax them without a paced source-clock test.
+- Media-clock re-anchors clear quiet evidence. Repaired video timestamps, clock disagreements, source/SDK skew beyond 100ms refuse persistent learning. Flow-derived observations
+never supply persistent texture samples. Verified quiet flow frames skip sampling
+without resetting dwell; full detections at gaps up to 150ms own the observations.
+Longer full-observation gaps, speech and unknown context reset the dwell. Per-session `appearance_source_quiet`, `appearance_source_speech` and `appearance_source_unknown` counters expose whether usable context exists. These conservative clock checks can make learning inert; do not relax them without a paced source-clock test.
 
 ## Controlled comparison workflow
 
@@ -82,10 +87,20 @@ These are bounded steps toward an observation, not convergence. Maximum stored d
 
 The synchronous reference trial reached 445.6ms render-owner work (483.7ms in an earlier run). Sparse CPU work reduced a subsequent maximum to 158.1ms; moving CPU sampling/statistics to the bounded worker produced a paired three-cycle body measurement of 6.65ms median, 8.60ms p95, 10.28ms p99 and 15.81ms maximum. It retained the same three accepted observations and identical per-frame source, rigid transforms, articulation weights and replacement/reason sequence. Sparse projection rounding changed the observed texel count by one (61,791); it is not a bit-identical material result. Initialization occurs in excluded warm-up, so these body measurements do not characterize startup. These are shared-host offline replay measurements, not paced live capacity or client-device performance.
 
-Learning remains off in the hosted service. Before enabling it: validate source-PTS quiet association, worker scheduling and identity/revision guards in a paced native trial; characterize startup; add richer pose/occlusion and held-out appearance validation; and establish a perceptual benefit. Longer natural footage and movement are needed for useful progression and placement tests. The browser work remains governed by [the next-phase plan](next-phase-plan.md).
+Learning remains off by default. Before promoting it beyond the explicit reference trial: validate source-PTS quiet association, worker scheduling and identity/revision guards in a paced native trial; characterize startup; add richer pose/occlusion and held-out appearance validation; and establish a perceptual benefit. Longer natural footage and movement are needed for useful progression and placement tests. The browser work remains governed by [the next-phase plan](next-phase-plan.md).
 
 The post-hardening three-cycle repeat retained the same three updates and capped drift, with a 17.81ms body maximum under the shared slice. Worker completion determines material activation frames, so the harness does not claim deterministic activation timing; source, geometry and pose inputs remain fixed. New replay reports separately record total startup and warm-up render costs: one cached single-cycle trial measured 6.28s startup, a 317.53ms warm-up render maximum and a 16.66ms body maximum. This does not remove the pre-warming requirement. The initial worker review identified clock regression, repeated failed preparation and audio-context risks; the experiment now invalidates regressed tickets and disables learning until Clear scene, latches failed preparation, preserves paused dwell across pending work and retains muted source context as unknown. The wrapper forwards experimental clock keywords and OpenCV remains capped to one thread.
 
 Fable 5.2 reviewed the code twice. The follow-up found no blocker to default-off experimental code or these controlled comparisons, while explicitly withholding live/visual-quality approval. Its drift, calibrated-mask, cache, motion-gate, pose-sampling and valid-denominator findings were addressed. Remaining limitations above are retained, rather than recast as passing evidence.
 
 The separate worker review and follow-up confirmed no remaining blocker to landing the default-off worker in the code supplied. It did not run tests, assess visual quality or approve live deployment. Additional review cautions led to conservative source-clock/flow rejection, quiet-context counters, owner-error latching and explicit one-byte GL upload alignment. The paced native integration remains unvalidated; the hosted service is not enabled by these reviews.
+
+## Hosted material history
+
+The [server reference lab](server-reference.md#appearance-lab) records at most 24
+neutral canonical renderer previews per session, once per identity/applied revision.
+The initial image is calibrated render material, not a source observation. New images
+require a genuinely applied skin revision and an available neutral render cache.
+JPEGs stay in private session storage with authenticated fixed-index access. The page
+keeps up to 48 loaded images across runs; Clear history affects only the display.
+No teeth/interior reconstruction is implied, and zero revisions is not an improvement.

@@ -83,8 +83,10 @@ The [local browser replay](../../browser-render-replay.md) and [placement experi
 
 The progress gallery separates placement, browser integration, mouth interior and exterior skin. Keep synthetic tracking controls under Placement; do not present moved stills as appearance gains. Use `--page-only` to preserve movies/posters during explanatory updates. The standalone target is browser-first with a live Agora subscription; measure local tracking/calibration/inference/rendering before proposing a server stage. The browser owner defines that evidence gate.
 
-Use the studio's Ben reference source for a new server dub; it is a bounded one-shot
-replay with silent calibration lead, explicit playback start and an eight-second buffer.
+Use the studio's Ben reference source for a new server dub; it is a bounded looping
+replay with immediate local original preview, three-second silent server calibration
+and an eight-second buffer. Check live target change, original wrap, both panes and
+consecutive starts; compare baseline to explicit progressive skin and actual history.
 Run its native/Chrome checks separately from software WebGPU tests under the shared
 slice. Prepare the unchanged earlier browser with `prepare_browser_baseline.py` and
 compare matching GPU inputs before calling a visual difference a regression.
