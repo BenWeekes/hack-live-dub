@@ -84,6 +84,7 @@ class LiveSession:
         self.fps=30
         if self.render_fps not in (20,25,30):raise ValueError('Unsupported render frame rate')
         self.source_window=None;self.source_window_epoch_ms=None;self.source_window_applied=False
+        self.reference_source=None
         self.source_kind=source_kind;self.input_muted=False;self.capture_echo_cancellation=None;self.input_events=deque(maxlen=32)
         self.input_channel=input_channel
         self.id=secrets.token_hex(8);self.channel='live-dub-output-'+self.id
@@ -136,12 +137,12 @@ class LiveSession:
         return await asyncio.get_running_loop().run_in_executor(self.pool,functools.partial(fn,*args))
 
     def build_visual(self):
-        focused=self.source_kind=='channel' and getattr(self.args,'processing_region',None)
+        focused=self.source_kind in ('channel','reference') and getattr(self.args,'processing_region',None)
         processing_width=480 if focused else self.width
         self.visual=PassiveCompositor(self.args.landmarks,processing_width,processing_width*9//16,self.fps,
             jaw_correction=True,steady=True,local_mouth_skin=True,direct_mouth_sampling=True,
             analytic_jaw=True,landmark_delegate=self.args.landmark_delegate,deferred_calibration=getattr(self.args,"deferred_calibration",False),adaptive_mouth_mask=getattr(self.args,"adaptive_mouth_mask",False),progressive_appearance=getattr(self.args,'progressive_appearance',False))
-        if self.source_kind=='channel' and getattr(self.args,'processing_region',None):
+        if self.source_kind in ('channel','reference') and getattr(self.args,'processing_region',None):
             from .focused_compositor import FocusedCompositor
             self.visual=FocusedCompositor(self.visual,self.args.processing_region,(self.width,self.height))
         self.visual.worker.pose_period_ms=1000/self.render_fps
@@ -208,7 +209,7 @@ class LiveSession:
                     uid=incoming.browser_uid if incoming.string_uids else int(incoming.browser_uid),
                     source_uid=incoming.source_uid if incoming.string_uids else int(incoming.source_uid),token=incoming.browser_token),
                     width=self.width,height=self.height,fps=self.fps,render_fps=self.render_fps,video_recovery=dict(mode=self.video_recovery.mode),timing_policy="source_slots",limit_seconds=self.limit_seconds,remaining_seconds=int(self.remaining_seconds()),
-                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=self.source_video_delay_ms,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
+                    provider=self.provider,language=self.language,source=self.source_kind,epoch_ms=self.epoch_ms,processing_region=getattr(self.args,'processing_region',None) if self.source_kind in ('channel','reference') else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=self.source_video_delay_ms,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),language_switch=self.language_state())
 
     def remaining_seconds(self):
         now=self.ended if self.ended is not None else time.monotonic()
@@ -757,7 +758,7 @@ class LiveSession:
         return dict(video_recovery=dict(mode=self.video_recovery.mode),render_finish_lateness_p95_ms=float(np.percentile(self.render_lateness,95)) if self.render_lateness else None,id=self.id,provider=self.provider,language=self.language,latency=latency,epoch_ms=getattr(self,'epoch_ms',None),source_timing=timing,source_publish_offset_ms=self.video_source_anchor[1]*1000/RATE-(self.video_source_anchor[0]-self.epoch_ms) if self.video_source_anchor is not None and self.epoch_ms is not None else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
-            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind=='channel' else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=self.source_video_delay_ms,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
+            counts=dict(self.counts),audio_delivery=list(self.audio_delivery),processing_region=getattr(self.args,'processing_region',None) if self.source_kind in ('channel','reference') else None,render_headroom_ms=self.headroom_ms,audio_continuation_ms=0,provider_input_chunk_ms=getattr(self.translator,'input_chunk_ms',None),source_video_delay_ms=self.source_video_delay_ms,translation_model=getattr(self.translator,'model',None) or getattr(self.translator,'model_name',None),state=self.latest_state,states=dict(self.states),
             first_replacement_ms=self.first_replacement_ms,reset_counts=self.last_render_state.get('reset_counts',{}),render_reasons=dict(self.render_reasons),published_reasons=dict(self.published_reasons),
             replacement_window_pct=100*sum(self.replacement_window)/len(self.replacement_window) if self.replacement_window else 0,
             post_activation_replacement_pct=100*self.counts['post_activation_replacements']/self.counts['post_activation_frames'] if self.counts['post_activation_frames'] else None,
@@ -809,6 +810,7 @@ class LiveSession:
         try:
             if self.start_task and not self.start_task.done():
                 self.start_task.cancel();await asyncio.gather(self.start_task,return_exceptions=True)
+            if getattr(self,'reference_source',None):await self.reference_source.close()
             for task in self.tasks:task.cancel()
             await asyncio.gather(*self.tasks,return_exceptions=True)
             self.video_recovery.clear();self.frame_mattes.clear()

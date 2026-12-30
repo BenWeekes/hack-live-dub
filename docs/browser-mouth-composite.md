@@ -113,8 +113,9 @@ a usable mask. Classification of non-dental tissue/cavity remains heuristic.
 **Colour match** defaults to 100%. It replaces generic interior hues with the selected
 source palette. **Texture contrast** defaults to 35% and adds neutral luminance detail
 around each region's reference median, bounded to ±.06 times contrast in sRGB (about
-±5.4 byte levels at the default). At 0% contrast, fully covered material pixels use the
-target directly. Soft edges, subpixel teeth and occlusion still mix colours. Generic
+±5.4 byte levels at the default). At 0% contrast, fully covered illuminated material pixels use the
+target directly. Dark tooth surfaces retain shading toward the observed cavity colour
+instead of becoming a flat bright tooth row. Soft edges, subpixel teeth and occlusion still mix colours. Generic
 tooth anatomy and detail remain; this does not reconstruct the participant's dentition.
 Missing source regions retain generic shading. A 350ms source-time transition, activated
 only after its observation, softens newly accepted targets. The Apply checkbox and
@@ -241,3 +242,48 @@ Appearance history also offers a separate bounded real-mouth image bank, nearest
 blended image warps, and a candidate with fitted lip thickness and bounded lighting
 adaptation. The current mesh remains the default. See the [image-bank owner](browser-mouth-bank.md)
 for capture/fallback semantics, frozen-bank evaluation and comparison reproduction.
+
+## Boundary and tooth-shadow conventions
+
+Atlas averaging and canonical rendering use premultiplied RGBA. Skin sampling
+unpremultiplies its captured colour before material adjustments, then writes it
+premultiplied. The final composite unpremultiplies the filtered canonical colour
+once before applying its alpha and boundary feather. Treating filtered RGB as
+straight colour applies alpha twice and creates a dark fringe.
+
+The tooth palette retains the reference texture's dark surface shading. Source tooth
+colour is a target for illuminated surfaces, not a command to brighten occluded
+back/side surfaces into another tooth row. The semantic texture's alpha channel stores
+that tooth shadow factor; it is separate from coverage/opacity. Generic anatomy
+remains, so this cannot reconstruct the photographed teeth or tongue.
+
+Real-image collection is default-off and performs no pixel observation in the current
+mesh mode until explicitly enabled. Selecting an image mode enables collection.
+An authenticated [pinned previous browser](https://sa-dev.agora.io/live-dub/browser-baseline/9aae0fa/#appearance)
+serves the visual code from repository commit `9aae0fa`, with the shared prepared
+reference assets. Prepare it with `scripts/prepare_browser_baseline.py`; its explicit
+Start policy, old renderer and old controls remain independent of new experiments.
+
+`check_browser_regression.cjs` compares that code, the experimental `aee5b63` code
+and current corrections using identical source bitmaps, shared tracking observations,
+calibration, materials, French cached articulation and fixed opening gain. It checks
+actual GPU pixels, equal geometry and protected scene pixels. This isolates renderer
+changes; live-device tracking/pacing still requires the live page and device report.
+
+The inverse raster uses the **same reference triangle connectivity** as the forward
+map and CPU projection. Independently retriangulating the fitted source points creates
+a different piecewise transform, so it is not the inverse of the atlas map. The GPU
+mesh round-trip regression checks non-affine personalized coordinates.
+
+Generated-mask coverage also bounds source jaw warping. Outside the actual generated
+outline, invalid inverse coverage or zero generated alpha, output returns the original
+source pixel without jaw sampling. Inside, jaw displacement fades with visible alpha.
+An inward smooth feather avoids sampling the geometric mask's outermost edge. This
+is stricter than only checking the wider current-face support polygon.
+
+The [matched boundary/interior review](https://sa-dev.agora.io/live-dub/review/ben2-browser-boundary-20261230/)
+compares four source times. The preceding two browser commits produced identical
+default pixels for those shared inputs; that does not rule out live capture/calibration
+or timing differences. Corrected stills preserve original pixels outside both source
+support and the generated outline. The dark outline is reduced; remaining texture,
+anatomy and live-placement limitations are not a browser/server parity pass.

@@ -85,7 +85,7 @@ async function switchRecovery(){
 }
 function captureStatus(){
  const echo=sourceStream?.getAudioTracks()[0]?.getSettings().echoCancellation;
- $('capture-state').textContent=(inputMuted?'Translation input muted; already queued output may finish. ':'')+($('source').value==='camera'?`Microphone echo cancellation: ${echo===true?'enabled':echo===false?'unavailable/off':'requested at start'}.`:'Existing-channel mode does not capture your microphone. Input mute gates translation; it does not mute the remote publisher.');
+ $('capture-state').textContent=(inputMuted?'Translation input muted; already queued output may finish. ':'')+($('source').value==='camera'?`Microphone echo cancellation: ${echo===true?'enabled':echo===false?'unavailable/off':'requested at start'}.`:$('source').value==='reference'?'Ben reference: 10 seconds of silent calibration, then the full clip. New translation and mouth rendering run on the server. No microphone capture.':'Existing-channel mode does not capture your microphone. Input mute gates translation; it does not mute the remote publisher.');
  controls();
 }
 function startCanvas(video){
@@ -116,7 +116,7 @@ async function begin(){
   await output.join(started.output.app_id,started.output.channel,started.output.token||null,started.output.uid);ensure();
   ownedInput=inputClient=AgoraRTC.createClient({mode:'rtc',codec:'h264'});
   const input=ownedInput,video=$('capture');
-  if($('source').value==='channel'){
+  if(['channel','reference'].includes($('source').value)){
    input.on('user-published',async(user,type)=>{
     if(run!==generation||user.uid!==started.input.source_uid||type!=='video')return;
     try{await input.subscribe(user,'video');ensure();remoteInputVideo=user.videoTrack;
@@ -138,6 +138,7 @@ async function begin(){
    if(inputMuted){await audio.setMuted(true);ensure()}
    await input.publish(localTracks);ensure();
   }else{await api('api/session/'+session.id+'/input',{muted:inputMuted,echo_cancellation:null});ensure()}
+  if($('source').value==='reference'){await api('api/session/'+session.id+'/reference',{});ensure()}
   busy=false;captureStatus();
   $('output-info').textContent=`Dubbed output: app ${started.output.app_id} · channel ${started.output.channel} · publisher UID ${started.output.publisher_uid}`;
   status('Warming up from natural mouth closures…','warming');pollTimer=setInterval(poll,1000);await poll();
@@ -222,4 +223,4 @@ $('unmute').addEventListener('click',()=>{outputMuted=false;remoteAudio?.setVolu
 window.addEventListener('pagehide',()=>{if(session){void fetch('api/session/'+session.id+'/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',keepalive:true})}});
 captureStatus();
 
-api('api/config').then(c=>{providerLanguages=c.provider_languages;$('provider').querySelector('option[value=palabra]').textContent=c.palabra_model==='delta2'?'Palabra Delta2':'Palabra';controls();if(c.login_mode==='site')$('login-state').textContent='Signed in with the site login.'}).catch(()=>{});
+api('api/config').then(c=>{providerLanguages=c.provider_languages;$('source').querySelector('option[value=reference]').disabled=!c.reference_available;const params=new URLSearchParams(location.search);if(c.reference_available&&params.get('source')==='reference')$('source').value='reference';if(params.has('language')&&[...$('language').options].some(o=>o.value===params.get('language')))$('language').value=params.get('language');captureStatus();$('provider').querySelector('option[value=palabra]').textContent=c.palabra_model==='delta2'?'Palabra Delta2':'Palabra';controls();if(c.login_mode==='site')$('login-state').textContent='Signed in with the site login.'}).catch(()=>{});

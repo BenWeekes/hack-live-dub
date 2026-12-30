@@ -89,3 +89,9 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   fixed-topology GPU image blending and bounded lighting. `check_browser_mouth_bank.cjs`
   and `build_browser_mouth_bank_review.py` own the frozen-bank four-way comparison.
   [Image-bank design](../../browser-mouth-bank.md).
+
+- `reference_source.py`: isolated, fixed encoded Agora source publisher owned by the
+  live session. [Reference workflow](../../server-reference.md).
+- `prepare_browser_baseline.py`, `check_browser_regression.cjs`,
+  `replay_browser_regression.cjs` and `build_browser_regression_review.py`: pinned
+  visual baseline and identical-input GPU boundary/interior checks.

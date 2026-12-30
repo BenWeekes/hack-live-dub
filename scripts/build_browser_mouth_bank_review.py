@@ -15,7 +15,7 @@ assert all(e['time'] <= report['trainingEnd'] for e in report['learned']['entrie
 assert not report['gpuErrors']
 target = root / '.run/reviews/ben2-real-mouth-20261229'
 target.mkdir(parents=True, exist_ok=True)
-modes = {'palette': 'Current mesh', 'nearest': 'Real mouth images', 'blend': 'Blended images', 'personal': 'Blended + fitted lips and lighting'}
+modes = {'palette': 'Mesh control · earlier experiment', 'nearest': 'Real mouth images', 'blend': 'Blended images', 'personal': 'Blended + fitted lips and lighting'}
 # Compare lossless GPU exports before lossy video encoding. The broad protected
 # exterior is supplemented by the quick browser check's exact source silhouette.
 pixel_checks = {}

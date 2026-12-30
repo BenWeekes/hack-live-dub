@@ -14,7 +14,7 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         self.temp=tempfile.TemporaryDirectory();self.sessions=[];test=self
         class Session:
             def __init__(self,args,provider,language,source,incoming):
-                self.id='test';self.closed=False;self.finished=False;self.incoming=incoming;self.input_muted=False;self.capture_echo_cancellation=None;test.sessions.append(self)
+                self.args=args;self.id='test';self.closed=False;self.finished=False;self.incoming=incoming;self.input_muted=False;self.capture_echo_cancellation=None;test.sessions.append(self)
             async def start(self):return {'id':self.id}
             async def close(self):self.closed=True;self.finished=True
             def report(self):return {'id':self.id,'closed':self.closed}
@@ -35,6 +35,42 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         for p in self.patches:p.stop()
         self.temp.cleanup()
+    async def test_reference_source_admission_and_explicit_start(self):
+        from unittest.mock import AsyncMock
+        clip=SimpleNamespace(duration=20)
+        with patch('live_dub.reference_source.ReferenceClip',return_value=clip):
+            config=await self.client.get('/api/config',headers=self.headers)
+            self.assertTrue((await config.json())['reference_available'])
+            self.assertFalse(self.sessions)
+            result=await self.client.post('/api/start',headers=self.headers,json={'source':'reference','provider':'palabra','language':'fr','input':{'channel':'must-be-ignored'}})
+            self.assertEqual(result.status,200)
+            session=self.sessions[-1]
+            self.assertTrue(session.incoming.channel.startswith('live-dub-reference-'))
+            self.assertEqual(session.incoming.browser_uid,'1104')
+            self.assertEqual(session.source_window,(10000,20000))
+            self.assertEqual(session.args.palabra_source_delay_ms,8000)
+            self.assertEqual(session.args.render_headroom_ms,2000)
+            self.assertFalse(hasattr(self.args,'palabra_source_delay_ms'),'Reference defaults must not mutate other modes')
+            with patch.object(session.reference_source,'start',new=AsyncMock(return_value={'lead_seconds':10})) as play:
+                self.assertEqual((await self.client.post('/api/session/test/reference',headers={'Authorization':'Bearer test-access'},json={})).status,403)
+                self.assertEqual((await self.client.post('/api/session/test/reference',headers=self.headers,json={})).status,200)
+                play.assert_awaited_once()
+
+    async def test_pinned_browser_only_serves_allowlisted_prepared_files(self):
+        self.args.work=Path(self.temp.name)/'sessions'
+        target=self.args.work.parent/'browser-baselines'/'9aae0fa'
+        target.mkdir(parents=True,exist_ok=True)
+        path=target/'browser-test.html';path.write_text('baseline marker')
+        try:
+            self.assertEqual((await self.client.get('/browser-baseline/9aae0fa/')).status,401)
+            response=await self.client.get('/browser-baseline/9aae0fa/',headers=self.headers)
+            self.assertEqual(await response.text(),'baseline marker')
+            for suffix in ('../.env','model.ort','manifest.json'):
+                self.assertEqual((await self.client.get('/browser-baseline/9aae0fa/'+suffix,headers=self.headers)).status,404)
+            self.assertEqual((await self.client.get('/browser-baseline/arbitrary/',headers=self.headers)).status,404)
+            self.assertFalse(self.sessions)
+        finally:path.unlink();target.rmdir();target.parent.rmdir()
+
     async def test_pitch_and_reviewed_demo_do_not_start_media(self):
         pitch=await self.client.get('/pitch.html')
         self.assertEqual(pitch.status,200)
@@ -114,6 +150,11 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             self.assertIn('Review',await response.text())
             response=await self.client.get('/review/test-review/clip.mp4',headers=dict(self.headers,Range='bytes=0-3'))
             self.assertEqual(response.status,206);self.assertEqual(await response.read(),b'0123')
+            alias='/browser-baseline/9aae0fa/review/test-review/clip.mp4'
+            self.assertEqual((await self.client.get(alias)).status,401)
+            response=await self.client.get(alias,headers=dict(self.headers,Range='bytes=0-3'))
+            self.assertEqual(response.status,206);self.assertEqual(await response.read(),b'0123')
+            self.assertEqual((await self.client.get('/browser-baseline/unknown/review/test-review/clip.mp4',headers=self.headers)).status,404)
             self.assertEqual((await self.client.get('/review/test-review/cover.png')).status,401)
             response=await self.client.get('/review/test-review/cover.png',headers=self.headers)
             self.assertEqual(response.status,200);self.assertEqual(response.content_type,'image/png')

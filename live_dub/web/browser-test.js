@@ -384,3 +384,5 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){stop('Tab 
 window.addEventListener('pagehide',()=>{stop('Page left');stopModel('Page left');providerTrial?.stop('Page left');});
 resetReport();refresh();window.liveDubBrowserReport=()=>{refresh();return structuredClone(report);};
 window.liveDubBrowserMouthSnapshot=()=>current?.mouth?.snapshot()??Promise.reject(Error('Mouth compositor not active'));
+
+$('mouthAppearance').onchange=()=>{if($('mouthAppearance').value!=='palette')$('collectMouthBank').checked=true;refresh();};

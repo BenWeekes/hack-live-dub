@@ -53,3 +53,10 @@ Mutations require the exact configured Origin. The server accepts one session gl
 - [Control and native contracts](../../design.md)
 - [Agora tokens, routing and mute behavior](../../channels.md)
 - [External model contract](../../setup.md)
+
+`source: reference` on authenticated same-origin Start selects only the fixed prepared
+Ben fixture in a server-generated input channel. `/api/config.reference_available`
+controls admission. `POST /api/session/{id}/reference` explicitly begins its single
+replay after viewer joins; the session owns cleanup. [Source/timing](../../server-reference.md).
+`/browser-baseline/9aae0fa/` serves an allowlisted, prepared previous browser visual
+test behind the same authentication. It cannot serve arbitrary commits, files or weights.

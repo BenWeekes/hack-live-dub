@@ -20,6 +20,13 @@ export function interiorPalette(pixels,coverage,role,layout=null){
   if(role==='bag'||coverage[i+3]>=240)samples[region].push(lum);
  }
  const reference=samples.map((a,i)=>{a.sort((x,y)=>x-y);return a[Math.floor(a.length/2)]??[.65,.35,.08][i];});
+ // The tooth strip includes intentionally occluded/dark surfaces. A flat palette
+ // match must not turn those into another bright row of teeth. Alpha here stores
+ // a material shadow factor, not surface opacity; region RGB keeps its semantics.
+ for(let i=0;i<pixels.length;i+=4)if(mask[i]){
+  const lum=luma([pixels[i]/255,pixels[i+1]/255,pixels[i+2]/255]);
+  mask[i+3]=Math.round(Math.max(.08,Math.min(1,lum/Math.max(.05,reference[0])))*255);
+ }
  return {mask,reference};
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -165,6 +172,26 @@ const backgroundShader=common+supportShader+`
  // Never move or resample the surrounding scene. The source and generated supports
  // are separate: a neutral atlas boundary cannot authorize current background pixels.
  if(support<=inset){return untouched;}
+ let dx=p.xy-g.pose.zw;let den=g.pose.x*g.pose.x+g.pose.y*g.pose.y;
+ let neutral=vec2f(g.pose.x*dx.x+g.pose.y*dx.y,-g.pose.y*dx.x+g.pose.x*dx.y)/den;
+ let local=neutral-g.camera.zw;
+ if(any(local<vec2f(1))||any(local>=g.flags.zw-vec2f(1))){return untouched;}
+ let at=local-vec2f(.5);let lo=vec2i(floor(at));let f=fract(at);
+ let a=mix(textureLoad(inverseMap,lo,0),textureLoad(inverseMap,lo+vec2i(1,0),0),f.x);
+ let b=mix(textureLoad(inverseMap,lo+vec2i(0,1),0),textureLoad(inverseMap,lo+vec2i(1,1),0),f.x);let mapped=mix(a,b,f.y);
+ if(mapped.z<.999){return untouched;}
+ var isInside=false;var distance=1e6;let count=u32(g.flags.y);
+ for(var i:u32=0;i<count;i++){
+  let aa=outline[i];let bb=outline[(i+1)%count];let ab=bb-aa;
+  distance=min(distance,length(neutral-aa-ab*clamp(dot(neutral-aa,ab)/max(dot(ab,ab),1e-6),0.,1.)));
+  if((aa.y>neutral.y)!=(bb.y>neutral.y)){if(neutral.x<(bb.x-aa.x)*(neutral.y-aa.y)/(bb.y-aa.y)+aa.x){isInside=!isInside;}}
+ }
+ if(!isInside){return untouched;}
+ let generated=textureSampleLevel(rigColour,smp,mapped.xy/512.,0.);let neutralInset=inset/sqrt(den);
+ let alpha=min(smoothstep(neutralInset,neutralInset+g.identityInfo.z,distance),smoothstep(inset,inset+feather,support))*generated.a;
+ // A missing/transparent overlay cannot authorize a warp of the source.
+ // Fade jaw sampling with the actual visible mask, not a broader face polygon.
+ if(alpha<=.0001){return untouched;}
  if(g.identityInfo.w>.5&&abs(g.jaw2.y)>.05){
   let vertical=g.jaw.zw;let horizontal=vec2f(vertical.y,-vertical.x);
   let d=q-g.jaw.xy;let x=dot(d,horizontal)-g.jaw2.w;let y=dot(d,vertical);
@@ -177,27 +204,12 @@ const backgroundShader=common+supportShader+`
     for(var k=0;k<5;k++){let t=clamp((sy-height)/extent,0.,1.);let f=1.-t*t*(3.-2.*t);let deriv=1.+displacement*(-6.*t+6.*t*t)/extent;sy=clamp(sy-(sy+displacement*f-y)/max(deriv,.25),height,height+extent);}
    }
    let candidate=q+(sy-y)*vertical;
-   if(sourceDistance(candidate)>inset){q=mix(q,candidate,smoothstep(inset,inset+feather,support));}
+   if(sourceDistance(candidate)>inset){q=mix(q,candidate,alpha);}
   }
  }
  let original=textureSampleLevel(image,smp,q/g.size.xy,0.);
- let dx=p.xy-g.pose.zw;let den=g.pose.x*g.pose.x+g.pose.y*g.pose.y;
- let neutral=vec2f(g.pose.x*dx.x+g.pose.y*dx.y,-g.pose.y*dx.x+g.pose.x*dx.y)/den;
- let local=neutral-g.camera.zw;
- if(any(local<vec2f(1))||any(local>=g.flags.zw-vec2f(1))){return original;}
- let at=local-vec2f(.5);let lo=vec2i(floor(at));let f=fract(at);
- let a=mix(textureLoad(inverseMap,lo,0),textureLoad(inverseMap,lo+vec2i(1,0),0),f.x);
- let b=mix(textureLoad(inverseMap,lo+vec2i(0,1),0),textureLoad(inverseMap,lo+vec2i(1,1),0),f.x);let mapped=mix(a,b,f.y);
- if(mapped.z<.999){return original;}
- var isInside=false;var distance=1e6;let count=u32(g.flags.y);
- for(var i:u32=0;i<count;i++){
-  let aa=outline[i];let bb=outline[(i+1)%count];let ab=bb-aa;
-  distance=min(distance,length(neutral-aa-ab*clamp(dot(neutral-aa,ab)/max(dot(ab,ab),1e-6),0.,1.)));
-  if((aa.y>neutral.y)!=(bb.y>neutral.y)){if(neutral.x<(bb.x-aa.x)*(neutral.y-aa.y)/(bb.y-aa.y)+aa.x){isInside=!isInside;}}
- }
- if(!isInside){return original;}
- let generated=textureSampleLevel(rigColour,smp,mapped.xy/512.,0.);let alpha=min(clamp(distance/g.identityInfo.z,0.,1.),smoothstep(inset,inset+feather,support))*generated.a;
- return vec4f(mix(original.rgb,generated.rgb,alpha),1.);
+ let foreground=generated.rgb/max(generated.a,.001);
+ return vec4f(mix(original.rgb,foreground,alpha),1.);
 }`;
 const captureShader=common+supportShader+`
 @group(0) @binding(0) var sourceImage:texture_2d<f32>;
@@ -261,14 +273,14 @@ fn enc(c0:vec3f)->vec3f{let c=clamp(c0,vec3f(0),vec3f(1));return select(c*12.92,
  var alpha=1.;
  var c:vec3f;
  if(p.config.z>1.5){
-  let captured=textureSampleLevel(identity,smp,i.canonical/512.,0.);c=captured.rgb;alpha=captured.a;
+  let captured=textureSampleLevel(identity,smp,i.canonical/512.,0.);alpha=captured.a;c=captured.rgb/max(alpha,.001);
   let local=(i.neutral-g.candidateRegion.xy)/g.candidateRegion.zw;
   if(g.flags.x>.5&&all(local>=vec2f(0))&&all(local<=vec2f(1))){c=textureSampleLevel(refined,smp,local,0.).rgb;}
   c=clamp(c+material.lip.xyz*textureSampleLevel(lipMask,smp,i.canonical/512.,0.).r,vec3f(0),vec3f(1));
   if(p.style.w>.5){c=vec3f(0);}
  }else{
   let dims=vec2f(textureDimensions(colour));let uv=(i.uv*(dims-1.)+.5)/dims;c=textureSampleLevel(colour,smp,uv,0.).rgb;
-  let region=textureSampleLevel(regions,smp,uv,0.).rgb;
+  let regionSample=textureSampleLevel(regions,smp,uv,0.);let region=regionSample.rgb;
   if(p.style.w>.5){return vec4f(region,1.);}
   let m=max(c.r,max(c.g,c.b));let h=smoothstep(.35,.8,m);let s=1.-smoothstep(.08,.42,m);
   let gain=select(vec3f(1),mix(vec3f(1),vec3f(.74,.69,.64),h),p.config.z>.5);
@@ -285,11 +297,14 @@ fn enc(c0:vec3f)->vec3f{let c=clamp(c0,vec3f(0),vec3f(1));return select(c*12.92,
   if(total>.001){
    let weights=valid/total;let targetColour=material.tooth.xyz*weights.x+material.tissue.xyz*weights.y+material.cavity.xyz*weights.z;
    let residual=clamp(textureLuma-dot(p.materialReference.xyz,weights),-.06,.06)*p.style.z;
-   c=mix(c,clamp(targetColour+vec3f(residual),vec3f(0),vec3f(1)),p.style.y*min(total,1.));
+   let lit=clamp(targetColour+vec3f(residual),vec3f(0),vec3f(1));
+   let shaded=mix(material.cavity.xyz,lit,regionSample.a);
+   c=mix(c,mix(lit,shaded,weights.x),p.style.y*min(total,1.));
   }
  }
  if(p.style.w<.5&&any(abs(lightingGain.xyz-vec3f(1))>vec3f(.00001))){c=enc(dec(c)*lightingGain.xyz);}
- return vec4f(c,alpha);
+ // Canonical colour is premultiplied, including transparent atlas boundaries.
+ return vec4f(c*alpha,alpha);
 }`;
 
 export class BrowserMouth{
@@ -417,7 +432,7 @@ export class BrowserMouth{
   const w=Math.min(this.width-x,Math.ceil(Math.max(...points.map(p=>p[0])))-x+9),h=Math.min(this.height-y,Math.ceil(Math.max(...points.map(p=>p[1])))-y+9);
   this.roi=[x,y,w,h];this.inverse=this.texture(w,h,'rgba32float');
   const vertices=new Float32Array(471*4);for(let i=0;i<471;i++)vertices.set([...this.neutral[i],...this.rig.reference[i]],i*4);
-  const vb=this.buffer(vertices,GPUBufferUsage.VERTEX),ids=new Uint32Array(triangulate(this.neutral)),ib=this.buffer(ids,GPUBufferUsage.INDEX),screen=this.buffer(new Float32Array([w,h,x,y]),GPUBufferUsage.UNIFORM);
+  const vb=this.buffer(vertices,GPUBufferUsage.VERTEX),ids=new Uint32Array(this.rig.triangles),ib=this.buffer(ids,GPUBufferUsage.INDEX),screen=this.buffer(new Float32Array([w,h,x,y]),GPUBufferUsage.UNIFORM);
   const group=this.device.createBindGroup({layout:this.mapPipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:screen}}]}),encoder=this.device.createCommandEncoder();
   const pass=encoder.beginRenderPass({colorAttachments:[{view:this.inverse.createView(),clearValue:{r:0,g:0,b:0,a:0},loadOp:'clear',storeOp:'store'}]});pass.setPipeline(this.mapPipeline);pass.setBindGroup(0,group);pass.setVertexBuffer(0,vb);pass.setIndexBuffer(ib,'uint32');pass.drawIndexed(ids.length);pass.end();this.device.queue.submit([encoder.finish()]);this.rebuildBackground();
  }
@@ -525,7 +540,7 @@ export class BrowserMouth{
  draw(data,{samples,history,applyAppearance=false,neutralOnly=false,materials=null,fitOpening=true,openingTrim=1,repeatable=false,colourMatch=1,textureContrast=.35,materialDiagnostic=false,appearanceMode='palette',collectBank=true}){
   if(this.closed)return false;
   this.setupSize(data.image.width,data.image.height);
-  this.bank?.observe(data,{repeatable,enabled:collectBank});
+  if(this.bank&&(collectBank||appearanceMode!=='palette'))this.bank.observe(data,{repeatable,enabled:collectBank});
   this.currentSupport=data.count===1?sourceSupport(data.points.map(p=>[p.x*this.width,p.y*this.height])):new Array(SOURCE_SUPPORT_COUNT).fill([0,0]);
   const xs=this.currentSupport.map(p=>p[0]),ys=this.currentSupport.map(p=>p[1]),bounds=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
   this.device.queue.writeBuffer(this.sourceBoundary,0,new Float32Array([...this.currentSupport.flat(),...bounds]));this.capture(data,history);

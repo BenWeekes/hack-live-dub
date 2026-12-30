@@ -82,3 +82,10 @@ Use `scripts/build_appearance_frames.py` for matched still crops and same-positi
 The [local browser replay](../../browser-render-replay.md) and [placement experiments](../../placement-diagnostics.md) have separate opt-in workflows. Keep browser reference/pose bundles outside served review storage. Compare raw output hashes and actual renderer transforms, not only input-derived traces; keep any following-frame chin-filter effects visible in the report. `scripts/build_progress_review.py` exports only allowlisted rendered artifacts and summary evidence.
 
 The progress gallery separates placement, browser integration, mouth interior and exterior skin. Keep synthetic tracking controls under Placement; do not present moved stills as appearance gains. Use `--page-only` to preserve movies/posters during explanatory updates. The standalone target is browser-first with a live Agora subscription; measure local tracking/calibration/inference/rendering before proposing a server stage. The browser owner defines that evidence gate.
+
+Use the studio's Ben reference source for a new server dub; it is a bounded one-shot
+replay with silent calibration lead, explicit playback start and an eight-second buffer.
+Run its native/Chrome checks separately from software WebGPU tests under the shared
+slice. Prepare the unchanged earlier browser with `prepare_browser_baseline.py` and
+compare matching GPU inputs before calling a visual difference a regression.
+[Server owner](../../server-reference.md), [browser owner](../../browser-mouth-composite.md).

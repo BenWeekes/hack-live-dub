@@ -14,7 +14,8 @@ severe clipping. Samples cover opening and width bins; sharper observations can
 replace weaker ones. A current lower-face silhouette clears background pixels.
 This is a heuristic image-quality gate, not a complete occlusion or tongue detector.
 
-**Collect real mouth images** enables capture while the default renderer runs.
+**Collect real mouth images** is default-off. Enable it to collect while the default
+renderer runs; selecting an image mode also enables it.
 **Freeze bank for comparison** stops capture while keeping the bank usable. Entries
 and source times appear in a local thumbnail history; currently used donors are highlighted
 with their blend weights. Loops/language changes retain
@@ -63,7 +64,9 @@ with four synchronized four-second full-scene clips and matched enlarged mouth d
 The Ben fixture learned nine mouth images; all three candidates changed actual GPU
 pixels in all 120 held-out frames, with zero changes in the tested protected exterior
 and wall-picture regions before video encoding. This validates image plumbing and
-scene preservation, not superior naturalness. The source mouth is only about 65–80 native
+scene preservation, not superior naturalness. Subsequent boundary/interior fixes have
+a [separate matched review](https://sa-dev.agora.io/live-dub/review/ben2-browser-boundary-20261230/);
+the earlier four-way recordings remain unchanged. The source mouth is only about 65–80 native
 pixels wide in this fixture; blending cannot recover missing detail. Earlier reviews and accepted recordings
 are preserved. Count image-overlay frames separately from underlying mesh frames;
 received/rendered FPS cannot establish continuous replacement or visual improvement.

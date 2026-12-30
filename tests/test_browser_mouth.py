@@ -56,6 +56,49 @@ console.log(JSON.stringify({mask:Array.from(palette.mask),bag:Array.from(bag.mas
         self.assertEqual(d['changed']['driverSamples'],0)
         self.assertEqual(d['reset']['effectiveScale'],1)
 
+    def test_palette_preserves_shadowed_tooth_surfaces(self):
+        module=Path(__file__).resolve().parents[1]/'live_dub/web/browser-mouth.js'
+        script="""
+import fs from 'node:fs';
+const {interiorPalette}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(process.argv[1])).toString('base64'));
+const pixels=new Uint8Array([180,175,170,255,160,155,150,255,10,7,5,255]);
+const coverage=new Uint8Array([0,0,0,255,0,0,0,255,0,0,0,255]);
+const p=interiorPalette(pixels,coverage,'mouth',{width:1,teethUMax:1});
+console.log(JSON.stringify(Array.from(p.mask)));
+"""
+        result=subprocess.run(['node','--input-type=module','-e',script,str(module)],text=True,capture_output=True,timeout=10,check=True)
+        mask=json.loads(result.stdout)
+        self.assertEqual(mask[0:3],[255,0,0])
+        self.assertEqual(mask[3],255)
+        self.assertLess(mask[11],40,'Deeply shadowed tooth pixels must not become flat bright colour')
+
+    def test_inverse_gpu_mesh_round_trips_the_forward_mapping(self):
+        module=Path(__file__).resolve().parents[1]/'live_dub/web/browser-mouth.js'
+        script="""
+import fs from 'node:fs';
+const {BrowserMouth,triangulate}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(process.argv[1])).toString('base64'));
+let seed=83;const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+const reference=Array.from({length:471},()=>[40+420*random(),40+420*random()]);
+const neutral=reference.map(([x,y])=>[x+10*Math.sin(y/80),y+8*Math.sin(x/70)]),triangles=triangulate(reference);
+const mouth=Object.create(BrowserMouth.prototype);mouth.neutral=neutral;mouth.rig={reference,triangles};mouth.width=mouth.height=512;
+globalThis.GPUBufferUsage={VERTEX:1,INDEX:2,UNIFORM:4};let vertices,indices;
+const pass={setPipeline(){},setBindGroup(){},setVertexBuffer(slot,data){vertices=data;},setIndexBuffer(data){indices=data;},drawIndexed(){},end(){}};
+mouth.device={createBindGroup(){return {};},createCommandEncoder(){return {beginRenderPass(){return pass;},finish(){return {};}};},queue:{submit(){}}};
+mouth.mapPipeline={getBindGroupLayout(){return {};}};mouth.buffer=data=>data;mouth.texture=()=>({createView(){return {};}});mouth.rebuildBackground=()=>{};mouth.buildInverse();
+let maximum=0;
+for(let i=0;i<triangles.length;i+=39){
+ const ids=triangles.slice(i,i+3);if(ids.length<3)continue;
+ const q=[0,1].map(d=>ids.reduce((s,id)=>s+neutral[id][d],0)/3),want=[0,1].map(d=>ids.reduce((s,id)=>s+reference[id][d],0)/3);
+ for(let k=0;k<indices.length;k+=3){const ids=Array.from(indices.slice(k,k+3)),a=ids.map(id=>Array.from(vertices.slice(id*4,id*4+4))),u=a[1][0]-a[0][0],v=a[1][1]-a[0][1],w=a[2][0]-a[0][0],z=a[2][1]-a[0][1],det=u*z-v*w;if(Math.abs(det)<1e-6)continue;
+ const b=((q[0]-a[0][0])*z-(q[1]-a[0][1])*w)/det,c=(u*(q[1]-a[0][1])-v*(q[0]-a[0][0]))/det;
+ if(b>=-1e-5&&c>=-1e-5&&b+c<=1.00001){const result=[2,3].map(d=>a[0][d]*(1-b-c)+a[1][d]*b+a[2][d]*c);maximum=Math.max(maximum,Math.hypot(result[0]-want[0],result[1]-want[1]));break;}
+ }
+}
+console.log(JSON.stringify({maximum}));
+"""
+        result=subprocess.run(['node','--input-type=module','-e',script,str(module)],text=True,capture_output=True,timeout=15,check=True)
+        self.assertLess(json.loads(result.stdout)['maximum'],.001)
+
     def test_tooth_reference_ignores_unused_uv_texels(self):
         module=Path(__file__).resolve().parents[1]/'live_dub/web/browser-mouth.js'
         script="""

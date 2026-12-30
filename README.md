@@ -8,7 +8,7 @@ The hosted demo and pitch use the existing sa-dev site login. The supplied [Yi d
 
 ## Try the demo
 
-1. Choose your camera/microphone or an existing Agora publisher, a translation provider, and a target language. Opening the page starts no media.
+1. Choose your camera/microphone, an existing Agora publisher, or **Ben reference clip · server generation**, a translation provider, and a target language. Opening the page starts no media.
 2. Press **Start dubbing**. Face forward, keep your chin and upper neck visible, and close your mouth naturally while eight accepted observations establish the reference.
 3. Compare the live, silent original with the dubbed output. Generated skin covers the lower face from cheek to cheek and down to the chin, with mouth motion driven by translated audio. Head pose and the upper face remain live. An optional internal face-processing region retains the complete displayed camera area.
 4. The hosted Palabra Delta2 mode offers French, Spanish and German; Gemini 4 Live Translate offers the broader language choices. With Palabra, choose another language during a pause. The switch waits for the current translated phrase to finish; Gemini keeps its starting language.
@@ -19,6 +19,11 @@ The dubbed source video follows a fixed source clock (**4.5 seconds by default**
 The submission focuses on improving animation continuity and visual consistency toward a customer pilot: suppressing source cheek/chin articulation, keeping silent output closed, and improving mouth shading. Launch gates include moving-face robustness, changing light, occlusion, broader speaker testing and independently assessed translation and lip sync.
 
 This is an experimental, mostly frontal, single-face prototype. Broader coverage suppresses source muscle changes inside the generated lower-face region while a valid overlay is present; original mouth motion is visible when the overlay is unavailable. Boundary blending, large poses, occlusion, identity matching and perceptual lip sync still need broader evaluation. Received FPS includes original-only frames and does not establish continuous generated articulation. See [validation and limitations](docs/validation.md).
+
+The [server reference test](https://sa-dev.agora.io/live-dub/?source=reference) publishes
+the supplied clip through Agora and generates a new dub on the server. It uses a
+ten-second calibration lead and an eight-second buffer; it does not play a saved dub.
+[Source, preparation and timing](docs/server-reference.md).
 
 ## Run locally
 

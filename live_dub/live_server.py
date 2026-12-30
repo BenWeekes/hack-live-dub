@@ -5,6 +5,8 @@ import hmac
 import logging
 import re
 import time
+import secrets
+import copy
 from urllib.parse import urlsplit
 import asyncio
 from contextlib import suppress
@@ -67,6 +69,10 @@ def create_app(args):
         released=await browser_tokens.release(request.match_info['id'],browser_owner(request))
         return web.json_response({'released':released},headers={'Cache-Control':'no-store'})
 
+    def reference_clip():
+        from .reference_source import ReferenceClip
+        return ReferenceClip(args.work.parent/'ben2-fixture')
+
     async def start(request):
         origin(request)
         try:data=await request.json()
@@ -78,15 +84,19 @@ def create_app(args):
             raise web.HTTPConflict(text='One live session is already running')
         if not isinstance(provider,str) or not isinstance(language,str) or provider not in ('gemini','palabra') or language not in LANGUAGES:
             raise web.HTTPBadRequest(text='Unsupported provider or language')
-        if not isinstance(source_kind,str) or source_kind not in ('camera','channel'):
+        if not isinstance(source_kind,str) or source_kind not in ('camera','channel','reference'):
             raise web.HTTPBadRequest(text='Unsupported source')
         if provider=='palabra' and getattr(args,'palabra_model','standard')=='delta2' and language not in DELTA2_TARGETS:
             raise web.HTTPBadRequest(text='Delta2 supports French, Spanish and German in this deployment')
         from .source_slots import validate_source_window
         try:
             recovery=validate_mode(data.get('video_recovery','original'))
-            source_window=validate_source_window(data.get('source_window'),source_kind)
-            incoming=select_channel(data,args,source_kind)
+            source_window=validate_source_window(data.get('source_window'),'channel' if source_kind=='reference' else source_kind)
+            if source_kind=='reference':
+                clip=reference_clip()
+                incoming=select_channel({'input':{'channel':'live-dub-reference-'+secrets.token_hex(6),'source_uid':'1101','browser_uid':'1104','observer_uid':'1103'}},args,'channel')
+                source_window=(10000,round(clip.duration*1000))
+            else:incoming=select_channel(data,args,source_kind)
         except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
         try:host=snapshot()
         except (OSError,ValueError,KeyError):raise web.HTTPServiceUnavailable(text='Host pressure monitor unavailable') from None
@@ -94,7 +104,16 @@ def create_app(args):
         if reason:raise web.HTTPServiceUnavailable(text=reason)
         state['starting']=True;s=None
         try:
-            s=LiveSession(args,provider,language,source_kind,incoming);s.source_window=source_window;state['session']=s
+            session_args=args
+            if source_kind=='reference':
+                session_args=copy.copy(args)
+                session_args.render_headroom_ms=2000
+                session_args.palabra_source_delay_ms=8000
+                session_args.gemini_source_delay_ms=8000
+            s=LiveSession(session_args,provider,language,source_kind,incoming);s.source_window=source_window;state['session']=s
+            if source_kind=='reference':
+                from .reference_source import ReferencePublisher
+                s.reference_source=ReferencePublisher(s,clip)
             s.set_video_recovery(recovery)
             startup=asyncio.create_task(s.start())
             result=await asyncio.wait_for(startup,65)
@@ -115,6 +134,17 @@ def create_app(args):
         if s is None or request.match_info['id']!=s.id:raise web.HTTPNotFound()
         return s
 
+    async def play_reference(request):
+        origin(request);s=session(request)
+        if s.closed or not getattr(s,'reference_source',None):raise web.HTTPBadRequest(text='No active reference source')
+        try:return web.json_response(await s.reference_source.start())
+        except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
+        except asyncio.CancelledError:
+            await s.close();raise
+        except Exception:
+            await s.close()
+            raise web.HTTPServiceUnavailable(text='Reference source startup failed') from None
+
     async def bind_source_window(request):
         origin(request);s=session(request)
         try:
@@ -128,7 +158,10 @@ def create_app(args):
         authorize(request);s=session(request);s.last_poll=time.monotonic();s.viewer_seen=True;return web.json_response(s.report())
 
     async def config(request):
-        authorize(request);return web.json_response(dict(video_recovery_modes=list(MODES),app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,provider_languages={'palabra':list(DELTA2_TARGETS) if getattr(args,'palabra_model','standard')=='delta2' else list(LANGUAGES),'gemini':list(LANGUAGES)},palabra_model=getattr(args,'palabra_model','standard'),login_mode='site' if proxy_authenticated(request) else 'code'))
+        authorize(request)
+        try:reference_clip();reference_available=True
+        except ValueError:reference_available=False
+        return web.json_response(dict(reference_available=reference_available,video_recovery_modes=list(MODES),app_id=args.app_id,providers=['gemini','palabra'],languages=LANGUAGES,provider_languages={'palabra':list(DELTA2_TARGETS) if getattr(args,'palabra_model','standard')=='delta2' else list(LANGUAGES),'gemini':list(LANGUAGES)},palabra_model=getattr(args,'palabra_model','standard'),login_mode='site' if proxy_authenticated(request) else 'code'))
     async def stop(request):
         origin(request);s=session(request);await s.close();return web.json_response(s.report())
 
@@ -175,6 +208,18 @@ def create_app(args):
         if s.closed:raise web.HTTPConflict(text='Session is closed')
         return web.json_response(s.set_video_recovery(mode))
 
+    async def browser_baseline(request):
+        authorize(request)
+        if request.match_info['revision']!='9aae0fa':raise web.HTTPNotFound()
+        name=request.match_info.get('name','browser-test.html')
+        allowed={'browser-test.html','browser-test.js','browser-mouth.js','browser-tracker.js',
+                 'browser-materials.js','browser-appearance.js','browser-replay.js',
+                 'browser-model.js','browser-audio.js','browser-provider.js'}
+        root=(args.work.parent/'browser-baselines'/'9aae0fa').resolve()
+        path=(root/name).resolve()
+        if name not in allowed or path.parent!=root or not path.is_file():raise web.HTTPNotFound()
+        return web.FileResponse(path,headers={'Cache-Control':'no-store'})
+
     async def static(request):
         name=request.match_info.get('name','index.html')
         if name not in ('index.html','app.js','style.css','pitch.html','review-player.js',
@@ -186,6 +231,7 @@ def create_app(args):
     async def browser_landmarks(request):
         # Public MediaPipe landmark task only. Never expose A2C_MODEL_PATH or arbitrary assets.
         authorize(request)
+        if request.match_info.get('revision','9aae0fa')!='9aae0fa':raise web.HTTPNotFound()
         path=getattr(args,'landmarks',None)
         if not path or not Path(path).is_file():raise web.HTTPNotFound()
         return web.FileResponse(path,headers={'Cache-Control':'no-store',
@@ -193,6 +239,7 @@ def create_app(args):
 
     async def browser_mouth(request):
         authorize(request)
+        if request.match_info.get('revision','9aae0fa')!='9aae0fa':raise web.HTTPNotFound()
         name=request.match_info['file']
         allowed={'manifest.json','rig.json','reference.json','reference.mp4','languages.json'}
         allowed.update(f'{prefix}-{language}.{suffix}' for language in ('fr','es','de','en')
@@ -215,6 +262,10 @@ def create_app(args):
         if root not in path.parents or not path.is_file():raise web.HTTPNotFound()
         return web.FileResponse(path,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
             'Content-Security-Policy':"default-src 'none'; script-src 'self'; media-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"})
+
+    async def baseline_review(request):
+        if request.match_info['revision']!='9aae0fa':raise web.HTTPNotFound()
+        return await review(request)
 
     async def demo(request):
         # One explicitly reviewed team recording; no arbitrary file access.
@@ -246,11 +297,19 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/scene',clear_scene)
     app.router.add_post('/api/session/{id}/recovery',video_recovery)
     app.router.add_post('/api/session/{id}/source-window',bind_source_window)
+    app.router.add_post('/api/session/{id}/reference',play_reference)
     app.router.add_get('/review/{batch}/',review)
     app.router.add_get('/review/{batch}/{file}',review)
     app.router.add_get('/yi-demo.mp4',demo)
     app.router.add_get('/browser-assets/face_landmarker.task',browser_landmarks)
     app.router.add_get('/browser-mouth/{file}',browser_mouth)
+    app.router.add_get('/browser-baseline/{revision}/browser-mouth/{file}',browser_mouth)
+    app.router.add_get('/browser-baseline/{revision}/review/{batch}/{file}',baseline_review)
+    app.router.add_get('/browser-baseline/{revision}/browser-assets/face_landmarker.task',browser_landmarks)
+    app.router.add_post('/browser-baseline/{revision}/api/browser-token',browser_token)
+    app.router.add_post('/browser-baseline/{revision}/api/browser-token/{id}/stop',browser_token_stop)
+    app.router.add_get('/browser-baseline/{revision}/',browser_baseline)
+    app.router.add_get('/browser-baseline/{revision}/{name}',browser_baseline)
     app.router.add_get('/',static);app.router.add_get('/{name}',static)
     return app
 

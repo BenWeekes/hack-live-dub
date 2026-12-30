@@ -95,3 +95,10 @@ Optional browser image-bank modes warp earlier photographed mouth interiors/lips
 translated contours, blend bounded local states, and fit lip thickness/simple lighting.
 The default mesh and current-scene support remain. A frozen-bank held-out comparison
 is separate from the accepted recordings. [Image-bank scope](../../browser-mouth-bank.md).
+
+The studio reference source is a server-owned encoded Agora publisher in an isolated
+spawned worker. It has fixed private input, silent calibration lead, finite EOF and
+an eight-second buffer/two-second render headroom; camera/channel defaults remain.
+[Reference owner](../../server-reference.md). Browser canonical colour uses premultiplied
+alpha consistently, with tooth shadow preservation and default-off image collection;
+a pinned earlier visual test is available for regression checks.
