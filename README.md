@@ -24,8 +24,9 @@ The [server reference test](https://sa-dev.agora.io/live-dub/?source=reference) 
 the supplied clip through Agora and generates a new dub on the server. It uses a
 three-second server calibration lead and an eight-second buffer. The local original
 starts immediately and loops; Palabra can change target live. The server appearance
-lab keeps a fixed baseline and offers opt-in progressive skin updates with actual
-material history. It does not play a saved dub.
+lab keeps a fixed baseline, collects open/closed source photos and offers opt-in
+interior colour, exterior skin and guarded photo-mouth experiments. History separates
+captured evidence from applied material/donors. It does not play a saved dub.
 [Source, preparation and timing](docs/server-reference.md).
 
 ## Run locally
@@ -113,3 +114,11 @@ parity, complete browser audio/RTC integration and perceptual improvement remain
 The product target is standalone LiveDub with a live Agora subscription and fully client-rendered mouth, adapting only needed Trulience components. Test tracking, rig/texture calibration and A2C locally first; server assistance requires a measured browser/device limitation. [Browser-first scope and boundaries](docs/browser-render-replay.md#product-integration-target).
 
 A first [appearance comparison](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) provides two matched ten-second local-renderer trials: interior lighting and bounded progressive exterior refinement. [Workflow and limits](docs/progressive-appearance.md) distinguish this default-off experiment from the live service.
+
+The [server mouth lab](docs/server-mouth-lab.md) exposes open/closed source capture,
+interior colour matching, protected skin refinement and opt-in photo-mouth experiments
+on the studio page. Freeze evidence for live A/Bs; Baseline preserves the established
+renderer. Source history, applied donors and perceptual quality are reported separately.
+Browser experimentation is currently parked while server appearance work proceeds.
+[Matched server full-frame/mouth-detail comparisons](https://sa-dev.agora.io/live-dub/review/ben2-server-appearance-20261230/)
+keep the accepted recordings separate and retain the same French soundtrack.

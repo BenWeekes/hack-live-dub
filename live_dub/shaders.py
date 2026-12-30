@@ -18,9 +18,25 @@ from .wrinkles import WM_MAX_MAPS
 MORPH_MAX = 64
 MORPH_GLSL = '''
 uniform sampler2D morphTex; uniform int morphN; uniform float morphW[''' + str(MORPH_MAX) + '''];
+#ifdef APPEARANCE_LAB
+uniform float appearanceOpening;
+uniform float appearanceOffsets[''' + str(MORPH_MAX) + '''];
+#endif
 vec3 morphed(vec3 p) {
-    for (int k = 0; k < morphN; ++k)
+    for (int k = 0; k < morphN; ++k) {
+#ifdef APPEARANCE_LAB
+        if (appearanceOpening == 1.0) {
+            p += morphW[k] * texelFetch(morphTex, ivec2(gl_VertexID, k), 0).xyz;
+        } else {
+            vec3 d = texelFetch(morphTex, ivec2(gl_VertexID, k), 0).xyz;
+            vec3 delta = morphW[k] * d;
+            delta.y += (appearanceOpening - 1.0) * (morphW[k] - appearanceOffsets[k]) * d.y;
+            p += delta;
+        }
+#else
         p += morphW[k] * texelFetch(morphTex, ivec2(gl_VertexID, k), 0).xyz;
+#endif
+    }
     return p;
 }
 '''
@@ -148,6 +164,11 @@ FRAG_UNLIT_GLSL = '''
 #version 330
 uniform sampler2D tex; uniform vec2 texSize;
 uniform int mouthShadeOn; uniform vec3 mouthHighlightGain, mouthShadowFill;
+#ifdef APPEARANCE_LAB
+uniform int appearanceRole;
+uniform vec3 appearanceTeeth, appearanceTissue, appearanceCavity, appearanceValid, appearanceReference;
+uniform float appearanceContrast, appearanceMix;
+#endif
 ''' + WM_GLSL + ADAPT_GLSL + ONLINE_GLSL + '''
 in vec2 v_uv; out vec4 f_col;
 void main() {
@@ -155,6 +176,9 @@ void main() {
     vec2 uv = (p + 0.5) / texSize;
     if (wmOn == 0) {
         vec4 c = texture(tex, uv);
+#ifdef APPEARANCE_LAB
+        vec3 originalColour = c.rgb;
+#endif
         // The live reference mouth is unlit. Soften its bright tooth highlights
         // in linear light; gently fill cavity shadows without touching captured skin/lips.
         if (mouthShadeOn == 1) {
@@ -163,6 +187,17 @@ void main() {
             c.rgb = enc(dec(c.rgb) * mix(vec3(1.0), mouthHighlightGain, highlight)
                         + mouthShadowFill * shadow);
         }
+#ifdef APPEARANCE_LAB
+        if (appearanceRole > 0 && appearanceMix > 0.0) {
+            float luma = dot(originalColour, vec3(0.0722, 0.7152, 0.2126));
+            int region = appearanceRole == 2 ? 2 : (v_uv.x < 0.245 ? 0 : (luma < 0.14 ? 2 : 1));
+            if (appearanceValid[region] > 0.0001) {
+                vec3 target = region == 0 ? appearanceTeeth : (region == 1 ? appearanceTissue : appearanceCavity);
+                float shade = pow(clamp(luma / max(0.02, appearanceReference[region]), region == 0 ? 0.08 : 0.2, 1.5), appearanceContrast);
+                c.rgb = enc(mix(dec(c.rgb), target * shade, appearanceMix * appearanceValid[region]));
+            }
+        }
+#endif
 #ifdef ADAPT
         if (adaptOn == 1) {                  // the gain works on linear colour
             vec3 l = dec(c.rgb) * adapt_gain(v_uv);

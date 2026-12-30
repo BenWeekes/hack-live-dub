@@ -96,5 +96,9 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   `replay_browser_regression.cjs` and `build_browser_regression_review.py`: pinned
   visual baseline and identical-input GPU boundary/interior checks.
 
-- `appearance_history.py`: bounded private neutral-render previews, identity/revision
-  deduplication and image-free report metadata. [Server lab](../../server-reference.md).
+- `appearance_history.py`: bounded private native source and neutral-render previews,
+  generation checks and image-free metadata. `mouth_evidence.py` owns the 24-state bank;
+  `mouth_lab.py` owns rig bindings, frozen evidence and gates; `mouth_photo_gpu.py` owns
+  final-frame placement, with `mouth_photo.py` as CPU reference. `mouth_material.py`
+  and `appearance_settings.py` own colour targets and controls.
+  [Server lab](../../server-mouth-lab.md).

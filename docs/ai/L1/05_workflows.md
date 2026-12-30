@@ -91,3 +91,8 @@ Run its native/Chrome checks separately from software WebGPU tests under the sha
 slice. Prepare the unchanged earlier browser with `prepare_browser_baseline.py` and
 compare matching GPU inputs before calling a visual difference a regression.
 [Server owner](../../server-reference.md), [browser owner](../../browser-mouth-composite.md).
+
+For current server R&D, follow [the server mouth lab](../../server-mouth-lab.md):
+explicit frozen-bank replay with held-out source frames and identical processed
+French poses, raw-hash baseline/collection equality and protected-exterior checks.
+Keep opening trim separate, inspect photo seams and report actual interior use.

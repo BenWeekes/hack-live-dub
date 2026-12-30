@@ -75,6 +75,9 @@ class LiveSession:
 
     def __init__(self, args, provider, language, source_kind="camera", input_channel=None):
         self.args,self.provider,self.language=args,provider,language
+        from .appearance_settings import AppearanceOptions
+        self.appearance_options=getattr(args,'appearance_options',AppearanceOptions())
+        self.appearance_state={}
         delay_option='gemini_source_delay_ms' if provider=='gemini' else 'palabra_source_delay_ms'
         self.source_video_delay_ms=int(getattr(args,delay_option,SOURCE_VIDEO_DELAY_MS))
         self.width=int(getattr(args,'video_width',640))
@@ -145,11 +148,12 @@ class LiveSession:
         processing_width=480 if focused else self.width
         self.visual=PassiveCompositor(self.args.landmarks,processing_width,processing_width*9//16,self.fps,
             jaw_correction=True,steady=True,local_mouth_skin=True,direct_mouth_sampling=True,
-            analytic_jaw=True,landmark_delegate=self.args.landmark_delegate,deferred_calibration=getattr(self.args,"deferred_calibration",False),adaptive_mouth_mask=getattr(self.args,"adaptive_mouth_mask",False),progressive_appearance=getattr(self.args,'progressive_appearance',False))
+            analytic_jaw=True,landmark_delegate=self.args.landmark_delegate,deferred_calibration=getattr(self.args,"deferred_calibration",False),adaptive_mouth_mask=getattr(self.args,"adaptive_mouth_mask",False),progressive_appearance=getattr(self.args,'progressive_appearance',False),appearance_lab=True)
         if self.source_kind in ('channel','reference') and getattr(self.args,'processing_region',None):
             from .focused_compositor import FocusedCompositor
             self.visual=FocusedCompositor(self.visual,self.args.processing_region,(self.width,self.height))
         self.visual.worker.pose_period_ms=1000/self.render_fps
+        self.visual.worker.configure_appearance(self.appearance_options)
         self.visual.moving_video=True
         self.visual.worker.detector.close()
         self.visual.worker.detector=None
@@ -616,10 +620,13 @@ class LiveSession:
                 continue
             batch,self.pending_marks=self.pending_marks,[]
             speaking=self.activity.active(round(ms*RATE/1000))
-            source_quiet=(self.source_quiet.video_quiet(source_id,round(source_ms*RATE/1000)) if not self.input_muted else None) if getattr(self.args,'progressive_appearance',False) else None
+            # Quiet evidence belongs to this source frame. The owner samples the
+            # current controls once, after any queued live setting changes.
+            source_quiet=self.source_quiet.video_quiet(source_id,round(source_ms*RATE/1000)) if not self.input_muted else None
             def render():
                 if scene_generation!=self.scene_generation or source_id<self.calibration_source_after:return None
                 t=time.perf_counter()
+                skin_enabled=getattr(self.args,'progressive_appearance',False)
                 self.appearance_history.capture(self.visual.worker,source_ms)
                 self.visual.push_marks(batch)
                 from .current_observation import current_landmarks
@@ -637,9 +644,11 @@ class LiveSession:
                 self.visual.worker.prepared_observation=(round(source_id*1000/self.fps),landmarks)
                 t1=time.perf_counter()
                 visual_kwargs=dict(source_time_ms=source_id*1000/self.fps,speech_active=speaking)
-                if getattr(self.args,'progressive_appearance',False):visual_kwargs.update(source_quiet=source_quiet,appearance_time_ms=source_ms,appearance_skip=tracked)
+                if getattr(self.visual.worker,'mouth_lab',None) is not None or skin_enabled:
+                    visual_kwargs.update(appearance_time_ms=source_ms,appearance_skip=tracked)
+                if skin_enabled:visual_kwargs.update(source_quiet=source_quiet)
                 frame,state=self.visual.render(bgr,source_id,ms,**visual_kwargs)
-                if getattr(self.args,'progressive_appearance',False):state['appearance_source_quiet']=visual_kwargs['source_quiet']
+                if skin_enabled:state['appearance_source_quiet']=source_quiet
                 t2=time.perf_counter()
                 encoded=encode_i420_composite(raw,frame,self.visual.composite_alpha) if state.get('mouth_replaced') else raw
                 t3=time.perf_counter()
@@ -662,6 +671,8 @@ class LiveSession:
             self.stage_timings.append(stages)
             newest=state.get('newest_mark_ms')
             if newest is None or newest<ms:self.counts['pose_late_frames']+=1
+            lab_report=state.pop('appearance_lab',None)
+            if lab_report is not None:self.appearance_state=lab_report
             self.frames[source_id]=(frame,state)
             self.frame_mattes[source_id]=matte
             self.timings.append(elapsed);self.last_render_state=state
@@ -679,13 +690,35 @@ class LiveSession:
         self.video_recovery.mode=validate_mode(mode)
         return dict(mode=self.video_recovery.mode)
 
+    async def set_appearance(self,settings):
+        from .appearance_settings import parse_options
+        if self.closed or self.visual is None:raise ValueError('No active renderer')
+        options=parse_options(settings,self.appearance_options)
+        def configure():
+            if self.closed or self.visual is None:raise ValueError('No active renderer')
+            previous=self.visual.worker.appearance_applied_revision
+            self.visual.worker.configure_appearance(options)
+            changed=self.visual.worker.appearance_applied_revision!=previous
+            if changed:self.visual.sync_appearance_revision()
+            self.appearance_options=options;self.args.progressive_appearance=options.skin
+            self.args.appearance_mode=options.mode if options.mode!='mesh' else 'colour' if options.colour else 'progressive_skin' if options.skin else 'baseline'
+            return (self.visual.worker.mouth_lab.report() if self.visual.worker.mouth_lab else {}),changed
+        self.appearance_state,changed=await self.owner(configure)
+        if changed:
+            self.video_recovery.clear()
+            if self.continuity is not None:self.continuity.update_neutral(None,self.visual.identity_revision)
+        return dict(options=options.report(),state=self.appearance_state)
+
     async def clear_scene(self):
         if self.closed or self.visual is None:
             raise ValueError('Scene is unavailable')
         self.scene_generation+=1
         self.calibration_source_after=self.counts['source_frames'];self.calibration_ready=False
         self.video_recovery.clear();self.frame_mattes.clear()
-        revision=await self.owner(self.visual.clear_scene)
+        def clear():
+            self.appearance_history.clear();self.appearance_state={}
+            return self.visual.clear_scene()
+        revision=await self.owner(clear)
         if self.closed:raise ValueError('Session is closed')
         if self.continuity is not None:self.continuity.update_neutral(None,revision)
         self.calibration_revision=revision
@@ -777,7 +810,7 @@ class LiveSession:
         if isinstance(self.translator,SlottedTranslation):
             timing['provider_streams']=dict(counts=dict(self.translator.counts),drops=dict(self.translator.dropped),errors=list(self.translator.errors),source_utterances=list(self.translator.source_utterances))
         timing['video_clock_events']=list(self.video_clock_events)
-        return dict(video_recovery=dict(mode=self.video_recovery.mode),render_finish_lateness_p95_ms=float(np.percentile(self.render_lateness,95)) if self.render_lateness else None,id=self.id,provider=self.provider,language=self.language,latency=latency,epoch_ms=getattr(self,'epoch_ms',None),source_timing=timing,source_publish_offset_ms=self.video_source_anchor[1]*1000/RATE-(self.video_source_anchor[0]-self.epoch_ms) if self.video_source_anchor is not None and self.epoch_ms is not None else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,appearance_mode='progressive_skin' if getattr(self.args,'progressive_appearance',False) else 'baseline',appearance_history=self.appearance_history.report(),
+        return dict(video_recovery=dict(mode=self.video_recovery.mode),render_finish_lateness_p95_ms=float(np.percentile(self.render_lateness,95)) if self.render_lateness else None,id=self.id,provider=self.provider,language=self.language,latency=latency,epoch_ms=getattr(self,'epoch_ms',None),source_timing=timing,source_publish_offset_ms=self.video_source_anchor[1]*1000/RATE-(self.video_source_anchor[0]-self.epoch_ms) if self.video_source_anchor is not None and self.epoch_ms is not None else None,tracking_delegate=getattr(self.args,'landmark_delegate','cpu'),tracking_flow_frames=self.counts['tracking_flow_frames'],source_clock_fallbacks=self.source_clock.fallbacks,source_clock=self.source_clock.evidence(),render_fps=self.render_fps,video_fps=self.fps,language_switch=self.language_state(),source_kind=self.source_kind,appearance_mode=getattr(self.args,'appearance_mode','progressive_skin' if getattr(self.args,'progressive_appearance',False) else 'baseline'),appearance_history=self.appearance_history.report(),appearance_options=self.appearance_options.report(),appearance_lab=self.appearance_state,
             source_audio_rms=self.source_audio_rms,input_muted=self.input_muted,capture_echo_cancellation=self.capture_echo_cancellation,input_events=list(self.input_events),
             limit_seconds=self.limit_seconds,remaining_seconds=round(self.remaining_seconds(),2),elapsed_s=round(elapsed,2),source_age_s=round(time.monotonic()-self.last_input_video,2) if self.last_input_video else None,
             calibration_samples=self.last_render_state.get('samples',0) if self.last_render_state.get('identity_revision')==self.calibration_revision else 0,

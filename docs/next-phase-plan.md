@@ -1,6 +1,6 @@
 # Next phase: browser execution, adaptive appearance and stable placement
 
-Status: owner-directed standalone browser-first target, with bounded earlier implementation slices. [Server appearance and diagnostics](progressive-appearance.md), a [local-only browser render replay](browser-render-replay.md), and [placement diagnostics/calibrated-size experiment](placement-diagnostics.md) are implemented. Browser tracking, neutral fitting, mesh compositing and reference replay are implemented experiments; real-mouth image-bank candidates add photographed interiors/lips, blending and bounded geometry/lighting fitting. Full browser live A2C/translation/RTC integration and proven perceptual improvement remain gates. Gaussian splats are parked. [Real-image experiment](browser-mouth-bank.md). Owner: Ben Weekes. Preserve accepted recordings and the shared demo while developing candidates separately. Prior experiment reviews below do not validate the revised browser-first pipeline or product readiness.
+Status: browser experiments parked by the owner while R&D proceeds on the stronger server baseline; standalone browser execution remains a future target, with bounded earlier implementation slices. [Server appearance and diagnostics](progressive-appearance.md), a [local-only browser render replay](browser-render-replay.md), and [placement diagnostics/calibrated-size experiment](placement-diagnostics.md) are implemented. Browser tracking, neutral fitting, mesh compositing and reference replay are implemented experiments; real-mouth image-bank candidates add photographed interiors/lips, blending and bounded geometry/lighting fitting. Full browser live A2C/translation/RTC integration and proven perceptual improvement remain gates. Gaussian splats are parked. [Real-image experiment](browser-mouth-bank.md). Owner: Ben Weekes. Preserve accepted recordings and the shared demo while developing candidates separately. Prior experiment reviews below do not validate the revised browser-first pipeline or product readiness.
 
 ## Recommendation
 
@@ -130,3 +130,12 @@ Candidate wobble causes remain hypotheses until traced; the owning placement doc
 A second Fable 5.2 pass returned **APPROVED AS EXPERIMENT PLAN** and closed its initial reset concern against the supplied live-wrapper/test evidence. Its six non-blocking refinements are incorporated: explicit browser-package permission/sync/memory gates, hidden-tab accounting, a render-owned Clear-scene boundary and port regression, stateful 478-to-468 MediaPipe parity, a host-versus-real-client measurement distinction, and traced-cause attribution before a placement fix. Those are plan requirements, not claims of completed implementation.
 
 The implementation progress review supports narrowly labelled default-off/local-only experiments after artifact, storage and lifecycle fixes. It distinguishes the one-frame gate result from general wobble improvement, and generic material/render diagnostics from appearance personalization. Follow-up checks validate source/PCM/AAC payload provenance, actual renderer transforms/raw output, bundle-bound pixel comparisons and late-load cleanup. The client distribution, real-device lifecycle/performance, independent received RTC synchronization and held-out appearance gates remain open. Review responses are read-through feedback; executed checks and artifacts belong to the linked implementation owners.
+
+## Current server experiment
+
+[Server mouth lab](server-mouth-lab.md) implements bounded native open/closed evidence,
+interior colour, guarded photo donors, lip blending/fitting, lighting and opening
+controls. Capture history, actual donor use and perceptual improvement are separate.
+Frozen earlier-bank comparisons use held-out media times and unchanged target poses.
+Promoting any photo mode requires visible seam/temporal quality improvement; passing
+frame checks alone is insufficient.

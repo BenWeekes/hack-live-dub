@@ -12,10 +12,10 @@ const switchReasons={rejected:'Palabra rejected the update',rate_limited:'too ma
 window.liveMetrics={};
 function status(text,phase='idle'){$('status').textContent=text;$('status').dataset.phase=phase}
 function controls(){
- if($('source').value!=='reference'&&!session&&!busy)$('appearance-mode').value='baseline';
  const active=!!session||busy,live=session&&!busy&&languageState?.switchable||[];
- for(const id of ['source','provider','connection','appearance-mode'])$(id).disabled=active||inputBusy;
- $('appearance-mode').disabled=active||inputBusy||$('source').value!=='reference';
+ for(const id of ['source','provider','connection'])$(id).disabled=active||inputBusy;
+ $('appearance-mode').disabled=busy||closing||inputBusy;
+ for(const id of ['collect-mouth','match-colour','refine-skin','match-light','fit-opening','freeze-bank','palette-choice','opening-trim','texture-contrast'])$(id).disabled=busy||closing||inputBusy;
  // A session that can change target keeps the selector live, limited to those targets.
  $('language').disabled=(active&&!live.length)||inputBusy||closing;
  $('video-recovery').disabled=busy||closing||recoveryBusy;
@@ -133,7 +133,7 @@ async function begin(){
  try{
   if($('source').value==='reference'){status('Loading reference preview…','warming');await prepareReferencePreview(run);ensure();status('Preparing server translation and mouth model…','warming')}
   else $('original-note').textContent='Live · silent';
-  started=await api('api/start',{provider:$('provider').value,language:$('language').value,source:$('source').value,...($('source').value==='reference'?{reference_loop:true,appearance_mode:$('appearance-mode').value}:{}),video_recovery:$('video-recovery').value,input:inputSettings()});ensure();session=started;window.liveSession=started;showLanguage(started.language_switch);showRecovery(started.video_recovery?.mode||'original');$('dub-delay').textContent=`Delayed ${(started.source_video_delay_ms/1000).toFixed(1)}s · translated audio`;
+  started=await api('api/start',{provider:$('provider').value,language:$('language').value,source:$('source').value,appearance_mode:$('appearance-mode').value,appearance:readAppearance(),...($('source').value==='reference'?{reference_loop:true}:{}),video_recovery:$('video-recovery').value,input:inputSettings()});ensure();session=started;window.liveSession=started;showLanguage(started.language_switch);showRecovery(started.video_recovery?.mode||'original');$('dub-delay').textContent=`Delayed ${(started.source_video_delay_ms/1000).toFixed(1)}s · translated audio`;
   deadlineTimer=setTimeout(async()=>{if(session?.id!==started.id)return;status('Three-minute limit reached. Ready to start again.','idle');await stop(false)},Math.max(0,(Math.min(180,started.remaining_seconds??started.limit_seconds??180)-1)*1000));
   ownedOutput=outputClient=AgoraRTC.createClient({mode:'rtc',codec:'h264'});
   const output=ownedOutput;
@@ -257,21 +257,64 @@ captureStatus();
 api('api/config').then(c=>{providerLanguages=c.provider_languages;$('source').querySelector('option[value=reference]').disabled=!c.reference_available;const params=new URLSearchParams(location.search);if(c.reference_available&&params.get('source')==='reference')$('source').value='reference';if(params.has('language')&&[...$('language').options].some(o=>o.value===params.get('language')))$('language').value=params.get('language');captureStatus();$('provider').querySelector('option[value=palabra]').textContent=c.palabra_model==='delta2'?'Palabra Delta2':'Palabra';controls();if(c.login_mode==='site')$('login-state').textContent='Signed in with the site login.'}).catch(()=>{});
 
 function renderAppearance(report){
- const history=report.appearance_history,learning=report.state?.appearance;
+ const history=report.appearance_history,lab=report.appearance_lab,learning=report.state?.appearance;
  if(!history)return;
- if(appearanceSession!==report.id){appearanceSeen.clear();appearanceSession=report.id;}
- $('appearance-status').textContent=`${report.appearance_mode==='progressive_skin'?'Progressive skin experiment':'Baseline renderer'} · calibration ${report.calibration_samples??report.state?.samples??0}/8 · ${history.entries.length} stored material previews. `+(learning?`Accepted updates ${learning.counters?.accepted_updates??0}; revision ${learning.revision??0}. `:'')+(history.error?'History capture unavailable.':report.appearance_mode==='baseline'?'Baseline stays fixed after calibration. Select Progressive skin before the next run to test updates.':'Snapshots show actual rendered neutral materials, not an improvement score.');
- if(report.appearance_mode==='progressive_skin')$('appearance-status').textContent+=` Source observations: ${report.counts?.appearance_source_quiet??0} quiet, ${report.counts?.appearance_source_speech??0} speaking, ${report.counts?.appearance_source_unknown??0} unverified. Only verified quiet full observations can update skin.`;
+ const owner=report.id+':'+(history.generation??0);
+ if(appearanceSession!==owner){
+  if(appearanceSession?.startsWith(report.id+':'))for(let i=appearanceImages.length-1;i>=0;i--){const item=appearanceImages[i];if(item.figure.dataset.session===report.id){if(item.url)URL.revokeObjectURL(item.url);item.figure.remove();appearanceImages.splice(i,1);}}
+  appearanceSeen.clear();appearanceSession=owner;
+ }
+ const photos=history.entries.filter(e=>e.kind==='source observation');
+ $('appearance-status').textContent=`Calibration ${report.calibration_samples??report.state?.samples??0}/8 · ${photos.length} open/closed source captures · ${history.entries.length-photos.length} rendered material snapshots. `+(history.error?'History capture unavailable.':'Source photos show evidence; donor badges show its last actual use.');
+ if(learning)$('appearance-status').textContent+=` Exterior updates: ${learning.counters?.accepted_updates??0}.`;
+ if(lab?.bank){
+  const bank=lab.bank,c=lab.coverage||{},open=bank.bins.slice(1).reduce((a,b)=>a+b,0);
+  $('lab-status').textContent=`${bank.stored}/24 states · ${bank.bins[0]} closed / ${open} open · ${c.matching??0} match current light/view · ${c.ready?'Auto coverage ready':'Auto still gathering coverage'} · ${lab.reason}. `+(bank.frozen?`Frozen snapshot ${bank.freeze_id}. `:'')+`Opening ${Math.round((lab.opening?.scale??1)*100)}%. ${bank.reason}.`;
+  $('lab-usage').textContent=lab.usage?.length?'Last applied: '+lab.usage.map(u=>`#${u.id} at ${(u.source_ms/1000).toFixed(1)}s · ${u.interior?'rigid interior + lips':'lips'}`).join(' / '):'Mesh is active; no photographed donor applied.';
+  $('lab-palette').replaceChildren(...Object.entries(lab.palette||{}).map(([name,rgb])=>{const item=document.createElement('span'),swatch=document.createElement('i');swatch.style.backgroundColor=`rgb(${rgb.join(',')})`;item.append(swatch,document.createTextNode(name+' '+rgb.map(Math.round).join('/')));return item;}));
+  if(lab.options?.colour&&!lab.palette?.teeth){const note=document.createElement('span');note.textContent='Teeth: not enough source detail yet; calibrated colour retained.';$('lab-palette').append(note);}
+ }
  for(const entry of history.entries){
-  const key=report.id+':'+entry.index;if(appearanceSeen.has(key))continue;appearanceSeen.add(key);
+  const key=owner+':'+entry.index;if(appearanceSeen.has(key))continue;appearanceSeen.add(key);
   const figure=document.createElement('figure'),image=new Image(),caption=document.createElement('figcaption');
-  image.alt=entry.label;caption.textContent=`${report.appearance_mode==='progressive_skin'?'Progressive':'Baseline'} · ${entry.label} · source ${(entry.source_ms/1000).toFixed(1)}s`;
-  figure.append(image,caption);$('server-history').append(figure);
+  figure.dataset.session=report.id;figure.dataset.kind=entry.mouth_state||'material';if(entry.donor_id!=null)figure.dataset.donor=String(entry.donor_id);
+  image.alt=entry.label;caption.textContent=`${entry.label} · source ${(entry.source_ms/1000).toFixed(1)}s`+(entry.native_width?` · ${entry.native_width}px native mouth`:'');
+  if(entry.regions)caption.textContent+=' · '+Object.keys(entry.regions).join(', ');
+  const badge=document.createElement('small');badge.className='donor-badge';figure.append(image,caption,badge);$('server-history').append(figure);
   const item={figure,url:null};appearanceImages.push(item);
-  fetch(`api/session/${report.id}/appearance/${entry.index}.jpg`).then(r=>{if(!r.ok)throw Error('Preview unavailable');return r.blob()}).then(blob=>{if(!figure.isConnected)return;item.url=URL.createObjectURL(blob);image.src=item.url}).catch(()=>caption.textContent+=' · image unavailable');
+  fetch(`api/session/${report.id}/appearance/${entry.index}.jpg?generation=${history.generation??0}`).then(r=>{if(!r.ok)throw Error('Preview unavailable');return r.blob()}).then(blob=>{if(!figure.isConnected)return;item.url=URL.createObjectURL(blob);image.src=item.url}).catch(()=>{if(figure.isConnected)caption.textContent+=' · image unavailable'});
   while(appearanceImages.length>48){const old=appearanceImages.shift();if(old.url)URL.revokeObjectURL(old.url);old.figure.remove();}
  }
+ const active=new Map((lab?.usage||[]).map(u=>[String(u.id),u]));
+ for(const item of appearanceImages){const usage=item.figure.dataset.session===report.id?active.get(item.figure.dataset.donor):null;item.figure.classList.toggle('donor-active',!!usage);item.figure.querySelector('.donor-badge').textContent=usage?(usage.interior?'Last used for interior + lips':'Last used for lips'):'';}
+ filterHistory();
 }
+function filterHistory(){const filter=$('history-filter').value;for(const item of appearanceImages)item.figure.hidden=filter!=='all'&&item.figure.dataset.kind!==filter;}
+$('history-filter').onchange=filterHistory;
+let appearanceBusy=false,appearanceWanted=null;
+function readAppearance(){
+ const preset=$('appearance-mode').value;
+ return {mode:['baseline','progressive_skin','colour'].includes(preset)?'mesh':preset,collect:$('collect-mouth').checked,colour:$('match-colour').checked,skin:$('refine-skin').checked,lighting:$('match-light').checked,opening_fit:$('fit-opening').checked,frozen:$('freeze-bank').checked,opening_gain:Number($('opening-trim').value)/100,contrast:Number($('texture-contrast').value)/100,palette:$('palette-choice').value};
+}
+function presetAppearance(){
+ const mode=$('appearance-mode').value;
+ if(mode==='baseline'){$('fit-opening').checked=false;$('opening-trim').value='100';$('texture-contrast').value='100';$('palette-choice').value='best';}
+ $('collect-mouth').checked=true;$('match-colour').checked=!['baseline','progressive_skin'].includes(mode);$('refine-skin').checked=mode==='progressive_skin';$('match-light').checked=['personal','auto'].includes(mode);
+ return updateAppearance();
+}
+async function updateAppearance(){
+ $('opening-value').textContent=$('opening-trim').value+'%';$('contrast-value').textContent=$('texture-contrast').value+'%';
+ if(!session||busy||closing)return;
+ appearanceWanted=readAppearance();if(appearanceBusy)return;appearanceBusy=true;
+ const id=session.id;
+ try{while(appearanceWanted&&session?.id===id){const next=appearanceWanted;appearanceWanted=null;const result=await api('api/session/'+id+'/appearance',next);if(session?.id===id)$('lab-status').textContent='Appearance settings applied. '+(result.state?.reason||'');}}
+ catch{$('lab-status').textContent='Could not apply appearance settings. Try again.'}
+ finally{appearanceBusy=false;}
+}
+$('appearance-mode').onchange=presetAppearance;
+for(const id of ['collect-mouth','match-colour','refine-skin','match-light','fit-opening','freeze-bank','palette-choice','opening-trim','texture-contrast'])$(id).onchange=updateAppearance;
+$('opening-trim').oninput=()=>{$('opening-value').textContent=$('opening-trim').value+'%'};
+$('texture-contrast').oninput=()=>{$('contrast-value').textContent=$('texture-contrast').value+'%'};
 $('history-tab').onclick=()=>{$('history-panel').hidden=false;$('techniques-panel').hidden=true;$('history-tab').setAttribute('aria-pressed','true');$('techniques-tab').setAttribute('aria-pressed','false')};
 $('techniques-tab').onclick=()=>{$('history-panel').hidden=true;$('techniques-panel').hidden=false;$('history-tab').setAttribute('aria-pressed','false');$('techniques-tab').setAttribute('aria-pressed','true')};
 $('clear-history').onclick=()=>{for(const item of appearanceImages){if(item.url)URL.revokeObjectURL(item.url);item.figure.remove();}appearanceImages.length=0;};

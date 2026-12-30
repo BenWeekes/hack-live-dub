@@ -44,6 +44,7 @@ class FocusedCompositor:
         fractions=processing_region(region)
         width,height=frame_size or (inner.width,inner.height)
         self.region=tuple(round(fractions[i]*(width if i%2==0 else height)) for i in range(4))
+        if hasattr(self.inner,'worker'):self.inner.worker.evidence_native_scale=inner.width/max(1,self.region[2])
         self.neutral_frame=None
         self.composite_alpha=None
         self.saved_neutral_revision=-1
@@ -54,7 +55,11 @@ class FocusedCompositor:
         x,y,w,h=self.region
         focused=cv2.resize(frame[y:y+h,x:x+w],(self.inner.width,self.inner.height),interpolation=cv2.INTER_LINEAR)
         self.inner.moving_video=getattr(self,'moving_video',False)
-        image,state=self.inner.render(focused,*args,**kwargs)
+        worker=getattr(self.inner,'worker',None)
+        if worker is not None:worker.evidence_frame=frame[y:y+h,x:x+w]
+        try:image,state=self.inner.render(focused,*args,**kwargs)
+        finally:
+            if worker is not None:worker.evidence_frame=None
         output=restore_frame(frame,focused,image,self.inner.composite_alpha,self.region) if state.get('mouth_replaced') else frame.copy()
         self.composite_alpha=None
         if state.get('mouth_replaced'):
@@ -71,3 +76,9 @@ class FocusedCompositor:
         self.neutral_frame=None
         self.saved_neutral_revision=self.inner.neutral_revision
         return revision
+
+    def sync_appearance_revision(self):
+        changed=self.inner.sync_appearance_revision()
+        if changed:
+            self.neutral_frame=None;self.saved_neutral_revision=self.inner.neutral_revision
+        return changed

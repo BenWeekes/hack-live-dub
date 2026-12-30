@@ -30,6 +30,24 @@ class LifecycleChecks(unittest.IsolatedAsyncioTestCase):
         fixture=Path(self.temp.name)/'external-model';fixture.touch()
         return LiveSession(SimpleNamespace(work=Path(self.temp.name),model=fixture,landmarks=fixture,**args),provider,language)
 
+    async def test_live_appearance_flags_commit_on_owner_before_next_render(self):
+        from live_dub.appearance_settings import AppearanceOptions
+        session=self.make_session();seen=[]
+        worker=SimpleNamespace(appearance_applied_revision=0)
+        worker.configure_appearance=lambda options:setattr(worker,'options',options)
+        def report():
+            seen.append((session.appearance_options.skin,session.args.progressive_appearance,threading.get_ident()))
+            return {}
+        worker.mouth_lab=SimpleNamespace(report=report)
+        session.visual=SimpleNamespace(worker=worker,close=lambda:None)
+        try:
+            main_thread=threading.get_ident()
+            await session.set_appearance({'skin':True,'collect':True})
+            self.assertEqual(seen[0][:2],(True,True))
+            self.assertNotEqual(seen[0][2],main_thread)
+            self.assertTrue(session.appearance_options.skin)
+        finally:await session.close()
+
     async def test_bounded_wide_dimensions(self):
         session=self.make_session(video_width=960,render_fps=20,processing_region=(.2,.1,.6,.6))
         self.assertEqual((session.width,session.height),(960,540))

@@ -90,14 +90,15 @@ def create_app(args):
         if provider=='palabra' and getattr(args,'palabra_model','standard')=='delta2' and language not in DELTA2_TARGETS:
             raise web.HTTPBadRequest(text='Delta2 supports French, Spanish and German in this deployment')
         from .source_slots import validate_source_window
+        from .appearance_settings import options_for,parse_options
         try:
+            appearance_mode=data.get('appearance_mode','baseline')
+            appearance_options=parse_options(data.get('appearance',{}),options_for(appearance_mode))
             recovery=validate_mode(data.get('video_recovery','original'))
             source_window=validate_source_window(data.get('source_window'),'channel' if source_kind=='reference' else source_kind)
             if source_kind=='reference':
                 clip=reference_clip()
                 incoming=select_channel({'input':{'channel':'live-dub-reference-'+secrets.token_hex(6),'source_uid':'1101','browser_uid':'1104','observer_uid':'1103'}},args,'channel')
-                appearance_mode=data.get('appearance_mode','baseline')
-                if appearance_mode not in ('baseline','progressive_skin'):raise ValueError('Unsupported appearance technique')
                 reference_loop=data.get('reference_loop',True)
                 if not isinstance(reference_loop,bool):raise ValueError('Reference loop must be boolean')
                 source_window=None if reference_loop else (clip.lead_seconds*1000,round(clip.duration*1000))
@@ -119,10 +120,11 @@ def create_app(args):
                     try:ctypes.CDLL(None).malloc_trim(0)
                     except (AttributeError,OSError):pass
                 await asyncio.to_thread(reclaim_closed_session)
-            session_args=args
+            session_args=copy.copy(args)
+            session_args.appearance_options=appearance_options
+            session_args.appearance_mode=appearance_mode
+            session_args.progressive_appearance=appearance_options.skin
             if source_kind=='reference':
-                session_args=copy.copy(args)
-                session_args.progressive_appearance=appearance_mode=='progressive_skin'
                 session_args.render_headroom_ms=2000
                 session_args.palabra_source_delay_ms=8000
                 session_args.gemini_source_delay_ms=8000
@@ -233,11 +235,23 @@ def create_app(args):
     async def appearance_image(request):
         authorize(request);s=session(request)
         index=request.match_info['index']
-        if not re.fullmatch(r'[0-9]{1,2}',index):raise web.HTTPNotFound()
-        if not hasattr(s,'appearance_history') or int(index)>=len(s.appearance_history.entries):raise web.HTTPNotFound()
-        path=s.work/'appearance-history'/f'{int(index)}.jpg'
+        if not re.fullmatch(r'[0-9]{1,4}',index):raise web.HTTPNotFound()
+        if not hasattr(s,'appearance_history') or not any(e.get('index')==int(index) for e in s.appearance_history.entries):raise web.HTTPNotFound()
+        generation=request.query.get('generation')
+        if generation is None and getattr(s.appearance_history,'generation',0)>0:raise web.HTTPNotFound()
+        if generation is not None and generation!=str(getattr(s.appearance_history,'generation',0)):raise web.HTTPNotFound()
+        path=s.appearance_history.path(int(index)) if hasattr(s.appearance_history,'path') else s.work/'appearance-history'/f'{int(index)}.jpg'
         if not path.is_file():raise web.HTTPNotFound()
         return web.FileResponse(path,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+    async def appearance_settings(request):
+        origin(request);s=session(request)
+        if s.closed:raise web.HTTPConflict(text='Session is closed')
+        try:
+            data=await request.json()
+            result=await s.set_appearance(data)
+        except ValueError as error:raise web.HTTPBadRequest(text=str(error)) from None
+        return web.json_response(result)
 
     async def reference_preview(request):
         authorize(request)
@@ -335,6 +349,7 @@ def create_app(args):
     app.router.add_post('/api/session/{id}/language',language)
     app.router.add_post('/api/session/{id}/scene',clear_scene)
     app.router.add_post('/api/session/{id}/recovery',video_recovery)
+    app.router.add_post('/api/session/{id}/appearance',appearance_settings)
     app.router.add_post('/api/session/{id}/source-window',bind_source_window)
     app.router.add_post('/api/session/{id}/reference',play_reference)
     app.router.add_get('/api/session/{id}/appearance/{index}.jpg',appearance_image)

@@ -97,10 +97,16 @@ The separate worker review and follow-up confirmed no remaining blocker to landi
 
 ## Hosted material history
 
-The [server reference lab](server-reference.md#appearance-lab) records at most 24
-neutral canonical renderer previews per session, once per identity/applied revision.
+The [server reference lab](server-reference.md#appearance-lab) records at most 48
+combined source-photo and neutral canonical renderer previews per session. Material
+previews are recorded once per identity/applied revision.
 The initial image is calibrated render material, not a source observation. New images
 require a genuinely applied skin revision and an available neutral render cache.
-JPEGs stay in private session storage with authenticated fixed-index access. The page
+JPEGs stay in private session storage with authenticated fixed-index and scene-generation access. The page
 keeps up to 48 loaded images across runs; Clear history affects only the display.
 No teeth/interior reconstruction is implied, and zero revisions is not an improvement.
+
+The [server mouth lab](server-mouth-lab.md) now combines this protected exterior
+experiment with independent open/closed photo capture, interior colour matching,
+photo placement and freeze controls. Source-photo history does not mean exterior
+material was updated. Baseline can collect without applying any changes.

@@ -91,7 +91,7 @@ class SceneBoundaryChecks(unittest.IsolatedAsyncioTestCase):
             visual.clear_scene=clear;session.visual=visual
             original_owner=session.owner
             async def owner(fn,*args):
-                if fn==visual.clear_scene:return fn(*args)
+                if entered.is_set():return fn(*args)
                 result=fn(*args);entered.set();await release.wait();return result
             session.owner=owner
             task=asyncio.create_task(session.video_render())

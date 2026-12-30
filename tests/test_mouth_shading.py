@@ -54,3 +54,28 @@ class MouthShadingChecks(unittest.TestCase):
 
         finally:
             renderer.ctx.release()
+
+    def test_eased_region_weights_restore_baseline_and_vary_continuously(self):
+        from live_dub.renderer import Renderer
+        package=Path(__file__).resolve().parents[1]/'live_dub'
+        cfg=json.loads((package/'render_config.json').read_text())
+        from live_dub.lighting import apply_lighting_defaults
+        from live_dub.wrinkles import apply_wm_defaults
+        apply_lighting_defaults(cfg);apply_wm_defaults(cfg)
+        cfg['render'].update(width=512,height=512,supersample=1,rvec=[float(np.pi),0,0],tvec=[0,-.15,12.3257],background=0,appearanceLab=True)
+        cfg['render'].pop('frameRef',None)
+        r=Renderer(cfg,package/'assets/reference',cfg['resultOrder'],light=False)
+        try:
+            values=np.zeros(len(cfg['resultOrder']),'f4')
+            for key,value in [('lipsBothCenterPart',.75),('lipsBothQuarterPart',.35),('lipsJawDown',.6)]:values[cfg['resultOrder'].index(key)]=value
+            def draw():r.submit(values);return r.collect()[0]
+            baseline=draw();r.appearance_palette={'teeth':np.array([.05,.1,.15])};r.appearance_mix=1.
+            images=[]
+            for weight in (0.,.5,1.):
+                r.appearance_weights={'teeth':weight};images.append(draw())
+            np.testing.assert_array_equal(images[0],baseline)
+            self.assertGreater(np.any(images[2]!=baseline,axis=2).sum(),50)
+            low=np.minimum(images[0],images[2]).astype(int);high=np.maximum(images[0],images[2]).astype(int)
+            self.assertTrue(((images[1]>=low-1)&(images[1]<=high+1)).all())
+            self.assertGreater(np.any(images[1]!=images[2],axis=2).sum(),50)
+        finally:r.ctx.release()

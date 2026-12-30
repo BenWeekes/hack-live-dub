@@ -59,22 +59,19 @@ channel, token or path for reference mode.
 
 ## Appearance lab
 
-**Baseline** preserves the established renderer and freezes material after calibration.
-**Progressive skin experiment** is an explicit reference-only Start option. It uses
-source-timed quiet/neutral full observations to refine bounded exterior skin; lip core,
-teeth, cavity and geometry remain protected. There is no established perceptual gain.
-See [progressive appearance](progressive-appearance.md) for its guards.
+The [server mouth lab](server-mouth-lab.md) owns live appearance controls for reference,
+camera and selected Agora sources. Baseline retains calibrated mesh rendering while
+optional collection builds a bounded bank of native open/closed source photos.
+Colour matching, protected exterior skin refinement, photographed lips/interiors,
+blended/fitted lips, lighting and opening trim are explicit experiments. Auto requires
+compatible earlier evidence and a target closure; unsupported states keep the mesh.
 
-Appearance history contains actual neutral canonical rendered material previews,
-keyed by identity and applied revision: initial calibration, then accepted skin
-updates if any. It is not a source-thumbnail bank or a score. Zero updates is a valid
-result. Up to 24 JPEGs are kept per session behind authenticated routes; the page
-retains up to 48 loaded thumbnails across runs until Clear history/reload. Clear
-history affects the display only. Clear scene creates a new identity.
-
-The Techniques tab separates implemented skin refinement from future photographed
-mouth banks and interior reconstruction. Gaussian splats remain parked. Replaying
-the same clip supplies repeated evidence, not new detail or proof of improvement.
+History separates source photographs from rendered material revisions. Freeze holds
+learned evidence for A/Bs; Clear scene resets identity and invalidates current-session
+image generations. Captures are not quality scores. Source mouths in the Ben fixture
+have only 19–27 native pixels, limiting tooth-colour inference and donor fidelity.
+[Controlled comparison](server-mouth-lab.md#controlled-comparison) preserves accepted
+recordings and verifies baseline identity and protected scene pixels.
 
 ## Preparation and verification
 

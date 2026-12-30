@@ -1,0 +1,183 @@
+# Server mouth appearance lab
+
+The studio's appearance controls are explicit experiments over the established server
+renderer. They work with the reference clip, camera or selected Agora publisher.
+The default baseline keeps calibrated material and articulation unchanged, with
+evidence collection off. Selecting an experiment enables collection; Baseline may
+also collect when its checkbox is explicitly enabled. The lab can collect
+source evidence while baseline renders, then change modes live without restarting
+translation, video or calibration. Loading the page starts no media.
+
+## Controls and history
+
+- **Baseline**: existing mesh and material. Collection may remain enabled for comparison.
+- **Progressive skin**: existing quiet-source, protected exterior-material refinement.
+- **Colour-matched mesh**: earlier source tooth/cavity/tissue colour estimates applied to
+  existing interior material; geometry and texture shadows remain.
+- **Real mouth photos**: one stable dentition donor, with translated-rig geometry.
+- **Blend lips**: up to three photographed lip rings; the interior still has one donor.
+- **Fitted lips + lighting**: bounded lip-thickness fitting and simple light compensation.
+- **Auto**: mesh until compatible evidence covers closed and diverse open states, then
+  arms at a target closure. Unsupported states use the mesh.
+
+Independent toggles combine interior colour, protected exterior refinement, lighting,
+photo mode and opening-range fitting. Best/average colour estimates, texture contrast
+and opening trim are bounded. Opening fitting remains separate from appearance A/Bs.
+Selecting Baseline resets visual controls; collection can continue without changing pixels.
+
+History distinguishes native **source photographs** (open or closed, with visible
+colour regions) from **rendered neutral material revisions**. It shows effective source
+detail and last-applied donor badges. It does not call captures improvements. The bank
+holds at most 24 states. History holds at most 48 images, retaining the initial neutral
+render and active donors while older captures are displaced. Clear history affects
+loaded display copies; Clear scene resets identity, bank, colour/range learning and
+current-session source history. Stop releases GPU/CPU work; loaded images from previous
+runs remain bounded in the page until Clear history/reload.
+
+Freeze holds the bank, source colour observations and learned opening statistics under
+one snapshot ID. It does not freeze video/articulation or disable current-view safety
+checks. Manual controls remain usable for comparison. Clear scene discards a frozen
+prior identity too; old image generations cannot serve a new identity.
+
+## Source evidence and clocks
+
+`mouth_evidence.py` stores copied native mouth crops, never views pinning full frames.
+A depth-one CPU worker analyses at most two source observations per second. Only
+admitted current full detections supply persistent evidence; derived-flow estimates
+may render but do not teach the bank. Native pixel width undoes internal crop scaling.
+Very large crops are downsampled to at most 384×288; small crops are not upsampled.
+At most 24 CPU/GPU photo copies plus two bounded overlay buffers are retained.
+
+Every observation carries identity and monotonically increasing source-frame sequence.
+Donors, colour evidence and source-opening samples must precede the rendered source
+sequence. Capture runs on the delayed render owner's current source image, not the
+live ingest head. Thus the eight-second reference buffer cannot supply future source
+images to an earlier presented frame. Current-light/view descriptors come from that
+same presented source. Target-only lookahead reads already processed translated
+marks for selection; it never ticks the articulation mixer twice or reads future
+source pictures. Loops retain earlier donors but identical content is not new evidence.
+
+Capture checks frontal geometry, effective detail, crop bounds, contrast, clipping and
+mouth-motion rate. These are heuristic gates, not a complete hand/microphone/tongue
+occlusion detector. Opening/width bins provide diversity. Sharper candidates can replace
+weaker ones, while stale-light entries can be displaced even when sharp. Applied and
+reserved episode donors are protected from replacement. Clear scene is the explicit
+identity boundary; automatic exposure changes do not reset identity geometry.
+
+The small Ben reference mouth has about 19–27 native pixels at this server's 640×360
+input. Its closed and open photos are real but limited in detail. An eroded oral region
+and minimum pixel/observation counts can leave tooth colour unknown; generic tooth
+material then remains. A closer face or better input supplies more usable evidence.
+Repeated replay does not recover the browser's 1080p detail or reconstruct unseen teeth.
+
+## Rendering and fallback
+
+`RigContours` binds canonical lip landmarks to the existing rig. Upper/lower centres
+use independent vertices, with bounded corner-continuous corrections. Photo lip-ring
+thickness comes from calibrated neutral human contours; nearby skin-vertex movement
+is not allowed to inflate the photographed lip ring. Translated PCM
+and the one existing A2C/mixer chain own articulation. Source lip motion supplies range
+and appearance evidence only; it does not drive the current translated mouth.
+
+The photo layer is placed **after** generated mesh compositing in final frame coordinates.
+It is not a texture baked into UVs and then articulated again. Its interior receives a
+bounded similarity transform and target-inner-lip clipping; dentition is not stretched
+by lip triangulation. Only the lip/feather rings use piecewise affine deformation.
+Slivers, reversals and excessive invalid area are refused. Pixels outside the current
+opaque generated support remain untouched, preserving the surrounding scene and mask
+boundary. All GPU operations remain on the render owner in its existing context.
+
+At a translated closure, photo mode arms and lip opacity settles over 100ms. An
+independent 80ms interior ramp and aperture-edge fade soften entry/exit; unsafe-view
+fallbacks remain immediate. Photo/mesh transitions are counted separately. Open
+photos cannot appear inside a closed target. An opening episode reserves one interior
+donor, optionally using up to 200ms of already-buffered target poses to choose an
+appropriate opening. It waits for compatible aperture before painting; unsupported
+remaining portions of an episode use the mesh. It does not alternate donors on every
+frame. Blending applies to lips only, avoiding cross-faded duplicate teeth. A forced
+unsafe-view fallback is immediate; rearming requires another closure. This is photo
+appearance with translated rig timing, not phoneme-faithful tongue/dentition inference.
+
+Auto requires at least six compatible earlier observations, including closed and at
+least two open ranges, in the current light/view. Each target still needs an eligible
+donor, sufficient relative native detail and an aperture ratio in 0.8–1.25. View/light
+mismatch returns to mesh while new observations accumulate. Lighting compensation is
+bounded to 0.85–1.15 in linear RGB, with both cheeks constraining directional mismatch.
+A seam residual check prevents a badly mismatched photograph from being pasted in.
+
+Interior material uniforms use the authorized atlas's tooth strip (U < 0.245), tissue
+and cavity regions. Source estimates are heuristic, require several earlier samples,
+and preserve baked dark/occluded tooth shading. Texture contrast is bounded to 0.5–1.5.
+Opening trim scales only non-neutral vertical morph displacement; neutral offsets
+remain unchanged in CPU projection and GPU rendering. Quantile fitting requires enough
+source/driver/active samples and stays within 0.5–1.5; clocks and coefficients do not
+change. It does not fit paired source/translated phonemes. Source range statistics use admitted
+photo observations, so the motion gate can bias them; treat fitted range as experimental.
+The short frozen-bank replay has fewer than 30 source samples and tests manual 75%
+trim only, not automatic opening-fit convergence.
+
+A photo-cost guard disables photos when sustained overhead exceeds its budget; it
+stays on mesh until an explicit mode change. Experimental exceptions latch a safe
+mesh fallback and expose only a sanitized type. Clear scene or explicit reconfiguration
+can retry. Neither fallback clears calibration nor synthesizes a black/grey cover.
+
+## Interface and storage
+
+`appearance_mode` presets are `baseline`, `progressive_skin`, `colour`, `nearest`,
+`blend`, `personal`, `auto`. Optional `appearance` on Start overrides validated fields.
+Authenticated, same-origin `POST /api/session/{id}/appearance` updates:
+
+```json
+{"mode":"auto","collect":true,"colour":true,"skin":false,"lighting":true,
+ "opening_fit":false,"opening_gain":1.0,"palette":"best","contrast":1.0,"frozen":false}
+```
+
+Unknown fields, invalid modes, non-boolean toggles and nonfinite/out-of-range gains
+are rejected. Reports separate requested options, stored evidence, readiness, applied
+usage, material targets, guard/fault counters and photo/render costs. Runtime crops
+stay in ignored private session storage, with authenticated no-store JPEG access and
+scene-generation checks. No images, landmarks, credentials or arrays enter reports.
+Review exports are explicit authorized recording comparisons, not automatic camera
+uploads. Project export audits exclude runtime media and trained models.
+
+## Controlled comparison
+
+[Authenticated paired clips](https://sa-dev.agora.io/live-dub/review/ben2-server-appearance-20261230/)
+show the full scene and enlarged native mouth detail. The selector links to each
+variant; Play comparison and frame stepping share one video/audio clock.
+
+Run `scripts/replay_server_appearance.py` explicitly inside `mouth-live.slice` with the
+prepared authorized Ben source, observation cache and previous final pose trace. It
+learns only source 0–10s, freezes, and evaluates source 12–16s with identical processed
+French pose coefficients and a shared soundtrack. Earlier-pass photos are not labelled
+as new live learning. The source/pose hashes, frozen snapshot, actual photo frames,
+protected-exterior changes and timing are reported separately. `collect_only` must
+match the original renderer's raw frame hashes with all application controls off.
+
+`scripts/build_server_appearance_review.py` builds passive paired full-frame/detail
+pages with a single French soundtrack and frame stepping. It preserves accepted
+recordings and requires explicit playback.
+
+Run Python tests and export audit, then a short native RTC check separately from
+headless Chrome. CPU/GPU pixel checks and frame counts do not establish perceptual
+improvement. Inspect mouth details and full-scene clips; judge tooth plausibility,
+lip seams, temporal donor changes and fallback frequency before promoting a variant.
+Gaussian splats, new anatomical reconstruction and trained person-specific models
+remain outside this experiment.
+
+## Validation and review limits
+
+Claude Fable 5.2's code follow-up returned **PASS FOR EXPERIMENT**, conditional on
+passing tests and regenerated all-off frame identity. It reviewed supplied code and
+diffs; it did not execute tests or assess images. The reviewed safeguards include
+owner-atomic live controls, symmetric fitted lips, source causality, per-region colour
+easing, closure/episode state and baseline cache invalidation. Runtime source crops
+remain private; the review was text-only.
+
+A native Agora trial exercised growing open/closed evidence, skin toggles during
+rendering, Freeze, photo/mesh changes and Clear scene without an experiment fault.
+It does not establish sustained replacement quality: photo cost guards can latch on
+this shared two-core host, and Clear scene mid-speech needs new neutral observations.
+The report exposes the latch/source sequence, actual photo and interior frame counts,
+and mesh/photo transition counts. A latched replay is labelled unsuitable for photo
+quality comparison. Full-frame and mouth-detail inspection remain acceptance gates.

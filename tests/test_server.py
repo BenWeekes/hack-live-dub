@@ -21,6 +21,10 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             async def clear_scene(self):
                 self.scene_cleared=True;return {'cleared':True}
             def set_video_recovery(self,mode):self.recovery_mode=mode;return {'mode':mode}
+            async def set_appearance(self,data):
+                from live_dub.appearance_settings import parse_options
+                self.appearance_options=parse_options(data,self.args.appearance_options)
+                return {'options':self.appearance_options.report(),'state':{}}
             def set_input_state(self,m,e):self.input_muted=m;self.capture_echo_cancellation=e
             def request_language(self,language):
                 if language not in SWITCH_TARGETS:raise ValueError('This session cannot switch to that language')
@@ -98,6 +102,26 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await image.read(),b'jpeg')
             self.assertEqual(image.headers['Cache-Control'],'private, no-store')
             self.assertEqual((await self.client.get('/api/session/test/appearance/1.jpg',headers=self.headers)).status,404)
+            s.appearance_history.generation=1
+            self.assertEqual((await self.client.get('/api/session/test/appearance/0.jpg',headers=self.headers)).status,404)
+            self.assertEqual((await self.client.get('/api/session/test/appearance/0.jpg?generation=0',headers=self.headers)).status,404)
+
+
+    async def test_live_appearance_controls_auth_validation_and_no_global_mutation(self):
+        response=await self.client.post('/api/start',headers=self.headers,json={'source':'camera','provider':'palabra','language':'fr','appearance_mode':'auto'})
+        self.assertEqual(response.status,200);s=self.sessions[-1]
+        self.assertEqual(s.args.appearance_options.mode,'auto')
+        self.assertFalse(hasattr(self.args,'appearance_options'))
+        endpoint='/api/session/test/appearance'
+        self.assertEqual((await self.client.post(endpoint,json={'colour':True})).status,401)
+        self.assertEqual((await self.client.post(endpoint,headers={'Authorization':'Bearer test-access'},json={'colour':True})).status,403)
+        for invalid in ([],{'mode':'invented'},{'contrast':float('nan')},{'opening_gain':4},{'frozen':1},{'path':'/tmp/private'}):
+            self.assertEqual((await self.client.post(endpoint,headers=self.headers,json=invalid)).status,400)
+        response=await self.client.post(endpoint,headers=self.headers,json={'mode':'blend','frozen':True,'opening_gain':.8})
+        self.assertEqual(response.status,200);settings=(await response.json())['options']
+        self.assertTrue(settings['frozen']);self.assertEqual(settings['opening_gain'],.8)
+        await self.client.post('/api/session/test/stop',headers=self.headers,json={})
+        self.assertEqual((await self.client.post(endpoint,headers=self.headers,json={})).status,409)
 
     async def test_pitch_and_reviewed_demo_do_not_start_media(self):
         pitch=await self.client.get('/pitch.html')

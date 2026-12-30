@@ -58,13 +58,18 @@ Mutations require the exact configured Origin. The server accepts one session gl
 Ben fixture in a server-generated input channel. `/api/config.reference_available`
 controls admission. `POST /api/session/{id}/reference` explicitly begins its bounded
 loop after the output viewer joins; optional `preview_position_ms` aligns the local
-preview phase. `reference_loop: false` retains a finite replay. Reference Start accepts
-`appearance_mode: baseline|progressive_skin`; baseline is default. Authenticated
+preview phase. `reference_loop: false` retains a finite replay. Start for every source accepts
+`appearance_mode: baseline|progressive_skin|colour|nearest|blend|personal|auto` and
+validated `appearance` overrides; baseline is default. Live same-origin authenticated
+`POST /api/session/{id}/appearance` changes controls without restarting media. Authenticated
 `/reference-source.mp4` serves only the fixed original preview, and
-`/api/session/{id}/appearance/{index}.jpg` serves bounded private neutral material
-previews. The session owns publisher cleanup. [Source/timing](../../server-reference.md).
+`/api/session/{id}/appearance/{index}.jpg` serves bounded private source captures and neutral material
+previews with scene-generation checks and no-store. The session owns publisher cleanup. [Source/timing](../../server-reference.md).
 `/browser-baseline/9aae0fa/` serves an allowlisted, prepared previous browser visual
 test behind the same authentication. It cannot serve arbitrary commits, files or weights.
 
 The dubbed-pane fullscreen control expands the current video with contain framing;
 it starts no capture/session and changes no media clock.
+
+[Server mouth lab](../../server-mouth-lab.md) defines settings, evidence clocks,
+freeze/reset semantics and image/usage report distinctions.

@@ -143,7 +143,7 @@ class Landmarks:
 
 
 class PassiveMouth:
-    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True, lower_face=False, progressive_appearance=False, rigid_size_gate=False):
+    def __init__(self, model, bundle=Path(__file__).resolve().parent/'assets/reference', jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, automatic_scene_reset=True, lower_face=False, progressive_appearance=False, rigid_size_gate=False, appearance_lab=False):
         if landmark_delegate not in ("cpu","gpu") or (crop_landmark_model and landmark_delegate=="gpu"):
             raise ValueError("GPU delegate requires the original task model")
         if deferred_calibration and not steady:
@@ -162,6 +162,8 @@ class PassiveMouth:
         self.appearance_failed = False
         self.appearance_pause_pending = False
         self.appearance_screen = None
+        self.mouth_lab=None;self.appearance_lab_enabled=appearance_lab
+        self.evidence_native_scale=1.;self.lab_seq=0;self.lab_source_ms=0.;self.lab_learn=True
         self.lower_face = lower_face
         self.automatic_scene_reset = automatic_scene_reset
         self.adaptive_mouth_mask=adaptive_mouth_mask
@@ -196,6 +198,7 @@ class PassiveMouth:
         apply_wm_defaults(cfg)
         cfg['render'].update(width=512, height=512, supersample=1, rvec=[float(np.pi), 0, 0],
                              tvec=[0, -.15, 12.3257], background=0)
+        if self.appearance_lab_enabled:cfg['render']['appearanceLab']=True
         cfg['render'].pop('frameRef', None)
         # BGR linear-light gain: reduce stark reference teeth and warm them slightly.
         # Applies only to bright mouth-interior texels; identity skin stays untouched.
@@ -317,8 +320,28 @@ class PassiveMouth:
         if self.owner != threading.get_ident():
             raise RuntimeError('Passive mouth/GL used outside its owner thread')
 
+    def configure_appearance(self,options):
+        self._owner()
+        if not self.appearance_lab_enabled and (options.opening_fit or options.opening_gain!=1 or options.colour):
+            raise ValueError('This renderer was not started with appearance controls')
+        if self.mouth_lab is None and options.enabled:
+            from .mouth_lab import MouthLab
+            from .appearance_settings import AppearanceOptions
+            self.mouth_lab=MouthLab(self,AppearanceOptions())
+        return self.mouth_lab.configure(options.report()) if self.mouth_lab else options.report()
+
+    def posed_vertices(self,primitive,ids,values,scale=None):
+        scale=getattr(self.renderer,'appearance_opening',1.) if scale is None else scale
+        values=np.asarray(values)
+        morphs=primitive['M'][:,ids]
+        delta=np.einsum('i,ijk->jk',(values+self.renderer.offset_cols)[primitive['cols']],morphs)
+        if scale!=1:
+            delta[:,1]+=(scale-1)*np.einsum('i,ij->j',values[primitive['cols']],morphs[:,:,1])
+        return primitive['V'][ids]+delta
+
     def reset(self, reason='manual'):
         self.identity_revision = getattr(self, 'identity_revision', 0)+1
+        if getattr(self,'mouth_lab',None) is not None:self.mouth_lab.reset()
         if getattr(self,'appearance_jobs',None) is not None:self.appearance_jobs.invalidate()
         self.appearance = None
         self.appearance_motion = None
@@ -493,6 +516,9 @@ class PassiveMouth:
                     primitive['tex'].write(np.ascontiguousarray(texture[::-1]).tobytes())
         if self.samples < (8 if self.steady else 3):
             return frame.copy(), {'state':'warming', 'reason':'need_closed_mouth_observations', 'samples':self.samples, 'gap':float(gap)}
+        if self.mouth_lab is not None:
+            try:self.mouth_lab.begin(frame,values,self.lab_seq,self.lab_source_ms,self.evidence_native_scale,self.lab_learn)
+            except Exception as error:self.mouth_lab.fail(error)
         # The target shape contains NO current source mouth landmarks.
         pose_ms=source_ms if output_ms is None else output_ms
         cached=self.pose_cache
@@ -519,7 +545,7 @@ class PassiveMouth:
             animated = []
             for primitive, region in self.chin_points:
                 weights = (np.asarray(values)+self.renderer.offset_cols)[primitive['cols']]
-                vertices = primitive['V'][region]+np.einsum('i,ijk->jk', weights, primitive['M'][:,region])
+                vertices = self.posed_vertices(primitive,region,values)
                 camera = vertices @ rotation.T+self.renderer.tvec
                 animated.append(camera[:, :2]/camera[:, 2:]*self.renderer.focal+[256,256])
             animated = np.concatenate(animated).mean(0)
@@ -560,7 +586,7 @@ class PassiveMouth:
         rotation = cv2.Rodrigues(self.renderer.rvec)[0]
         for primitive, region in self.mouth_points:
             weights = (np.asarray(values)+self.renderer.offset_cols)[primitive['cols']]
-            vertices = primitive['V'][region]+np.einsum('i,ijk->jk', weights, primitive['M'][:, region])
+            vertices = self.posed_vertices(primitive,region,values)
             camera = vertices @ rotation.T+self.renderer.tvec
             projected.append(camera[:, :2]/camera[:, 2:]*self.renderer.focal+[256, 256])
         projected=np.concatenate(projected)
@@ -584,6 +610,10 @@ class PassiveMouth:
             self.composite_support=np.maximum(self.patch.last_alpha,jaw_support)
         else:self.composite_support=None
         self.ever_ready |= diagnostics['mouth_replaced']
+        if diagnostics['mouth_replaced'] and self.mouth_lab is not None:
+            try:output=self.mouth_lab.finish(output,frame,values,self.lab_seq,self.lab_source_ms,transform,self.evidence_native_scale)
+            except Exception as error:self.mouth_lab.fail(error)
+            diagnostics['appearance_lab']=self.mouth_lab.report()
         return output, dict(state=state, samples=self.samples, gap=float(gap),
                             rigid_transform=transform.tolist(),
                             size_gate_width=float(size_width),measured_mouth_width=float(mouth_width),
@@ -631,7 +661,8 @@ class PassiveMouth:
             bucket,weights,_,quiet=self.pose_cache
             self.renderer.submit(weights);generated,_,_=self.renderer.collect()
             self.pose_cache=(bucket,weights,generated,quiet)
-        self.appearance_applied_revision=result.report['revision']
+        self.appearance_applied_revision=getattr(self,'appearance_applied_revision',0)+1
+        self.appearance_revision_kind='Accepted skin update'
 
     def pause_appearance_sampling(self):
         self.appearance_motion=None
@@ -699,6 +730,7 @@ class PassiveMouth:
 
     def close(self):
         self._owner()
+        if getattr(self,'mouth_lab',None) is not None:self.mouth_lab.close();self.mouth_lab=None
         if getattr(self,'appearance_jobs',None) is not None:
             self.appearance_jobs.close();self.appearance_jobs=None
         try:
@@ -719,8 +751,8 @@ class PassiveMouth:
 class PassiveCompositor:
     """Same owner-thread interface as CalibratedCompositor, engineering use only."""
 
-    def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, progressive_appearance=False, rigid_size_gate=False):
-        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False,lower_face=True,progressive_appearance=progressive_appearance,rigid_size_gate=rigid_size_gate)
+    def __init__(self, model, width, height, fps=10, jaw_correction=False, steady=False, local_mouth_skin=False, crop_landmark_model=None, direct_mouth_sampling=False, analytic_jaw=False, landmark_delegate="cpu", deferred_calibration=False, adaptive_mouth_mask=False, progressive_appearance=False, rigid_size_gate=False, appearance_lab=False):
+        self.worker = PassiveMouth(model, jaw_correction=jaw_correction, steady=steady, local_mouth_skin=local_mouth_skin,crop_landmark_model=crop_landmark_model,direct_mouth_sampling=direct_mouth_sampling,analytic_jaw=analytic_jaw,landmark_delegate=landmark_delegate,deferred_calibration=deferred_calibration,adaptive_mouth_mask=adaptive_mouth_mask,automatic_scene_reset=False,lower_face=True,progressive_appearance=progressive_appearance,rigid_size_gate=rigid_size_gate,appearance_lab=appearance_lab)
         try:
             self.width, self.height, self.fps = width, height, fps
             self.process, self.mixer = animation_pipeline(self.worker.cfg, fps, steady)
@@ -728,11 +760,20 @@ class PassiveCompositor:
             self.neutral_frame = None
             self.composite_alpha = self.neutral_alpha = None
             self.neutral_revision = 0
+            self.appearance_seen_revision=self.worker.appearance_applied_revision
             self.neutral_time = -1000
             self.identity_revision = self.worker.identity_revision
         except BaseException:
             self.worker.close()
             raise
+
+    def sync_appearance_revision(self):
+        revision=getattr(self.worker,'appearance_applied_revision',0)
+        if revision==getattr(self,'appearance_seen_revision',revision):return False
+        self.appearance_seen_revision=revision
+        self.neutral_frame=None;self.neutral_alpha=None;self.neutral_time=-1000
+        self.neutral_revision+=1
+        return True
 
     def clear_scene(self):
         """Explicit operator reset; head movement and tracking loss keep calibration."""
@@ -760,9 +801,17 @@ class PassiveCompositor:
             raise ValueError('Resolution change requires passive compositor reset')
         self.mixer.discard_before(output_ms-1000)
         values = self.silence_pose.apply(self.mixer.tick(output_ms), output_ms, speech_active)
+        if getattr(self.worker,'mouth_lab',None) is not None:
+            # Selection-only lookahead from already processed translated marks;
+            # never tick the articulation mixer a second time or inspect future source images.
+            self.worker.lab_future_values=[row for stamp,row in zip(self.mixer.times,self.mixer.marks) if output_ms<stamp<=output_ms+200][:6]
+        self.worker.lab_seq=int(source_frame_id)
+        self.worker.lab_source_ms=float(appearance_time_ms if appearance_time_ms is not None else source_time_ms if source_time_ms is not None else source_frame_id*1000/self.fps)
+        self.worker.lab_learn=not appearance_skip
         # This clock is only the monotonic tracking observation clock. Audio poses
         # use output_ms, not this source observation ID.
         image, status = self.worker.render(bgr, values, round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms), output_ms=output_ms, allow_hold=False)
+        self.sync_appearance_revision()
         self.composite_alpha=(self.worker.composite_support.copy() if status.get('mouth_replaced') else None)
         if self.identity_revision != self.worker.identity_revision:
             self.identity_revision = self.worker.identity_revision
@@ -786,11 +835,15 @@ class PassiveCompositor:
         if getattr(self.worker,'progressive_appearance',False):
             old_revision=self.worker.appearance_applied_revision
             appearance_ms=appearance_time_ms if appearance_time_ms is not None else (round(source_frame_id*1000/self.fps) if source_time_ms is None else round(source_time_ms))
-            if appearance_skip and source_quiet is True and status.get('mouth_replaced'):
+            if getattr(self.worker,'mouth_lab',None) is not None and (self.worker.mouth_lab.options.frozen or self.worker.mouth_lab.failed):
+                status['appearance']=dict(self.worker.appearance_report or {},sampling_skipped='experiment_fault' if self.worker.mouth_lab.failed else 'frozen')
+            elif appearance_skip and source_quiet is True and status.get('mouth_replaced'):
                 status['appearance']=dict(self.worker.appearance_report or {},sampling_skipped='verified_flow_frame')
             else:status['appearance']=self.worker.refine_appearance(bgr,appearance_ms,source_quiet,status)
             if self.worker.appearance_applied_revision!=old_revision:
+                if getattr(self.worker,'mouth_lab',None) is not None:self.worker.mouth_lab.skin_changed=True
                 self.neutral_frame=None;self.neutral_alpha=None;self.neutral_revision+=1
+                self.appearance_seen_revision=self.worker.appearance_applied_revision
         rendered_id = (round(status['held_source_ms']*self.fps/1000) if source_time_ms is None else None) if status.get('observation_held') else source_frame_id
         return image, dict(status, speech_active=bool(speech_active), face_detected=self.worker.last_landmarks is not None, rendered_source_frame_id=rendered_id,
                            animation_time_ms=output_ms, newest_mark_ms=self.mixer.newest_ms())

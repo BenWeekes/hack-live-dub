@@ -57,6 +57,7 @@ class Renderer:
         r = cfg['render']
         self.mouth_highlight_gain = tuple(r.get('mouthHighlightGain', (1., 1., 1.)))
         self.mouth_shadow_fill = tuple(r.get('mouthShadowFill', (0., 0., 0.)))
+        self.appearance_opening=1.;self.appearance_palette={};self.appearance_weights={};self.appearance_contrast=1.;self.appearance_mix=0.
         self.video = video
         self.face_only = face_only
         self.SS = r['supersample']
@@ -162,6 +163,7 @@ class Renderer:
             raise SystemExit('--online-texture goes with --online-light (it is de-lit by its fit)')
         self.live = self._init_live(live, fov, channel_names) if live else None
         self.defs = (('ADAPT',) if self.adapt else ()) + (('ONLINE',) if self.online else ())
+        if r.get('appearanceLab',False):self.defs+=('APPEARANCE_LAB',)
         self.prog = self.ctx.program(vertex_shader=with_defines(VERT_GLSL, *self.defs),
                                      fragment_shader=with_defines(FRAG_UNLIT_GLSL, *self.defs))
         self.down = self.ctx.program(
@@ -760,6 +762,10 @@ class Renderer:
         p['mtex'].use(MORPH_UNIT)
         nm = len(p['cols'])
         prog['morphN'].value = nm
+        if 'appearanceOpening' in prog:
+            prog['appearanceOpening'].value=self.appearance_opening
+            offsets=np.zeros(MORPH_MAX,'f4');offsets[:nm]=self.offset_cols[p['cols']]
+            prog['appearanceOffsets'].write(offsets.tobytes())
         if nm:
             w = np.zeros(MORPH_MAX, 'f4')
             w[:nm] = weights[p['cols']]
@@ -782,6 +788,19 @@ class Renderer:
             prog['wmVal'].write(np.array(vals + [0.0] * (WM_MAX_MAPS - len(vals)),
                                          'f4').tobytes())
         if not self.lit:
+            if 'appearanceRole' in prog:
+                prog['appearanceRole'].value={'mouth':1,'bag':2}.get(p['role'],0)
+                palette=self.appearance_palette
+                names=('teeth','tissue','cavity')
+                prog['appearanceValid'].value=tuple(float(self.appearance_weights.get(name,1.)) if name in palette else 0. for name in names)
+                for name,key in zip(names,('appearanceTeeth','appearanceTissue','appearanceCavity')):
+                    prog[key].value=tuple(palette.get(name,(0.,0.,0.)))
+                if palette and p['role'] in ('mouth','bag') and 'appearance_reference' not in p:
+                    from .mouth_material import material_reference
+                    p['appearance_reference']=material_reference(p['T'],p['role'])
+                prog['appearanceReference'].value=p.get('appearance_reference',(.65,.35,.08))
+                prog['appearanceContrast'].value=self.appearance_contrast
+                prog['appearanceMix'].value=self.appearance_mix
             prog['mouthShadeOn'].value = int(p['role'] == 'mouth' and (self.mouth_highlight_gain != (1., 1., 1.) or self.mouth_shadow_fill != (0., 0., 0.)))
             prog['mouthHighlightGain'].value = self.mouth_highlight_gain
             prog['mouthShadowFill'].value = self.mouth_shadow_fill

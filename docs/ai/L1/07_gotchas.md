@@ -45,3 +45,9 @@ Optional local speech fitting changes only future uncommitted PCM and trims alre
 The real-mouth image bank is experimental: sparse/unsupported states retain the mesh,
 and multi-image blending can soften or ghost teeth. Earlier-state texture selection
 is not anatomical or phonetic correctness. Judge the frozen-bank comparison visually.
+
+Server photo modes are explicit R&D: the Ben mouth is only 19–27 native pixels,
+source tooth colour can remain unknown, and the cost guard may latch to mesh on the
+shared host. Capture count is neither application coverage nor visual improvement.
+Use the server lab's actual donor/transition/guard reports and preserve Baseline.
+[Server mouth lab](../../server-mouth-lab.md).
