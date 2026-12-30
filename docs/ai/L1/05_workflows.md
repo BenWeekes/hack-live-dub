@@ -102,3 +102,13 @@ with attribution/share-alike terms and a separate original-speech preview. Prese
 native mouth detail for the next experiment, hold output resolution/poses constant,
 and keep source-only preview results separate from generated-mouth comparisons.
 [Close-up source](../../server-mouth-lab.md#close-up-source-fixture).
+
+
+The [portrait comparison workflow](../../server-mouth-lab.md#controlled-portrait-comparisons)
+prepares one bound source/translation/processed-pose cache, freezes earlier source
+learning and exports encoded baseline-versus-experiment pairs. The gallery includes
+full-face video, mouth detail, raw matched stills and donor photos. It uses offline
+provider-timestamp slots and a labelled 30ms photo budget; live defaults remain 12ms.
+Collection-only hashes and protected-exterior checks must pass. Preserve earlier
+trials, expose original-only frames and distinguish zero accepted skin updates from
+an improvement. No page load or selector change starts playback.

@@ -102,3 +102,10 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   final-frame placement, with `mouth_photo.py` as CPU reference. `mouth_material.py`
   and `appearance_settings.py` own colour targets and controls.
   [Server lab](../../server-mouth-lab.md).
+
+
+- `prepare_portrait_appearance.py`, `capture_portrait_translation.py`,
+  `replay_portrait_appearance.py` and `build_portrait_appearance_review.py` in `scripts/`
+  own the bound portrait fixture, reusable private provider capture, frozen renderer
+  variants and encoded paired gallery. `web/review-player.js` handles passive selection.
+  [Workflow and limits](../../server-mouth-lab.md#controlled-portrait-comparisons).

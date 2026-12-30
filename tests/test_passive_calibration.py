@@ -96,4 +96,21 @@ class CalibrationChecks(unittest.TestCase):
     def test_deferred_requires_existing_eight_sample_gate(self):
         with self.assertRaises(ValueError):PassiveMouth('unused',deferred_calibration=True)
 
+
+class NativeCalibrationChecks(unittest.TestCase):
+    def test_native_sampling_preserves_resize_pixel_centres(self):
+        from live_dub.passive_mouth import native_calibration_source
+        yy,xx=np.mgrid[:80,:100]
+        native=np.stack((xx+yy,xx,yy),axis=2).astype('u1')
+        small=cv2.resize(native,(50,40),interpolation=cv2.INTER_AREA)
+        points=np.array([[2,3],[15,17],[35,21]],'f4')
+        image,mapped=native_calibration_source(small,points,native,.5)
+        np.testing.assert_array_equal(mapped,points*2+.5)
+        np.testing.assert_allclose(compact_capture(image,mapped),compact_capture(small,points),atol=1)
+    def test_native_sampling_rejects_another_region_or_bad_scale(self):
+        from live_dub.passive_mouth import native_calibration_source
+        frame=np.zeros((20,30,3),'u1');native=np.zeros((40,60,3),'u1');points=np.zeros((1,2),'f4')
+        for source,scale in ((None,.5),(native,0),(native,float('nan')),(native,1.)):
+            with self.assertRaises(ValueError):native_calibration_source(frame,points,source,scale)
+
 if __name__=='__main__':unittest.main()

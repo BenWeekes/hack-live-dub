@@ -208,3 +208,82 @@ poses, audio and resolution. The larger native crop alone is not proof of improv
 synthesis. Downscaling the complete portrait into the live server's 640×360 landscape
 input would lose much of that advantage; a measured face-region rendering experiment
 is needed before adopting it as a live fixture.
+
+
+## Controlled portrait comparisons
+
+The [Daniel comparison gallery](https://sa-dev.agora.io/live-dub/review/daniel-appearance-20261230/)
+provides encoded side-by-side videos: usual server mesh on the left, selected
+experiment on the right. Full-face and fixed mouth-detail versions each contain one
+shared French soundtrack; playback does not depend on synchronizing two players.
+Selection pauses playback and never starts it. Matched PNG stills retain uncompressed
+render pixels; the source photo bank and original English excerpt remain inspectable.
+The source attribution and share-alike licence above apply to the edited footage.
+
+The twelve selectable alternatives are colour-matched mesh, averaged interior colours,
+softer interior contrast, progressive exterior skin, native-resolution neutral capture,
+nearest mouth photos, blended lips with one interior, fitted lips with lighting,
+automatic compatible-photo selection, learned opening range, 85% opening trim, and
+native skin with fitted photos/lighting/opening fit. Photo modes remain hybrids over
+the mesh, with a rigid photographed interior when compatible; they are not complete
+photographic mouth replacement. Gaussian splats remain outside this experiment.
+
+The fixture is normalized to 40 seconds at 30fps. All outputs use 540×960 geometry,
+while evidence retains the 1080×1920 source. Eight admitted neutral observations
+precede explicit learning at source 1–18s. The bank/material/range snapshot is frozen;
+source 18–20s supplies only target-closure context, and evaluation uses source 20–33s
+(390 frames). No held-out photograph or opening observation can enter the bank.
+One cached, fully processed French A2C pose trace supplies every variant. Opening
+experiments change only the configured amplitude, not the input track or clocks.
+
+The French soundtrack uses a continuous Palabra Delta2 capture. Exact provider
+utterance IDs and source timestamps organize parts into fixed source slots, with
+bounded optional 1.3× duration fitting. The same ledger samples feed playback and
+model preparation. An eight-second offset is removed from both review streams.
+This offline scheduling preserves a complete passage across short pauses; it does
+**not** validate the deployed streaming controller's live commitment deadlines.
+Raw provider capture is private and reusable only with matching source/language/model
+bindings; a retry need not incur another service call.
+
+Preparation and export, inside the existing `mouth-live.slice`:
+
+```bash
+uv run python scripts/prepare_portrait_appearance.py \
+  --source .run/source-candidates/daniel-2025/first45.webm \
+  --cache .run/portrait-observations --observations-only
+uv run python scripts/capture_portrait_translation.py \
+  --source-cache .run/portrait-observations --cache .run/portrait-french
+uv run python scripts/prepare_portrait_appearance.py \
+  --source .run/source-candidates/daniel-2025/first45.webm --cache .run/portrait-french
+uv run python scripts/replay_portrait_appearance.py \
+  --cache .run/portrait-french --out .run/reviews/portrait-new-trial --photo-budget-ms 30
+uv run python scripts/build_portrait_appearance_review.py \
+  --cache .run/portrait-french --root .run/reviews/portrait-new-trial
+```
+
+Use a new output directory for completed trials. Private caches, source images,
+provider captions, model files and generated media stay outside Git/export. The
+portrait export is currently labelled for French and rejects other language caches.
+Hashes bind source, observations, model input and animation processing. Native skin
+capture is a default-off Python experiment which samples the same calibration image
+before resize, using pixel-centre-correct coordinates; identity geometry is unchanged.
+It is not exposed as a new live studio default. The offline photo budget is explicitly
+30ms; the live default remains 12ms. Offline timing is not proof of live capacity.
+
+The report distinguishes actual photo/interior usage, original-only frames, cost
+latches and accepted skin revisions. Collection-only must match all baseline raw
+hashes, geometry must agree, and each alternative must preserve pixels outside the
+union of generated support. In this fixture, 16 source states were collected and no
+progressive exterior update passed the gates. Every mode generated 343/390 frames;
+47 frames retained the original because frontal registration was unavailable. This
+is a limitation, not continuous replacement. Independent Soniox transcription of the
+selected French track matched both provider-captioned sentences (26 words), with no
+clipped samples; that is an audio-integrity check, not a translation-quality score.
+Fable 5.2 passed the supplied code for experiment, without executing it or judging
+video quality. Perceptual benefit still requires inspecting the comparisons.
+
+The enlarged matched photo stills expose lip-edge seams and uneven boundaries in
+nearest/blended/fitted modes. Native-resolution neutral capture changes fine skin
+sampling but is not an established visual gain. Keep these findings visible rather
+than promoting a photo mode as the new baseline; future selection/placement work
+must improve the failing close-ups as well as full-face playback.

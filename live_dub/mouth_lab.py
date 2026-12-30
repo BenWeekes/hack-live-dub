@@ -106,6 +106,7 @@ class MouthLab:
         self.cost_disabled=False
         self.photo_gpu=None
         self.failed=None;self.was_photo=False;self.inner_alpha=0.
+        self.photo_budget_ms=12.
     def configure(self,settings):
         previous=self.options;self.options=parse_options(settings,previous)
         self.failed=None
@@ -374,7 +375,7 @@ class MouthLab:
         if inner.any():self.counts['photographed_interior_frames']+=1
         self.reason='Photographed lips + single rigid interior · '+self.options.mode
         self.costs.append((time.perf_counter()-begin)*1000)
-        if len(self.costs)>=15 and np.percentile(self.costs,95)>12:
+        if len(self.costs)>=15 and np.percentile(self.costs,95)>self.photo_budget_ms:
             self.cost_disabled=True;self.cost_latch_seq=int(seq);self.counts['cost_guard']+=1
         return result
     def report(self):
@@ -382,7 +383,7 @@ class MouthLab:
             usage=list(self.last_usage),counts=dict(self.counts),opening=dict(scale=self.scale,source_samples=len(self.source_range),driver_samples=len(self.driver_range)),
             palette={k:[round(float(c),1) for c in v[::-1]] for k,v in self.palette.items()},palette_weights=dict(self.palette_weights),colour_mix=self.material_mix,
             exterior_gain=self.exterior_gain.tolist(),
-            photo_cost_guard=dict(latched=self.cost_disabled,source_seq=self.cost_latch_seq,budget_ms=12),
+            photo_cost_guard=dict(latched=self.cost_disabled,source_seq=self.cost_latch_seq,budget_ms=self.photo_budget_ms),
             photo_cost_p95_ms=float(np.percentile(self.costs,95)) if self.costs else None,
             fault=self.failed,
             limitation='Photo appearance with translated rig timing; no phoneme-faithful dentition reconstruction')

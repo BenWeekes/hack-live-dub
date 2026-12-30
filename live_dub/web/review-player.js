@@ -45,3 +45,19 @@ document.addEventListener('click',async event=>{
  }catch(error){report.check_error=error.name;report.webgpu_adapter='unresolved';}
  finally{clearTimeout(timeout);button.disabled=false;output.textContent=JSON.stringify(report,null,2);}
 });
+
+// A single encoded pair keeps baseline/candidate frames and their soundtrack in
+// lockstep. Selecting another experiment loads posters, never starts playback.
+document.addEventListener('change',event=>{
+ if(!(event.target instanceof Element)||!event.target.matches('[data-appearance-choice]'))return;
+ const option=event.target.selectedOptions[0],name=option.value;
+ if(!/^[a-z][a-z0-9_]{0,30}$/.test(name))return;
+ for(const [id,suffix] of [['appearance-pair',''],['appearance-detail','-detail']]){
+  const video=document.getElementById(id);if(!video)continue;
+  video.pause();video.poster=name+suffix+'-poster.jpg';video.src=name+suffix+'-pair.mp4';video.load();
+ }
+ const info=document.getElementById('appearance-choice-info');if(info)info.textContent=option.dataset.info||'';
+ const time=document.getElementById('appearance-still-time');if(time)time.textContent=option.dataset.stillTime||'';
+ const still=document.getElementById('appearance-still');if(still)still.src=name+'-still.png';
+ const link=document.getElementById('appearance-download');if(link)link.href=name+'-pair.mp4';
+});

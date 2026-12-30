@@ -58,6 +58,21 @@ def compact_capture(frame,projected):
     return cv2.remap(frame,points[:,:,0],points[:,:,1],cv2.INTER_LINEAR).reshape(-1,3)[:count]
 
 
+def native_calibration_source(frame,projected,native,scale):
+    """Explicit experiment: sample earlier neutral skin before processing resize.
+
+    The source must be this same current frame/region. Pixel-centre conversion
+    agrees with OpenCV resize, and never changes identity or rig coordinates.
+    """
+    if native is None or native.dtype!=np.uint8 or native.ndim!=3 or native.shape[2]!=3:
+        raise ValueError('Native calibration needs a current BGR source')
+    if type(scale) not in (int,float) or not np.isfinite(scale) or not .1<=scale<=4:
+        raise ValueError('Invalid native calibration scale')
+    if max(abs(native.shape[i]*scale-frame.shape[i]) for i in (0,1))>1:
+        raise ValueError('Native calibration source/processing region mismatch')
+    return native,(np.asarray(projected,np.float32)+.5)/scale-.5
+
+
 def landmark_base_options(model,delegate):
     import mediapipe as mp
     class BoundedCpuOptions(mp.tasks.BaseOptions):
@@ -486,16 +501,20 @@ class PassiveMouth:
                 return frame.copy(),dict(state='warming',reason='chin_neck_reference_outside_frame',samples=self.samples)
             projected = self.atlas_map.apply(capture_points)
             valid = self.atlas_map.valid & (projected[:, 0] >= 0) & (projected[:, 0] < w-1) & (projected[:, 1] >= 0) & (projected[:, 1] < h-1)
+            capture_frame,capture_projected=frame,projected
+            if getattr(self,'native_calibration_sampling',False):
+                capture_frame,capture_projected=native_calibration_source(frame,projected,
+                    getattr(self,'evidence_frame',None),getattr(self,'evidence_native_scale',1.))
             # OpenCV's remap dimensions must each be below SHRT_MAX. Keep the
             # atlas two-dimensional instead of making a >32K-row point list.
             if getattr(self,'deferred_calibration',False):
-                sampled = compact_capture(frame,projected)
+                sampled = compact_capture(capture_frame,capture_projected)
             else:
                 mapx = np.full(self.count.shape, -1, np.float32)
                 mapy = np.full(self.count.shape, -1, np.float32)
-                mapx[self.ys, self.xs] = projected[:, 0]
-                mapy[self.ys, self.xs] = projected[:, 1]
-                atlas = cv2.remap(frame, mapx, mapy, cv2.INTER_LINEAR)
+                mapx[self.ys, self.xs] = capture_projected[:, 0]
+                mapy[self.ys, self.xs] = capture_projected[:, 1]
+                atlas = cv2.remap(capture_frame, mapx, mapy, cv2.INTER_LINEAR)
                 sampled = atlas[self.ys, self.xs]
             y, x = self.ys[valid], self.xs[valid]
             rate = 1/np.minimum(self.count[y, x]+1, 8)

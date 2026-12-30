@@ -115,6 +115,12 @@ The product target is standalone LiveDub with a live Agora subscription and full
 
 A first [appearance comparison](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) provides two matched ten-second local-renderer trials: interior lighting and bounded progressive exterior refinement. [Workflow and limits](docs/progressive-appearance.md) distinguish this default-off experiment from the live service.
 
+The [close-up comparison gallery](https://sa-dev.agora.io/live-dub/review/daniel-appearance-20261230/)
+compares the usual server mesh with twelve appearance experiments using identical
+French audio and source timing. It includes paired full-face/mouth-detail videos,
+matched stills and earlier source photos. These are offline quality experiments;
+photo modes retain mesh fallback and progressive skin has no proven gain in this fixture.
+
 The [server mouth lab](docs/server-mouth-lab.md) exposes open/closed source capture,
 interior colour matching, protected skin refinement and opt-in photo-mouth experiments
 on the studio page. Freeze evidence for live A/Bs; Baseline preserves the established
