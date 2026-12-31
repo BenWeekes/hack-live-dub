@@ -109,3 +109,10 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   own the bound portrait fixture, reusable private provider capture, frozen renderer
   variants and encoded paired gallery. `web/review-player.js` handles passive selection.
   [Workflow and limits](../../server-mouth-lab.md#controlled-portrait-comparisons).
+
+
+- `calibration_samples.py` selects earlier quiet closed-mouth observations for the
+  opt-in `scripts/replay_portrait_motion.py` trial and bounds nearest captured-colour
+  extension to connected allowed skin UV regions. `face_warp.current_lower_support`
+  bounds direct generated skin to the current jaw-corrected outline.
+  [Scope and defaults](../../server-mouth-lab.md#quiet-calibration-and-current-face-boundary).

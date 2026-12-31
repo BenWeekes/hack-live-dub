@@ -287,3 +287,95 @@ nearest/blended/fitted modes. Native-resolution neutral capture changes fine ski
 sampling but is not an established visual gain. Keep these findings visible rather
 than promoting a photo mode as the new baseline; future selection/placement work
 must improve the failing close-ups as well as full-face playback.
+
+
+## Quiet calibration and current face boundary
+
+The [motion comparison](https://sa-dev.agora.io/live-dub/review/daniel-motion-fix-20261231/)
+keeps the previous mesh/photo recordings on the left and revised mesh-only trials on
+the right. Per-frame labels identify generated mesh, photographed lips/interior and
+original-only output. The soundtrack, processed articulation and full source framing
+remain identical. The earlier gallery and accepted Ben recordings remain available.
+
+`scripts/replay_portrait_motion.py` selects eight earlier quiet, closed-mouth samples
+using `calibration_samples.quiet_neutral_samples`. Admission requires 250ms of
+consecutive visual closure, a quiet 16kHz PCM window, sufficient mouth resolution and
+the existing nose/frontal bound. Uniform candidate quantiles choose the samples;
+held-out images never choose them. This tests a different closed-mouth reference instead of treating the first eight
+closures as a sufficient identity estimate. Quiet closure is not proof of emotionally
+neutral expression. The whole calibration is frozen before evaluation, not changed
+during speech. This is an explicit prewarmed offline study, not a deployed live
+identity-refresh policy or a guarantee for every speaker.
+
+The second trial enables `PassiveMouth.current_face_boundary` only for direct
+lower-face compositing. It intersects generated alpha with an inward-feathered current
+cheek/jaw/upper-neck outline, after the existing jaw correction. It limits skin
+placement without allowing source lips to articulate the rig. Source/generated
+opaque-mouth guards still reject exposed regions; the view and registration gates
+are unchanged. Pixels outside generated/jaw support must match the current source.
+The switch defaults off and is not in the public session API. Unsupported non-direct
+colour paths reject the boundary option rather than painting unchecked colour.
+
+Run within `mouth-live.slice`, using the same bound cache and preserved previous run:
+
+```bash
+uv run python scripts/replay_portrait_motion.py \
+  --cache .run/daniel-appearance-continuous-cache \
+  --previous .run/reviews/daniel-appearance-20261230 \
+  --out .run/reviews/daniel-motion-new-trial
+```
+
+Output includes separate quiet-calibration and boundary trials, fixed mouth crops,
+matched stress frames and per-frame diagnostics. Photo reconstruction remains parked
+while placement is assessed: the revised side contains no photo layer. Earlier
+photo-mode switching is real and includes mesh fallback as well as original-only
+frames; it must not be described as continuous photographic replacement. Current
+silhouette limiting cannot reconstruct unseen skin or correct arbitrary 3D poses.
+
+
+A separate **skin edge** option replaces only nearby unobserved atlas colour with
+its nearest captured colour within the same connected skin UV region, bounded to
+32 atlas texels. The neutral-render mouth core and other materials are excluded,
+and colours are never taken from another disconnected UV island. A marker render identified
+the visible cheek stripe as unobserved template colour. `extend_capture_edges` leaves
+all observed texels and all observation counts unchanged; the report identifies
+these colours as extrapolated, not new evidence or recovered texture. This removes
+a specific template-colour artifact without claiming new anatomical skin detail.
+The boundary and edge-fill options are separate from the quiet-reference control.
+
+The renderer runs the original first-eight reference through the same harness and
+requires raw equality against every preserved baseline frame. Source decoding is
+sequential, each source frame is bound to its cached observation, and both shape and
+material hashes must stay frozen. Per-frame localized/adaptive alpha is asserted
+below the current boundary. Reports include actual changed-frame counts, calibration
+width/corner metrics and sample spread, and mesh/original transitions during 6–8s.
+The previously compressed photo movie is disclosed as such; texture-sharpness claims
+cannot be based on its comparison with raw new renders. The diagnostic was designed
+after viewing this clip and is not an independent population test.
+
+The captured-colour upload uses the renderer's shared calibration upload routine,
+with unchanged clipping, quantization, BGR order and row flip; its byte contract is
+unit checked. A current boundary that cuts through the source mouth mask must refuse
+the complete overlay, even when the unclipped atlas could cover it. Verification
+counts must equal generated-frame counts for every boundary trial. Frame-edge
+insetting conservatively retains a small original-pixel border on a cropped face.
+
+The final diagnostic has 379/390 generated frames versus 343/390 in the preserved
+baseline. During 6–8s it has 60/60 generated frames versus 33/60, with no mesh/original
+transition inside that window. Eleven original-only frames remain at comparison 5.50–5.83s; this
+is not full head-turn coverage. Quiet-reference, boundary and edge-fill trials share
+frozen geometry; boundary alone leaves the material unchanged. The same-harness
+initial control matches all 390 previous raw hashes. Fable 5.2's final text review
+returned PASS FOR EXPERIMENT after upload, UV-domain and alpha/coverage safeguards
+were checked; it did not evaluate images or execute tests. The marker probe and
+matched video inspection establish a specific stripe fix, not general realism.
+Incomplete reports are marked unverified; verification is set only after rendering
+checks and encoded exports finish. Per-frame source comparisons count any changes
+outside generated/jaw support and reject them.
+
+The allowed skin UV domain includes front-facing model surface texels that the
+neutral depth test omitted. `uv_screen_table(depth_test=False)` is used only to
+bound extrapolation; capture keeps its depth-tested default. This domain never
+becomes a source observation, and the mouth core remains excluded. It is needed
+because an uncaptured template texel can become visible beside the cheek even when
+the current image-space boundary is valid.

@@ -248,4 +248,73 @@ class PassiveGeometryChecks(unittest.TestCase):
             np.testing.assert_array_equal(result,expected)
 
 
+
+
+class CurrentBoundaryChecks(unittest.TestCase):
+    def points(self):
+        p=np.full((468,2),[64,70],np.float32)
+        angles=np.linspace(np.pi,0,len(LOWER_FACE))
+        p[LOWER_FACE]=np.column_stack((64+40*np.cos(angles),55+45*np.sin(angles)))
+        p[33]=[45,30];p[263]=[83,30];p[168]=[64,45]
+        p[61]=[48,70];p[291]=[80,70]
+        return p
+
+    def test_current_boundary_preserves_scene_and_opaque_mouth(self):
+        from live_dub.face_warp import current_lower_support
+        p=self.points();yy,xx=np.mgrid[:128,:128]
+        patch=IdentityPatch.__new__(IdentityPatch);patch.lower_face=True;patch.direct=True
+        patch.localized=False;patch.x0=patch.y0=0
+        patch.alpha=np.ones((128,128),'f4');patch.mapping_support=patch.alpha
+        patch.weighted_mapx=xx.astype('f4');patch.weighted_mapy=yy.astype('f4')
+        frame=np.full((128,128,3),30,'u1');generated=np.full_like(frame,200)
+        result,state=patch.composite(frame,generated,np.eye(2,3),p,boundary_landmarks=p)
+        self.assertTrue(state['mouth_replaced'])
+        support=current_lower_support(p,frame.shape)
+        np.testing.assert_array_equal(result[support==0],frame[support==0])
+        np.testing.assert_array_equal(result[70,64],[200,200,200])
+        self.assertTrue((patch.last_alpha<=support).all())
+        self.assertGreater(support[100,64],.98)
+        moved=p.copy();moved[:,0]+=10
+        shifted=current_lower_support(moved,frame.shape)
+        np.testing.assert_array_equal(shifted[:,10:],support[:,:-10])
+
+    def test_localized_adaptive_path_keeps_the_current_boundary(self):
+        from live_dub.face_warp import current_lower_support
+        p=self.points();yy,xx=np.mgrid[:128,:128]
+        patch=IdentityPatch.__new__(IdentityPatch);patch.lower_face=True;patch.direct=True
+        patch.localized=True;patch.adaptive_mask=True;patch.x0=patch.y0=0
+        patch.alpha=np.ones((128,128),'f4');patch.support_alpha=patch.alpha
+        patch.mapping_support=patch.alpha;patch.weighted_mapx=xx.astype('f4');patch.weighted_mapy=yy.astype('f4')
+        frame=np.full((128,128,3),30,'u1');source=np.zeros((128,128),'u1');source[69:72,60:68]=1
+        output,state=patch.composite(frame,np.full_like(frame,200),np.eye(2,3),p,
+            source_mask=source,generated_points=np.array([[60,68],[68,68],[68,74],[60,74]],'f4'),boundary_landmarks=p)
+        self.assertTrue(state['mouth_replaced'])
+        support=current_lower_support(p,frame.shape)
+        self.assertTrue((patch.last_alpha<=support).all())
+        np.testing.assert_array_equal(output[support==0],frame[support==0])
+        exposed=source.copy();exposed[70,10]=1
+        contour=np.array([[60,68],[68,68],[68,74],[60,74]],'f4')
+        _,unlimited=patch.composite(frame,np.full_like(frame,200),np.eye(2,3),p,source_mask=exposed,generated_points=contour)
+        self.assertTrue(unlimited['mouth_replaced'])
+        rejected,status=patch.composite(frame,np.full_like(frame,200),np.eye(2,3),p,source_mask=exposed,generated_points=contour,boundary_landmarks=p)
+        self.assertFalse(status['mouth_replaced'])
+        np.testing.assert_array_equal(rejected,frame)
+
+    def test_boundary_does_not_admit_exposed_original_mouth(self):
+        p=self.points();patch=PassiveGeometryChecks().patch();patch.lower_face=True;patch.direct=True
+        yy,xx=np.mgrid[:8,:8];patch.mapping_support=patch.alpha
+        patch.weighted_mapx=xx.astype('f4');patch.weighted_mapy=yy.astype('f4')
+        frame=np.full((128,128,3),30,'u1')
+        result,state=patch.composite(frame,np.full((8,8,3),200,'u1'),np.eye(2,3),p,boundary_landmarks=p)
+        self.assertFalse(state['mouth_replaced']);np.testing.assert_array_equal(result,frame)
+
+    def test_bad_boundary_and_unsupported_colour_path_are_refused(self):
+        from live_dub.face_warp import current_lower_support
+        for p in (np.zeros((4,2)),np.full((468,2),np.nan)):
+            with self.assertRaises(ValueError):current_lower_support(p,(128,128,3))
+        patch=PassiveGeometryChecks().patch();patch.lower_face=True
+        with self.assertRaisesRegex(ValueError,'direct lower-face'):
+            patch.composite(np.zeros((128,128,3),'u1'),np.zeros((8,8,3),'u1'),np.eye(2,3),self.points(),boundary_landmarks=self.points())
+
+
 if __name__=='__main__': unittest.main()

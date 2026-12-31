@@ -115,6 +115,12 @@ The product target is standalone LiveDub with a live Agora subscription and full
 
 A first [appearance comparison](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) provides two matched ten-second local-renderer trials: interior lighting and bounded progressive exterior refinement. [Workflow and limits](docs/progressive-appearance.md) distinguish this default-off experiment from the live service.
 
+The [head-turn comparison](https://sa-dev.agora.io/live-dub/review/daniel-motion-fix-20261231/)
+examines the 6–8s placement jumps with quiet closed-mouth calibration, a current-face
+boundary and bounded captured-colour extension at skin edges. Its revised side uses
+mesh only; per-frame labels expose original-only fallbacks. It is a separate offline
+study, with the previous photo experiments and live defaults preserved.
+
 The [close-up comparison gallery](https://sa-dev.agora.io/live-dub/review/daniel-appearance-20261230/)
 compares the usual server mesh with twelve appearance experiments using identical
 French audio and source timing. It includes paired full-face/mouth-detail videos,

@@ -102,8 +102,11 @@ class LandmarkMap:
         return (np.asarray(destination)[self.ids, :2]*self.weights[:, :, None]).sum(1)
 
 
-def uv_screen_table(renderer, size=512):
-    """Like online_texture's UV raster table, with projected reference coordinates."""
+def uv_screen_table(renderer, size=512, *, depth_test=True):
+    """Reference UV coordinates; optional front-surface domain for offline skin masks.
+
+    Capture keeps depth testing. The unoccluded surface domain is not evidence.
+    """
     points, triangles, uv = [], [], []
     offset = 0
     for primitive in renderer.face_prims:
@@ -143,5 +146,6 @@ def uv_screen_table(renderer, size=512):
     vertices = camera[selected]
     normal = np.cross(vertices[:, 1]-vertices[:, 0], vertices[:, 2]-vertices[:, 0])
     facing = (normal * -position).sum(1) > 0
-    visible = inside & facing & (abs(position[:, 2]-zbuffer[clipped[:, 1], clipped[:, 0]]) < .03)
+    visible = inside & facing
+    if depth_test:visible &= abs(position[:, 2]-zbuffer[clipped[:, 1], clipped[:, 0]]) < .03
     return ys[visible], xs[visible], screen[visible].astype(np.float32)

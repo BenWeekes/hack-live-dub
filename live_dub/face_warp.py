@@ -24,6 +24,24 @@ def lower_outline(points):
     return extended[[234,93,132,58,172,136,468,469,470,365,397,288,361,323,454]]
 
 
+def current_lower_support(points, frame_shape):
+    """Inward-feathered current cheek/jaw/upper-neck boundary for an opt-in trial.
+
+    Source lips never move generated landmarks. This mask only limits where the
+    calibrated material may paint; ordinary opaque-mouth guards still decide use.
+    """
+    points=np.asarray(points,np.float32)
+    if points.shape!=(468,2) or not np.isfinite(points).all():
+        raise ValueError('Current boundary needs finite face landmarks')
+    h,w=frame_shape[:2]
+    mask=np.zeros((h,w),np.uint8)
+    cv2.fillPoly(mask,[np.rint(lower_outline(points)).astype(np.int32)],1)
+    distance=cv2.distanceTransform(cv2.copyMakeBorder(mask,1,1,1,1,cv2.BORDER_CONSTANT,value=0),cv2.DIST_L2,5)[1:-1,1:-1]
+    feather=max(3.,float(np.linalg.norm(points[61]-points[291]))*.04)
+    inset=max(2.,float(np.linalg.norm(points[61]-points[291]))*.025)
+    return np.clip((distance-inset)/feather,0,1).astype('f4')
+
+
 def warp_mask(mask, transform, width, height):
     """Warp only the transformed patch rectangle, preserving zero alpha elsewhere."""
     mh,mw=mask.shape
@@ -146,7 +164,7 @@ class IdentityPatch:
         mapped[~valid]=-1000
         return cv2.transform(mapped[None],transform)[0]
 
-    def composite(self, frame, generated, transform, source_landmarks, source_mask=None, generated_points=None):
+    def composite(self, frame, generated, transform, source_landmarks, source_mask=None, generated_points=None, boundary_landmarks=None):
         self.last_alpha=None
         if getattr(self,'adaptive_mask',False) and (source_mask is None or generated_points is None):
             raise ValueError('Adaptive mouth mask needs both source mask and generated contour')
@@ -162,6 +180,10 @@ class IdentityPatch:
         else:
             original_alpha=cv2.warpAffine(mask,local_to_frame,(w,h))
         alpha=original_alpha
+        if boundary_landmarks is not None:
+            if not (getattr(self,'lower_face',False) and getattr(self,'direct',False)):
+                raise ValueError('Current boundary requires direct lower-face compositing')
+            alpha=np.minimum(alpha,current_lower_support(boundary_landmarks,frame.shape))
         if getattr(self,'localized',False) and generated_points is not None and source_mask is not None:
             if source_mask.shape != (h,w):
                 raise ValueError('Source mouth mask shape mismatch')

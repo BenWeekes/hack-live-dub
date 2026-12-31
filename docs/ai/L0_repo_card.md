@@ -11,7 +11,7 @@
 | Language | Python 3.12 / aiohttp, JavaScript, Go / Agora, OpenGL |
 | Deploy Target | Linux GPU host; systemd and nginx at `https://sa-dev.agora.io/live-dub/` |
 | Team | Ben Weekes and Yi Zu · 13LiveDub · RTE+ |
-| Last Reviewed | 2026-12-30 · frozen portrait mesh/photo comparisons, audio checks and licensed source fixture |
+| Last Reviewed | 2026-12-31 · quiet calibration and current-outline motion comparison; live defaults unchanged |
 
 ## L1 — Summaries
 

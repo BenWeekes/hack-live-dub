@@ -381,6 +381,13 @@ class PassiveMouth:
         self.patch = None
         self.shapes = []
 
+    def upload_calibration_texture(self):
+        """Owner-only upload shared by calibration and explicit offline colour trials."""
+        self._owner()
+        texture=np.uint8(np.clip(self.texture,0,255))
+        for primitive in self.renderer.face_prims:
+            primitive['tex'].write(np.ascontiguousarray(texture[::-1]).tobytes())
+
     def accepts_observation(self, landmarks):
         """Apply the same rigid/frontal gates before choosing a flow reference."""
         if landmarks is None or np.shape(landmarks)!=(468,2) or not np.isfinite(landmarks).all():return False
@@ -530,9 +537,7 @@ class PassiveMouth:
                 self.patch = IdentityPatch(self.reference, self.shape, self.reference_domain, compact=self.jaw_correction, localized=self.local_mouth_skin,direct=self.direct_mouth_sampling,adaptive_mask=self.adaptive_mouth_mask,lower_face=self.lower_face)
             if publish_calibration:
                 self.pose_cache=None
-                texture = np.uint8(np.clip(self.texture, 0, 255))
-                for primitive in self.renderer.face_prims:
-                    primitive['tex'].write(np.ascontiguousarray(texture[::-1]).tobytes())
+                self.upload_calibration_texture()
         if self.samples < (8 if self.steady else 3):
             return frame.copy(), {'state':'warming', 'reason':'need_closed_mouth_observations', 'samples':self.samples, 'gap':float(gap)}
         if self.mouth_lab is not None:
@@ -558,6 +563,7 @@ class PassiveMouth:
         base = frame
         source_mask = None
         jaw_support = None
+        boundary_landmarks = landmarks
         if self.jaw_correction:
             from .passive_jaw import correct_jaw
             rotation = cv2.Rodrigues(self.renderer.rvec)[0]
@@ -593,6 +599,7 @@ class PassiveMouth:
             height = (landmarks-landmarks[2]) @ vertical
             lower = np.clip(height/max(float(height[152]),1),0,1)
             target = landmarks+lower[:,None]*lateral[:,None]*chin_delta*vertical
+            boundary_landmarks = target
             if self.analytic_jaw:
                 from .analytic_jaw import correct_jaw as analytic_warp
                 jaw_support=np.zeros(frame.shape[:2],np.float32)
@@ -611,7 +618,8 @@ class PassiveMouth:
         projected=np.concatenate(projected)
         coverage_points=np.vstack((projected,animated)) if self.lower_face and self.jaw_correction else projected
         generated_points = self.patch.frame_points(coverage_points,transform) if self.local_mouth_skin else None
-        output, diagnostics = self.patch.composite(base, generated, transform, landmarks, source_mask=source_mask, generated_points=generated_points)
+        boundary_options={'boundary_landmarks':boundary_landmarks} if getattr(self,'current_face_boundary',False) else {}
+        output, diagnostics = self.patch.composite(base, generated, transform, landmarks, source_mask=source_mask, generated_points=generated_points, **boundary_options)
         diagnostics.update(jaw_diagnostics)
         if not diagnostics['mouth_replaced']:
             output = frame.copy()

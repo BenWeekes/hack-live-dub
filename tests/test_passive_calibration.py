@@ -113,4 +113,18 @@ class NativeCalibrationChecks(unittest.TestCase):
         for source,scale in ((None,.5),(native,0),(native,float('nan')),(native,1.)):
             with self.assertRaises(ValueError):native_calibration_source(frame,points,source,scale)
 
+
+class CalibrationUploadChecks(unittest.TestCase):
+    def test_shared_upload_retains_original_quantization_channels_and_row_order(self):
+        import threading
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        worker=PassiveMouth.__new__(PassiveMouth);worker.owner=threading.get_ident()
+        worker.texture=np.array([[[0.9,256.1,-1],[12.7,20.5,100.9]],[[31.9,89.1,55.8],[15,27,33]]],'f4')
+        textures=[Mock(),Mock()];worker.renderer=SimpleNamespace(face_prims=[{'tex':t} for t in textures])
+        expected=np.ascontiguousarray(np.uint8(np.clip(worker.texture,0,255))[::-1]).tobytes()
+        worker.upload_calibration_texture()
+        for texture in textures:texture.write.assert_called_once_with(expected)
+
+
 if __name__=='__main__':unittest.main()

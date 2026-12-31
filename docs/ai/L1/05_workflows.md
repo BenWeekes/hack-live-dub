@@ -112,3 +112,11 @@ provider-timestamp slots and a labelled 30ms photo budget; live defaults remain 
 Collection-only hashes and protected-exterior checks must pass. Preserve earlier
 trials, expose original-only frames and distinguish zero accepted skin updates from
 an improvement. No page load or selector change starts playback.
+
+
+The [motion comparison](../../server-mouth-lab.md#quiet-calibration-and-current-face-boundary)
+separates quiet closed-mouth reference selection from current cheek/jaw/neck boundary
+limiting. It preserves previous left-side recordings, identical audio/poses and per-frame
+mesh/photo/original labels. Selection uses only earlier source evidence; revised
+geometry is frozen before evaluation. Both changes are opt-in offline studies, with
+no public live defaults changed. Report stress-window dropouts and visible seams.
