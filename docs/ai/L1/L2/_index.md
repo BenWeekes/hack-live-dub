@@ -41,3 +41,5 @@ capture, interior colour, photo placement, frozen comparisons and live controls.
 [Appearance keyframes](../../../appearance-keyframes.md) owns the frozen-geometry
 exterior-material replay, pose/light selection, chronological applied history and
 controlled scene-illumination checks.
+
+[Dynamic mask matching plan](../../../dynamic-mask-plan.md) owns timestamped preparation within video delay, per-frame exterior/interior lighting and outer-cheek registration gates.

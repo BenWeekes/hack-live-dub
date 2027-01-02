@@ -12,6 +12,32 @@ canonical material previews, actual applied weights and lighting events. The pri
 [stable comparison](https://sa-dev.agora.io/live-dub/review/daniel-motion-fix-20261231/)
 intentionally freezes its appearance. Its lack of growing history is expected.
 
+## Simple playback and next matching work
+
+The [single-video watch page](https://sa-dev.agora.io/live-dub/review/daniel-keyframes-20270102/watch.html)
+shows the same verified recording with mask history in a vertical right-hand column.
+One player owns playback and native fullscreen. A recording selector is inside Details;
+switching pauses playback. History is ordered newest first. Captured samples, neutral material previews and actual
+applied weights retain the source-time rules below. On small phones history moves
+below the video. This presentation change does not fix lighting or placement.
+
+[Dynamic matching plan](dynamic-mask-plan.md) owns ingest preparation inside the video
+delay, per-frame illumination, outer-cheek registration and staged interior matching.
+`scripts/build_mask_watch.py` checks source report/timeline/raw frames, copies the
+verified AAC soundtrack and validates complete 600-frame/20-second movies. The
+separate watch report identifies these as viewing encodes of existing raw render
+frames, with no new rendering algorithm. Build success is invalidated before reading
+inputs; all movies/posters stage privately and success is published last. Card hashes
+are recorded, not independently verified photographs.
+
+The short `scripts/check_mask_watch.cjs <prepared-watch-url>` check requires explicit
+`LIVE_DUB_BROWSER_TESTS=1`, Chrome and Playwright (`CHROME_BINARY` and
+`PLAYWRIGHT_MODULE` can select installed tools). Run it within the shared slice. It
+checks the prepared Daniel fixture's single-player seek/history, passive switches,
+right-hand desktop column and phone layout without starting capture/providers. On
+loopback it uses the documented local proxy-auth test identity; public tests use
+private `LIVE_DUB_TEST_USERNAME`/`LIVE_DUB_TEST_PASSWORD` environment settings.
+
 ## What can change
 
 `appearance_keyframes.py` owns a bounded collection of six packed exterior materials.

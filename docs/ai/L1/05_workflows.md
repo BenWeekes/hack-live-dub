@@ -130,3 +130,5 @@ samples and distinguish captured evidence from applied weights. The labelled
 whole-scene lighting test reuses tracking and does not test low-light tracker quality.
 Software rendering is explicit per-process and measured against the accepted GPU
 reference; do not change shared drivers/libraries to run the experiment.
+
+Use `scripts/build_mask_watch.py --root <verified-keyframe-review>` inside the shared slice for single-video playback with synchronized mask history. Preserve the paired gallery and distinguish UI exports from newly rendered matching experiments. [Dynamic experiment gates](../../dynamic-mask-plan.md).

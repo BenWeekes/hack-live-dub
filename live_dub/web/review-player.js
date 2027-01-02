@@ -66,7 +66,8 @@ document.addEventListener('change',event=>{
 (async()=>{
  const root=document.querySelector('[data-keyframe-review]');if(!root)return;
  const find=id=>document.getElementById(id),select=root.querySelector('[data-keyframe-mode]');
- const main=find('keyframe-main'),detail=find('keyframe-detail'),cards=find('keyframe-samples');
+ const main=find('keyframe-main'),detail=find('keyframe-detail'),cards=find('keyframe-samples'),single=root.hasAttribute('data-keyframe-single');
+ const initial=(main.getAttribute('src')||'').match(/^([a-z_]+)-(?:watch|pair)\.mp4$/)?.[1];if(initial)select.value=initial;
  let data,mode=select.value,master=main;const items=new Map();
  const colour=value=>'rgb('+value.slice().reverse().map(v=>Math.max(0,Math.min(255,Math.round(v)))).join(',')+')';
  function inspect(sample){
@@ -97,7 +98,7 @@ document.addEventListener('change',event=>{
    item.caption.textContent=`#${sample.id}${sample.kind==='seed'?' · initial calibration':''} · source ${(sample.source_ms/1000).toFixed(2)}s · ${view}`;
    item.badge.textContent=weight>0?`Applied skin weight: ${Math.round(weight*100)}%`:'Captured evidence · not currently applied';
   }
-  find('keyframe-time').textContent=`History follows ${master===detail?'mouth close-up':'full view'} · Source ${((data.start_source_ms/1000)+time).toFixed(2)}s · review ${time.toFixed(2)}s`;
+  find('keyframe-time').textContent=`History follows ${single?'video':master===detail?'mouth close-up':'full view'} · Source ${((data.start_source_ms/1000)+time).toFixed(2)}s · review ${time.toFixed(2)}s`;
   find('keyframe-count').textContent=`${samples.length} captured keyframes seen · ${row.stored} resident materials`;
   find('keyframe-applied').textContent=row.rendered?'Applied skin: '+Object.entries(row.applied_weights).map(([id,w])=>`#${id} ${Math.round(w*100)}%`).join(' + '):'Current original frame · generated skin unavailable';
   find('keyframe-lighting').textContent=row.lighting.state;
@@ -108,16 +109,16 @@ document.addEventListener('change',event=>{
   const events=row.lighting.events||[];find('keyframe-events').textContent=events.length?'Scene/camera change detections at review '+events.map(e=>((e.source_ms-data.start_source_ms)/1000).toFixed(2)+'s').join(', '):'No corroborated scene/camera illumination change yet.';
  }
  function change(){
-  mode=select.value;if(!['natural_adaptive','light_adaptive','natural_collect'].includes(mode))return;
-  for(const [video,suffix] of [[main,''],[detail,'-detail']]){video.pause();video.src=mode+suffix+'-pair.mp4';video.poster=mode+suffix+'-poster.jpg';video.load();}
+  const next=select.value;if(!['natural_adaptive','light_adaptive','natural_collect'].includes(next))return;mode=next;
+  for(const [video,suffix] of [[main,''],[detail,'-detail']]){if(!video)continue;video.pause();video.src=mode+suffix+(single?'-watch':'-pair')+'.mp4';video.poster=mode+suffix+(single?'-watch':'')+'-poster.jpg';video.load();}
   master=main;items.clear();cards.replaceChildren();find('keyframe-inspect').textContent='Select an appearance sample from the history.';
-  find('keyframe-download').href=mode+'-pair.mp4';
-  find('keyframe-case').textContent=mode==='light_adaptive'?'Controlled test: source dimming/warming at review 3–13s. Both sides receive that same source change.':mode==='natural_collect'?'Control: collect samples without changing the fixed rendered material.':'Natural clip: capture and apply earlier compatible skin materials. No lighting change is assumed.';
+  find('keyframe-download').href=mode+(single?'-watch':'-pair')+'.mp4';
+  find('keyframe-case').textContent=mode==='light_adaptive'?(single?'Controlled source dimming/warming at review 3–13s. Full lighting correction remains unfinished.':'Controlled test: source dimming/warming at review 3–13s. Both sides receive that same source change.'):mode==='natural_collect'?'Control: collect samples without changing the fixed rendered material.':'Natural clip: capture and apply earlier compatible skin materials. No lighting change is assumed.';
   update();
  }
- for(const video of [main,detail]){
+ for(const video of [main,detail].filter(Boolean)){
   video.addEventListener('play',()=>{master=video;update()});
-  video.addEventListener('seeked',()=>{if(main.paused&&detail.paused)master=video;update()});
+  video.addEventListener('seeked',()=>{if(main.paused&&(!detail||detail.paused))master=video;update()});
   video.addEventListener('timeupdate',()=>{if(master===video)update()});
  }
  select.addEventListener('change',change);

@@ -125,3 +125,5 @@ source states, chooses persistent view/light matches and blends material without
 advancing articulation. A face/background lighting watch distinguishes corroborated
 scene/camera changes from face-only shading. It does not enable live adaptation or
 clear identity on lighting changes.
+
+The [dynamic matching plan](../../dynamic-mask-plan.md) separates ingest-side preparation, timestamp-bound illumination and outer-cheek registration. These are planned experiments; the single-video watch page reuses existing verified material renders.

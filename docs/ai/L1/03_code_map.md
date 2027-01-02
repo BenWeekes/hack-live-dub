@@ -123,3 +123,5 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   `scripts/replay_appearance_keyframes.py` renders controls; `build_keyframes_review.py`
   encodes pairs and playback events. `web/review-player.js` shows causal sample history
   and actual applied weights. [Owner and limits](../../appearance-keyframes.md).
+
+- `scripts/build_mask_watch.py` exports one verified video with a vertical history column through `review-player.js`; [watch scope](../../appearance-keyframes.md#simple-playback-and-next-matching-work). `scripts/check_mask_watch.cjs` is its short opt-in browser check.

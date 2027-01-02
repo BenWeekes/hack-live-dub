@@ -115,8 +115,9 @@ The product target is standalone LiveDub with a live Agora subscription and full
 
 A first [appearance comparison](https://sa-dev.agora.io/live-dub/review/ben2-appearance-20261226/) provides two matched ten-second local-renderer trials: interior lighting and bounded progressive exterior refinement. [Workflow and limits](docs/progressive-appearance.md) distinguish this default-off experiment from the live service.
 
-The [appearance-keyframe review](https://sa-dev.agora.io/live-dub/review/daniel-keyframes-20270102/)
-shows source samples arriving over time, material previews and actual applied blend
+The [single-video mask-history page](https://sa-dev.agora.io/live-dub/review/daniel-keyframes-20270102/watch.html)
+and [paired appearance-keyframe review](https://sa-dev.agora.io/live-dub/review/daniel-keyframes-20270102/)
+show source samples arriving over time, material previews and actual applied blend
 weights. It tests view/light-conditioned exterior skin over the stable mesh, including
 a clearly labelled scene-dimming case. Identity geometry and mouth/interior stay
 fixed. [Scope and controls](docs/appearance-keyframes.md).
