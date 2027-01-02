@@ -52,8 +52,17 @@ Do not reduce the 5 GiB free-space admission threshold to force a recording. If 
 
 ## GPU runtime checks
 
-The service uses the installed NVIDIA EGL runtime matching the loaded kernel driver. A stale private `LD_LIBRARY_PATH` or `__EGL_VENDOR_LIBRARY_FILENAMES` override can make EGL report zero devices even while `nvidia-smi` works. Compare driver versions and run a short EGL check before admitting a media test. Remove obsolete overrides in a service-specific drop-in; do not change shared GPU libraries or reload drivers. Keep the thread limits and `mouth-live.slice` placement.
+GPU rendering requires an NVIDIA EGL runtime matching the loaded kernel driver. A stale private `LD_LIBRARY_PATH` or `__EGL_VENDOR_LIBRARY_FILENAMES` override can make EGL report zero devices even while `nvidia-smi` works. Compare driver versions and run a short EGL check before admitting a media test. Remove obsolete overrides in a service-specific drop-in; do not change shared GPU libraries or reload drivers. Keep the thread limits and `mouth-live.slice` placement.
 
+
+A healthy HTTP controller does not prove GPU readiness. A driver/library mismatch
+requires checking the loaded kernel version independently of installed user-space
+libraries. If matching private libraries still report no devices and kernel logs show
+`RmFetchGspRmImages: No firmware image found` / `RmInitAdapter failed`, stop GPU
+trials and escalate host maintenance. Do not repair shared firmware or drivers during
+a media experiment. Explicit offline software reviews may use per-process Mesa
+llvmpipe settings; they must identify that backend and validate differences against
+the accepted GPU reference. This does not establish live rendering capacity.
 
 ## Clearing the face reference
 

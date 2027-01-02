@@ -116,3 +116,10 @@ Runtime module names above are relative to `live_dub/` unless a full path is sho
   extension to connected allowed skin UV regions. `face_warp.current_lower_support`
   bounds direct generated skin to the current jaw-corrected outline.
   [Scope and defaults](../../server-mouth-lab.md#quiet-calibration-and-current-face-boundary).
+
+
+- `appearance_keyframes.py` owns bounded packed skin states, source admission,
+  selection hysteresis and scene/camera lighting assessment.
+  `scripts/replay_appearance_keyframes.py` renders controls; `build_keyframes_review.py`
+  encodes pairs and playback events. `web/review-player.js` shows causal sample history
+  and actual applied weights. [Owner and limits](../../appearance-keyframes.md).

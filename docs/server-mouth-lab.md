@@ -379,3 +379,14 @@ bound extrapolation; capture keeps its depth-tested default. This domain never
 becomes a source observation, and the mouth core remains excluded. It is needed
 because an uncaptured template texel can become visible beside the cheek even when
 the current image-space boundary is valid.
+
+
+## Updating appearance keyframes
+
+An appearance sample is source evidence; an accepted material keyframe is an atlas
+state, separate from the fixed rig. The [keyframe experiment](appearance-keyframes.md)
+adds an offline replay with growing time-synchronized source/material previews,
+view-conditioned material reuse, actual blend weights and background-corroborated
+illumination assessment. It retains the revised geometry, lip/interior core and
+processed articulation. This is distinct from photographed-mouth reconstruction and
+from the previous frozen comparison. Live defaults remain unchanged.

@@ -120,3 +120,13 @@ limiting. It preserves previous left-side recordings, identical audio/poses and 
 mesh/photo/original labels. Selection uses only earlier source evidence; revised
 geometry is frozen before evaluation. Both changes are opt-in offline studies, with
 no public live defaults changed. Report stress-window dropouts and visible seams.
+
+
+For [appearance-keyframe trials](../../appearance-keyframes.md), preserve frozen
+geometry and protect the mouth/interior while learning exterior material. Validate
+collection-only raw equality, actual material commits, source ordering, matched
+articulation/placement and full source framing. Replay history must hide future
+samples and distinguish captured evidence from applied weights. The labelled
+whole-scene lighting test reuses tracking and does not test low-light tracker quality.
+Software rendering is explicit per-process and measured against the accepted GPU
+reference; do not change shared drivers/libraries to run the experiment.

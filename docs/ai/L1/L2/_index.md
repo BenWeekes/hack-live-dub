@@ -37,3 +37,7 @@ Agora publishing, buffer/EOF policy, explicit start and source-worker cleanup.
 
 [Server mouth lab](../../../server-mouth-lab.md) owns current server-side open/closed
 capture, interior colour, photo placement, frozen comparisons and live controls.
+
+[Appearance keyframes](../../../appearance-keyframes.md) owns the frozen-geometry
+exterior-material replay, pose/light selection, chronological applied history and
+controlled scene-illumination checks.

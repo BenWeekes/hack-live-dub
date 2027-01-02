@@ -51,3 +51,5 @@ source tooth colour can remain unknown, and the cost guard may latch to mesh on 
 shared host. Capture count is neither application coverage nor visual improvement.
 Use the server lab's actual donor/transition/guard reports and preserve Baseline.
 [Server mouth lab](../../server-mouth-lab.md).
+
+GPU readiness requires an actual EGL/device check; missing GSP firmware can leave the HTTP controller healthy while rendering fails. See [operations](../../operations.md#gpu-runtime-checks). Offline software comparisons must declare their backend.

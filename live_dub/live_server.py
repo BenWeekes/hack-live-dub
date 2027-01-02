@@ -313,7 +313,7 @@ def create_app(args):
         path=(root/batch/name).resolve()
         if root not in path.parents or not path.is_file():raise web.HTTPNotFound()
         return web.FileResponse(path,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
-            'Content-Security-Policy':"default-src 'none'; script-src 'self'; media-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"})
+            'Content-Security-Policy':"default-src 'none'; connect-src 'self'; script-src 'self'; media-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"})
 
     async def baseline_review(request):
         if request.match_info['revision']!='9aae0fa':raise web.HTTPNotFound()

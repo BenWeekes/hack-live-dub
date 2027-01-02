@@ -200,6 +200,9 @@ class HttpChecks(unittest.IsolatedAsyncioTestCase):
             response=await self.client.get('/review/test-review/',headers=self.headers)
             self.assertEqual(response.status,200)
             self.assertIn('Review',await response.text())
+            policy=response.headers['Content-Security-Policy']
+            self.assertIn("default-src 'none'",policy)
+            self.assertIn("connect-src 'self'",policy)
             response=await self.client.get('/review/test-review/clip.mp4',headers=dict(self.headers,Range='bytes=0-3'))
             self.assertEqual(response.status,206);self.assertEqual(await response.read(),b'0123')
             alias='/browser-baseline/9aae0fa/review/test-review/clip.mp4'

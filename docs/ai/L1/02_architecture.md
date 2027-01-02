@@ -117,3 +117,11 @@ translated audio; interior placement is rigid, lip rings alone deform. Current-v
 gates, generation checks and cost/fault latches preserve a mesh fallback. Baseline
 with collection alone must retain raw frame hashes. Browser work is parked while
 server appearance experiments are evaluated; this does not establish a browser limit.
+
+
+The [appearance-keyframe replay](../../appearance-keyframes.md) is a separate offline
+skin-material experiment over the stable revised geometry. It captures earlier quiet
+source states, chooses persistent view/light matches and blends material without
+advancing articulation. A face/background lighting watch distinguishes corroborated
+scene/camera changes from face-only shading. It does not enable live adaptation or
+clear identity on lighting changes.

@@ -19,6 +19,7 @@
 - Enable `TRUST_PROXY_AUTH` only with a trusted loopback proxy that overwrites `X-Live-Dub-User` from authenticated `$remote_user`.
 - Do not forward client-controlled identity or expose the backend port. The page has no separate access-code field.
 - Optional operator tokens use `X-Live-Dub-Token`; legacy Bearer also works for direct API calls. Preserve Basic Authorization for site login.
+- Review CSP permits same-origin timeline requests; external connections remain blocked.
 - Origin checks protect mutation requests; channel/UID validation and scoped tokens protect media selection.
 
 ## Private data and errors
